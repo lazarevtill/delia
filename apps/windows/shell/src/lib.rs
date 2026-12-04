@@ -6,23 +6,31 @@ mod ask;
 mod audio_copy;
 mod calendar;
 mod call;
+#[cfg(target_os = "linux")]
+#[path = "linux/child.rs"]
+mod child;
 mod collections;
+#[cfg_attr(target_os = "linux", path = "linux/credentials.rs")]
 mod credentials;
 mod detection;
 mod export;
 mod fillers;
 mod import;
+#[cfg_attr(target_os = "linux", path = "linux/island.rs")]
 mod island;
 mod local_download;
 mod local_engine;
+#[cfg_attr(target_os = "linux", path = "linux/login.rs")]
 mod login;
 mod marks;
 mod mcp;
 mod microphone;
 mod notes;
 mod people;
+#[cfg_attr(target_os = "linux", path = "linux/permissions.rs")]
 mod permissions;
 mod playback;
+#[cfg_attr(target_os = "linux", path = "linux/recycle.rs")]
 mod recycle;
 mod retention;
 mod search;
@@ -32,6 +40,7 @@ pub use delia_strings as strings;
 mod summary;
 mod summary_auto;
 mod summary_run;
+#[cfg_attr(target_os = "linux", path = "linux/system.rs")]
 mod system;
 mod templates;
 mod toast;
@@ -45,6 +54,7 @@ use delia_store::DataDir;
 use delia_store::notes::NoteStore;
 use serde::Deserialize;
 use setup::Setup;
+#[cfg(windows)]
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -55,7 +65,9 @@ use tauri::{
     AppHandle, DragDropEvent, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, MB_ICONERROR, MB_OK, MessageBoxW, SW_HIDE, SW_SHOWMAXIMIZED,
     SW_SHOWMINIMIZED, SetForegroundWindow, SetWindowPlacement, WINDOWPLACEMENT,
@@ -285,7 +297,11 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     })?;
     let data = dir.root().to_path_buf();
     // Summary R28: the program of the engine on this PC, beside delia.exe, and its file in the data folder.
-    local_engine::init(&data);
+    let resource = app
+        .path()
+        .resource_dir()
+        .map_err(|_| ("error.unexpected", s::error_unexpected("resources")))?;
+    local_engine::init(&data, &resource);
     let setup = Setup::new(dir).map_err(|e| ("error.unexpected", s::error_unexpected(&e)))?;
     let complete = setup.is_complete();
     app.manage(setup);
@@ -319,6 +335,9 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     detection::follow(app.handle());
     // The calendar's reads, while one is connected (calendar R9).
     app.manage(calendar::CalendarState::open());
+    #[cfg(target_os = "linux")]
+    calendar::restore(app.handle());
+    #[cfg(windows)]
     calendar::start(app.handle());
     // Every launch by the user opens the window, on the first run's draft while setup is not complete (setup R13). A
     // launch at login makes neither the window nor a draft (R18); the first Open does.
@@ -355,7 +374,16 @@ fn log_to_data_folder(dir: &DataDir) {
         return; // no log is better than no app
     };
     // SAFETY: the handle is an open file handle that is never closed, so it stays valid for the whole process.
-    unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) };
+    #[cfg(windows)]
+    unsafe {
+        SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle())
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: dup2 duplicates this open descriptor; File closes only the original.
+        unsafe { libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO) };
+    }
 }
 
 /// A new `delia.log` in `dir`, the one of the launch before moved to `delia.previous.log`.
@@ -470,6 +498,7 @@ struct Closed {
     url: Option<Url>,
     /// Its place from Windows: where it stood restored, in workspace coordinates, which Restore takes it back to also
     /// when it was closed maximized or minimized.
+    #[cfg(windows)]
     placement: Option<WINDOWPLACEMENT>,
     /// Whether it was shown maximized, or minimized from maximized.
     maximized: bool,
@@ -484,12 +513,18 @@ fn keep_closed(window: &Window) {
     if url.is_some() {
         closed.url = url;
     }
+    #[cfg(windows)]
     if let Some(placement) = placement_of(window) {
         closed.maximized = shown_maximized(&placement);
         closed.placement = Some(placement);
     }
+    #[cfg(target_os = "linux")]
+    {
+        closed.maximized = window.is_maximized().unwrap_or(false);
+    }
 }
 
+#[cfg(windows)]
 fn placement_of(window: &Window) -> Option<WINDOWPLACEMENT> {
     let hwnd = window.hwnd().ok()?;
     // SAFETY: a zeroed WINDOWPLACEMENT is valid plain data, and GetWindowPlacement only writes into it.
@@ -500,6 +535,7 @@ fn placement_of(window: &Window) -> Option<WINDOWPLACEMENT> {
 }
 
 /// Whether a window with this placement was shown maximized, or minimized from maximized.
+#[cfg(windows)]
 fn shown_maximized(placement: &WINDOWPLACEMENT) -> bool {
     placement.showCmd == SW_SHOWMAXIMIZED as u32
         || (placement.showCmd == SW_SHOWMINIMIZED as u32
@@ -550,6 +586,7 @@ fn make_window(
         .build()?;
     // Settings in this window may record a new combination (shortcuts R5).
     shortcuts::window_made(app, number);
+    #[cfg(windows)]
     if let (Some(mut placement), Ok(hwnd)) = (closed.placement, window.hwnd()) {
         // Still hidden: shown later where it stood. Windows moves a place on a monitor unplugged since the close back
         // onto the screen.
@@ -576,7 +613,8 @@ fn opens_at_launch(args: &[String]) -> bool {
 /// window's number, which it sends with its shortcut commands (shortcuts R5).
 fn page_globals(language: &str, setup_complete_at_launch: bool, window: u64) -> String {
     format!(
-        "globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch}; globalThis.deliaWindow = {window};",
+        "globalThis.deliaPlatform = \"{}\"; globalThis.deliaLanguage = {}; globalThis.deliaSetupCompleteAtLaunch = {setup_complete_at_launch}; globalThis.deliaWindow = {window};",
+        std::env::consts::OS,
         serde_json::Value::from(language)
     )
 }
@@ -652,13 +690,17 @@ fn show_window(app: &AppHandle, at: Option<String>) {
     let _ = window.show();
     // Not Tauri's set_focus: when Windows refuses the foreground, tao presses and releases Alt with SendInput, which
     // lands in whatever program the user is in. Refused, the window's taskbar button flashes instead.
+    #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         // SAFETY: the handle is this live window's.
         unsafe { SetForegroundWindow(hwnd.0) };
     }
+    #[cfg(target_os = "linux")]
+    let _ = window.set_focus();
 }
 
 /// Nothing works without the data folder: the dialog names it and the OS error (design 7.11).
+#[cfg(windows)]
 fn data_folder_text(identifier: &str, error: &std::io::Error) -> String {
     let base = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
@@ -668,6 +710,7 @@ fn data_folder_text(identifier: &str, error: &std::io::Error) -> String {
 }
 
 /// A native error dialog with no owner window, for what has no window to say it in.
+#[cfg(windows)]
 fn error_dialog(text: &str) {
     let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let caption: Vec<u16> = s::app_name().encode_utf16().chain([0]).collect();
@@ -682,16 +725,53 @@ fn error_dialog(text: &str) {
     };
 }
 
+/// A native owner handle on Windows; Linux dialogs use the desktop portal.
+fn dialog_owner(app: &AppHandle) -> isize {
+    #[cfg(windows)]
+    {
+        app.get_webview_window("main")
+            .and_then(|window| window.hwnd().ok())
+            .map_or(0, |hwnd| hwnd.0 as isize)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = app;
+        0
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn error_dialog(text: &str) {
+    rfd::MessageDialog::new()
+        .set_title(s::app_name())
+        .set_description(text)
+        .set_level(rfd::MessageLevel::Error)
+        .show();
+}
+
+#[cfg(target_os = "linux")]
+fn data_folder_text(identifier: &str, error: &std::io::Error) -> String {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
+    let folder = base
+        .map(|p| p.join(identifier))
+        .unwrap_or_else(|| PathBuf::from(identifier));
+    s::error_data_folder(&folder.display().to_string(), &error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         LOG_FILE, PREVIOUS_LOG_FILE, WindowNumbers, close_save_wait, new_log, open_store,
-        opens_at_launch, page_globals, shown_maximized, window_path,
+        opens_at_launch, page_globals, window_path,
     };
     use crate::strings::s;
     use delia_store::DataDir;
     use std::io::Write;
     use tauri::Url;
+    #[cfg(windows)]
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
     };
@@ -722,7 +802,9 @@ mod tests {
     // A window closed maximized, or minimized from maximized, comes back maximized; Restore then takes it to the
     // placement's restored place, kept whatever the window's state at the close.
     #[test]
+    #[cfg(windows)]
     fn a_window_closed_maximized_comes_back_maximized() {
+        use super::shown_maximized;
         let placement = |show: i32, flags: u32| {
             // SAFETY: plain data, as GetWindowPlacement fills it.
             let mut p: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
@@ -791,7 +873,10 @@ mod tests {
     fn the_page_learns_the_language_whether_setup_was_complete_at_launch_and_its_window() {
         assert_eq!(
             page_globals("ru", false, 3),
-            "globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false; globalThis.deliaWindow = 3;"
+            format!(
+                "globalThis.deliaPlatform = \"{}\"; globalThis.deliaLanguage = \"ru\"; globalThis.deliaSetupCompleteAtLaunch = false; globalThis.deliaWindow = 3;",
+                std::env::consts::OS
+            )
         );
         assert!(
             page_globals("en", true, 1).contains("globalThis.deliaSetupCompleteAtLaunch = true;")

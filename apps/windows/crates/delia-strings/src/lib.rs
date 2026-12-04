@@ -154,9 +154,9 @@ pub mod s {
     }
 
     pub fn setup_step_os_version() -> String {
-        let en = "Checking the system version";
-        let ru = "Проверка версии системы";
-        let es = "Comprobando la versión del sistema";
+        let en = if cfg!(target_os = "linux") { "Checking audio and video tools" } else { "Checking the system version" };
+        let ru = if cfg!(target_os = "linux") { "Проверка средств чтения аудио и видео" } else { "Проверка версии системы" };
+        let es = if cfg!(target_os = "linux") { "Comprobando las herramientas de audio y vídeo" } else { "Comprobando la versión del sistema" };
         pick(en, ru, es).to_string()
     }
 
@@ -294,9 +294,9 @@ pub mod s {
     }
 
     pub fn setup_fail_mic(a0: &str) -> String {
-        let en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
-        let ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-        let es = "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono.";
+        let en = if cfg!(target_os = "linux") { "Delia can't open the microphone: {0}. Check your desktop sound settings and audio access." } else { "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone." };
+        let ru = if cfg!(target_os = "linux") { "Delia не может открыть микрофон: {0}. Проверьте настройки звука и доступ к аудио." } else { "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»." };
+        let es = if cfg!(target_os = "linux") { "Delia no puede abrir el micrófono: {0}. Comprueba los ajustes de sonido y el acceso al audio." } else { "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono." };
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -308,9 +308,9 @@ pub mod s {
     }
 
     pub fn setup_fail_mic_muted() -> String {
-        let en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
-        let ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
-        let es = "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada.";
+        let en = if cfg!(target_os = "linux") { "The microphone sends only silence. Check its mute switch and input level in your desktop sound settings." } else { "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input." };
+        let ru = if cfg!(target_os = "linux") { "Микрофон передаёт только тишину. Проверьте кнопку отключения и уровень входа в настройках звука." } else { "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод»." };
+        let es = if cfg!(target_os = "linux") { "El micrófono solo envía silencio. Comprueba su botón de silencio y el nivel de entrada en los ajustes de sonido." } else { "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada." };
         pick(en, ru, es).to_string()
     }
 
@@ -476,23 +476,23 @@ pub mod s {
     }
 
     pub fn record_source_denied() -> String {
-        let en = "Access is off in Windows Settings";
-        let ru = "Доступ выключен в параметрах Windows";
-        let es = "El acceso está desactivado en Configuración de Windows";
+        let en = if cfg!(target_os = "linux") { "No microphone is available" } else { "Access is off in Windows Settings" };
+        let ru = if cfg!(target_os = "linux") { "Микрофон недоступен" } else { "Доступ выключен в параметрах Windows" };
+        let es = if cfg!(target_os = "linux") { "No hay ningún micrófono disponible" } else { "El acceso está desactivado en Configuración de Windows" };
         pick(en, ru, es).to_string()
     }
 
     pub fn permissions_mic_denied() -> String {
-        let en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
-        let ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-        let es = "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono.";
+        let en = if cfg!(target_os = "linux") { "No microphone is available, so Delia records only computer sound. Check your desktop sound settings and allow audio access for Delia." } else { "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone." };
+        let ru = if cfg!(target_os = "linux") { "Микрофон недоступен, поэтому Delia записывает только звук компьютера. Проверьте настройки звука и разрешите Delia доступ к аудио." } else { "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон»." };
+        let es = if cfg!(target_os = "linux") { "No hay ningún micrófono disponible, así que Delia solo graba el sonido del equipo. Comprueba los ajustes de sonido y permite el acceso al audio a Delia." } else { "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono." };
         pick(en, ru, es).to_string()
     }
 
     pub fn permissions_open_mic_settings() -> String {
-        let en = "Open microphone settings";
-        let ru = "Открыть параметры микрофона";
-        let es = "Abrir configuración del micrófono";
+        let en = if cfg!(target_os = "linux") { "How to enable the microphone" } else { "Open microphone settings" };
+        let ru = if cfg!(target_os = "linux") { "Как включить микрофон" } else { "Открыть параметры микрофона" };
+        let es = if cfg!(target_os = "linux") { "Cómo activar el micrófono" } else { "Abrir configuración del micrófono" };
         pick(en, ru, es).to_string()
     }
 
@@ -910,16 +910,16 @@ pub mod s {
     }
 
     pub fn settings_launch_at_login_windows_off() -> String {
-        let en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
-        let ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
-        let es = "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.";
+        let en = if cfg!(target_os = "linux") { "Your desktop has disabled Delia at login. Enable its entry in your startup applications." } else { "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup." };
+        let ru = if cfg!(target_os = "linux") { "Рабочая среда отключила запуск Delia при входе. Включите её в списке автозагрузки." } else { "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка»." };
+        let es = if cfg!(target_os = "linux") { "El escritorio ha desactivado Delia al iniciar sesión. Activa su entrada en las aplicaciones de inicio." } else { "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio." };
         pick(en, ru, es).to_string()
     }
 
     pub fn settings_pill() -> String {
-        let en = "Show the floating toolbar at the right edge of the screen";
-        let ru = "Показывать плавающую панель у правого края экрана";
-        let es = "Mostrar la barra flotante en el borde derecho de la pantalla";
+        let en = if cfg!(target_os = "linux") { "Show the floating recording panel" } else { "Show the floating toolbar at the right edge of the screen" };
+        let ru = if cfg!(target_os = "linux") { "Показывать плавающую панель записи" } else { "Показывать плавающую панель у правого края экрана" };
+        let es = if cfg!(target_os = "linux") { "Mostrar el panel flotante de grabación" } else { "Mostrar la barra flotante en el borde derecho de la pantalla" };
         pick(en, ru, es).to_string()
     }
 
@@ -959,9 +959,9 @@ pub mod s {
     }
 
     pub fn settings_launch_at_login_open() -> String {
-        let en = "Open Startup apps";
-        let ru = "Открыть автозагрузку";
-        let es = "Abrir aplicaciones de inicio";
+        let en = if cfg!(target_os = "linux") { "Open autostart folder" } else { "Open Startup apps" };
+        let ru = if cfg!(target_os = "linux") { "Открыть папку автозагрузки" } else { "Открыть автозагрузку" };
+        let es = if cfg!(target_os = "linux") { "Abrir la carpeta de inicio automático" } else { "Abrir aplicaciones de inicio" };
         pick(en, ru, es).to_string()
     }
 
@@ -1057,9 +1057,9 @@ pub mod s {
     }
 
     pub fn summary_error_key(a0: &str) -> String {
-        let en = "Windows could not keep the key: {0}";
-        let ru = "Windows не удалось сохранить ключ: {0}";
-        let es = "Windows no pudo guardar la clave: {0}";
+        let en = if cfg!(target_os = "linux") { "The desktop keyring could not keep the key: {0}" } else { "Windows could not keep the key: {0}" };
+        let ru = if cfg!(target_os = "linux") { "Хранилище секретов не смогло сохранить ключ: {0}" } else { "Windows не удалось сохранить ключ: {0}" };
+        let es = if cfg!(target_os = "linux") { "El llavero del escritorio no pudo guardar la clave: {0}" } else { "Windows no pudo guardar la clave: {0}" };
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1211,9 +1211,9 @@ pub mod s {
     }
 
     pub fn summary_error_local_blocked() -> String {
-        let en = "Windows did not let Delia start writing summaries on this PC.";
-        let ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
-        let es = "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
+        let en = if cfg!(target_os = "linux") { "Delia could not launch the local summary engine." } else { "Windows did not let Delia start writing summaries on this PC." };
+        let ru = if cfg!(target_os = "linux") { "Delia не смогла запустить локальный движок резюме." } else { "Windows не позволила Delia начать писать резюме на этом компьютере." };
+        let es = if cfg!(target_os = "linux") { "Delia no pudo iniciar el motor local de resúmenes." } else { "Windows no dejó que Delia empezara a escribir resúmenes en este PC." };
         pick(en, ru, es).to_string()
     }
 
@@ -2254,9 +2254,9 @@ pub mod s {
     }
 
     pub fn settings_theme_windows() -> String {
-        let en = "Use Windows' setting";
-        let ru = "Как в Windows";
-        let es = "Usar la configuración de Windows";
+        let en = if cfg!(target_os = "linux") { "Use the desktop's setting" } else { "Use Windows' setting" };
+        let ru = if cfg!(target_os = "linux") { "Использовать тему рабочего стола" } else { "Как в Windows" };
+        let es = if cfg!(target_os = "linux") { "Usar el tema del escritorio" } else { "Usar la configuración de Windows" };
         pick(en, ru, es).to_string()
     }
 
@@ -2282,9 +2282,9 @@ pub mod s {
     }
 
     pub fn settings_language_windows() -> String {
-        let en = "Use Windows' language";
-        let ru = "Язык Windows";
-        let es = "Usar el idioma de Windows";
+        let en = if cfg!(target_os = "linux") { "Use the system's language" } else { "Use Windows' language" };
+        let ru = if cfg!(target_os = "linux") { "Использовать язык системы" } else { "Язык Windows" };
+        let es = if cfg!(target_os = "linux") { "Usar el idioma del sistema" } else { "Usar el idioma de Windows" };
         pick(en, ru, es).to_string()
     }
 
@@ -2681,9 +2681,9 @@ pub mod s {
     }
 
     pub fn calendar_error_key(a0: &str) -> String {
-        let en = "Windows could not keep the calendar's sign-in: {0}";
-        let ru = "Windows не удалось сохранить вход в календарь: {0}";
-        let es = "Windows no pudo guardar el inicio de sesión del calendario: {0}";
+        let en = if cfg!(target_os = "linux") { "The desktop keyring could not keep the calendar's sign-in: {0}" } else { "Windows could not keep the calendar's sign-in: {0}" };
+        let ru = if cfg!(target_os = "linux") { "Хранилище секретов не смогло сохранить данные входа в календарь: {0}" } else { "Windows не удалось сохранить вход в календарь: {0}" };
+        let es = if cfg!(target_os = "linux") { "El llavero del escritorio no pudo guardar el inicio de sesión del calendario: {0}" } else { "Windows no pudo guardar el inicio de sesión del calendario: {0}" };
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -2702,9 +2702,9 @@ pub mod s {
     }
 
     pub fn calendar_error_browser() -> String {
-        let en = "Windows could not open your browser.";
-        let ru = "Windows не удалось открыть браузер.";
-        let es = "Windows no pudo abrir tu navegador.";
+        let en = if cfg!(target_os = "linux") { "The desktop could not open your browser." } else { "Windows could not open your browser." };
+        let ru = if cfg!(target_os = "linux") { "Рабочая среда не смогла открыть браузер." } else { "Windows не удалось открыть браузер." };
+        let es = if cfg!(target_os = "linux") { "El escritorio no pudo abrir el navegador." } else { "Windows no pudo abrir tu navegador." };
         pick(en, ru, es).to_string()
     }
 
@@ -2793,9 +2793,9 @@ pub mod s {
     }
 
     pub fn calendar_error_link_key(a0: &str) -> String {
-        let en = "Windows could not keep the calendar link: {0}";
-        let ru = "Windows не удалось сохранить ссылку на календарь: {0}";
-        let es = "Windows no pudo guardar el enlace del calendario: {0}";
+        let en = if cfg!(target_os = "linux") { "The desktop keyring could not keep the calendar link: {0}" } else { "Windows could not keep the calendar link: {0}" };
+        let ru = if cfg!(target_os = "linux") { "Хранилище секретов не смогло сохранить ссылку календаря: {0}" } else { "Windows не удалось сохранить ссылку на календарь: {0}" };
+        let es = if cfg!(target_os = "linux") { "El llavero del escritorio no pudo guardar el enlace del calendario: {0}" } else { "Windows no pudo guardar el enlace del calendario: {0}" };
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -2954,9 +2954,9 @@ pub mod s {
     }
 
     pub fn calendar_link_help() -> String {
-        let en = "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.";
-        let ru = "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.";
-        let es = "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.";
+        let en = if cfg!(target_os = "linux") { "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in the desktop keyring and never shows it again." } else { "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again." };
+        let ru = if cfg!(target_os = "linux") { "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в хранилище секретов рабочего стола и больше не показывает." } else { "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает." };
+        let es = if cfg!(target_os = "linux") { "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el llavero del escritorio y no lo vuelve a mostrar." } else { "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar." };
         pick(en, ru, es).to_string()
     }
 
@@ -3311,9 +3311,9 @@ pub mod s {
     }
 
     pub fn note_recycle() -> String {
-        let en = "Move to Recycle Bin";
+        let en = if cfg!(target_os = "linux") { "Move to Trash" } else { "Move to Recycle Bin" };
         let ru = "Переместить в корзину";
-        let es = "Mover a la Papelera de reciclaje";
+        let es = if cfg!(target_os = "linux") { "Mover a la papelera" } else { "Mover a la Papelera de reciclaje" };
         pick(en, ru, es).to_string()
     }
 
@@ -3325,9 +3325,9 @@ pub mod s {
     }
 
     pub fn note_recycle_failed() -> String {
-        let en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
-        let ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
-        let es = "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada.";
+        let en = if cfg!(target_os = "linux") { "Delia couldn't move this note to the Trash; nothing was deleted." } else { "Delia couldn't move this note to the Recycle Bin; nothing was deleted." };
+        let ru = if cfg!(target_os = "linux") { "Delia не смогла переместить заметку в корзину; ничего не удалено." } else { "Delia не смогла переместить эту заметку в корзину; ничего не удалено." };
+        let es = if cfg!(target_os = "linux") { "Delia no pudo mover esta nota a la papelera; no se ha eliminado nada." } else { "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada." };
         pick(en, ru, es).to_string()
     }
 
@@ -3661,9 +3661,9 @@ pub mod s {
     }
 
     pub fn settings_webhook_detail() -> String {
-        let en = "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.";
-        let ru = "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.";
-        let es = "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.";
+        let en = if cfg!(target_os = "linux") { "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in the desktop keyring and never shown again." } else { "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again." };
+        let ru = if cfg!(target_os = "linux") { "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в хранилище секретов рабочего стола и больше не показывается." } else { "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается." };
+        let es = if cfg!(target_os = "linux") { "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el llavero del escritorio y no se vuelve a mostrar." } else { "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar." };
         pick(en, ru, es).to_string()
     }
 
@@ -3780,16 +3780,16 @@ pub mod s {
     }
 
     pub fn playback_delete_audio_failed() -> String {
-        let en = "Delia couldn't move this call's audio to the Recycle Bin.";
-        let ru = "Delia не смогла переместить аудио этого звонка в корзину.";
-        let es = "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.";
+        let en = if cfg!(target_os = "linux") { "Delia couldn't move this call's audio to the Trash." } else { "Delia couldn't move this call's audio to the Recycle Bin." };
+        let ru = if cfg!(target_os = "linux") { "Delia не смогла переместить аудио звонка в корзину." } else { "Delia не смогла переместить аудио этого звонка в корзину." };
+        let es = if cfg!(target_os = "linux") { "Delia no pudo mover el audio de esta llamada a la papelera." } else { "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje." };
         pick(en, ru, es).to_string()
     }
 
     pub fn playback_audio_deleted() -> String {
-        let en = "Audio moved to the Recycle Bin. The transcript stays.";
-        let ru = "Аудио перемещено в корзину. Расшифровка осталась.";
-        let es = "El audio se movió a la Papelera de reciclaje. La transcripción se queda.";
+        let en = if cfg!(target_os = "linux") { "Audio moved to the Trash. The transcript stays." } else { "Audio moved to the Recycle Bin. The transcript stays." };
+        let ru = if cfg!(target_os = "linux") { "Аудио перемещено в корзину. Расшифровка сохранена." } else { "Аудио перемещено в корзину. Расшифровка осталась." };
+        let es = if cfg!(target_os = "linux") { "Audio movido a la papelera. La transcripción se conserva." } else { "El audio se movió a la Papelera de reciclaje. La transcripción se queda." };
         pick(en, ru, es).to_string()
     }
 
@@ -3955,9 +3955,9 @@ pub mod s {
     }
 
     pub fn import_error_unavailable() -> String {
-        let en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
-        let ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
-        let es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+        let en = if cfg!(target_os = "linux") { "FFmpeg or FFprobe is unavailable. Install both to import audio and video." } else { "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack." };
+        let ru = if cfg!(target_os = "linux") { "FFmpeg или FFprobe недоступен. Установите оба для импорта аудио и видео." } else { "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack." };
+        let es = if cfg!(target_os = "linux") { "FFmpeg o FFprobe no está disponible. Instala ambos para importar audio y vídeo." } else { "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack." };
         pick(en, ru, es).to_string()
     }
 
@@ -4504,6 +4504,48 @@ pub mod s {
         let en = "Selected";
         let ru = "Выбрана";
         let es = "Seleccionada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn linux_error_media() -> String {
+        let en = "Install FFmpeg and FFprobe, then try again.";
+        let ru = "Установите FFmpeg и FFprobe и повторите попытку.";
+        let es = "Instala FFmpeg y FFprobe e inténtalo de nuevo.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn linux_error_desktop() -> String {
+        let en = "Your desktop could not complete this request.";
+        let ru = "Рабочая среда не смогла выполнить этот запрос.";
+        let es = "El escritorio no pudo completar esta solicitud.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn linux_login_reason() -> String {
+        let en = "Start Delia at login so it is ready to record your calls.";
+        let ru = "Запускать Delia при входе, чтобы она была готова записывать звонки.";
+        let es = "Iniciar Delia al entrar para tenerla lista para grabar llamadas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn linux_permissions_help() -> String {
+        let en = "Check your microphone in the desktop sound settings and allow audio access for Delia.";
+        let ru = "Проверьте микрофон в настройках звука и разрешите Delia доступ к аудио.";
+        let es = "Comprueba el micrófono en los ajustes de sonido y permite el acceso al audio a Delia.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn linux_detection_unavailable() -> String {
+        let en = "Meeting detection is unavailable in Flatpak. Use Record to start a call.";
+        let ru = "Определение встреч недоступно в Flatpak. Нажмите «Запись», чтобы начать.";
+        let es = "La detección de reuniones no está disponible en Flatpak. Usa Grabar para iniciar una llamada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn app_description() -> String {
+        let en = "Record and transcribe calls locally";
+        let ru = "Локальная запись и расшифровка звонков";
+        let es = "Graba y transcribe llamadas localmente";
         pick(en, ru, es).to_string()
     }
 

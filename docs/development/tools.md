@@ -53,7 +53,7 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru", "es"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
 - A key with a missing or empty English, Russian or Spanish text, or an unknown language field other than the optional `platforms` metadata.
-- A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to both platforms; generation filters accessors accordingly.
+- A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to all platforms; generation filters accessors accordingly.
 - A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose Russian or Spanish placeholders differ from its English ones.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
@@ -79,7 +79,7 @@ The build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `De
 
 It reports:
 
-- A live rule that no tag names. A `(manual)` rule needs none, and neither does any rule of a spec whose fixture area is pending on every platform: the folder in `shared/fixtures` named like the spec's stem is listed for both `windows` and `mac` in `shared/fixtures/pending.json`.
+- A live rule that no tag names. A `(manual)` rule needs none, and neither does any rule of a spec whose fixture area is pending on every platform: the folder in `shared/fixtures` named like the spec's stem is listed for `windows`, `mac` and `linux` in `shared/fixtures/pending.json`.
 - A tag that names a spec that does not exist, a rule the spec does not have, or a retired rule.
 - A rule number that a spec uses twice.
 - An unindented list item in `## Rules` that is not in the rule form, such as `- R1 …`, `1. **R1** …`, `-  **R1** …` or `- **R1a** …`: "not a rule; write '- **R<n>** …'".
@@ -91,9 +91,11 @@ A spec with no `## Rules` section has no rules to check.
 
 ## The fixtures check
 
+Linux is a separate fixture consumer in `pending.json`, sharing Rust/Svelte tests with Windows. Windows-only test crates and native modules replaced by Linux siblings do not count as Linux reads. The scan checks references; the full Linux test run establishes that the selected tests execute.
+
 Each folder directly inside `shared/fixtures` is a fixture area. For each area not marked pending, at least one Rust test file or front-end test file (in `apps/windows/ui/tests`, the path in double quotes) under `apps/windows` and at least one Swift test file under `apps/mac` must hold `fixtures/<area>` inside a string literal, such as `"../../../../shared/fixtures/note"` or a Rust raw string `r#"…"#`. A mention in a comment does not count. A matching literal does not prove that every fixture is executed. A test file is one the rules check reads, with the suffix `.rs` or `.ts` under `apps/windows` and `.swift` under `apps/mac`. The area name must end there: `fixtures/note-v2` does not read `note`.
 
-`shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"mac-note": ["windows"]}`. The platforms are `windows` and `mac`. The file may be missing; that means nothing is pending. It reports:
+`shared/fixtures/pending.json` lists, per area, the platforms whose suite does not read it yet: `{"mac-note": ["windows"]}`. The platforms are `windows`, `mac` and `linux`. The file may be missing; that means nothing is pending. It reports:
 
 - An area that a suite does not read, when its platform is not pending for that area.
 - A pending entry whose platform already reads the area: "remove from pending.json".

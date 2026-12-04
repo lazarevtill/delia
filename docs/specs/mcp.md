@@ -2,6 +2,8 @@
 
 Connect an AI app to Delia's saved calls through a local read-only interface. Start in `apps/windows/crates/delia-mcp/`.
 
+The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
+
 Turning on the switch does not connect a client. Delia's helper reads notes locally after the user connects an app, but that app may forward what it receives to its own provider. Check [Privacy](../architecture/privacy.md) if a note must remain on the machine.
 
 Both apps implement these rules, and both replay the fixtures.

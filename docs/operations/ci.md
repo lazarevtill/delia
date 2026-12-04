@@ -2,7 +2,7 @@
 
 Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 
-Start from the commit you are reviewing, not the most recent workflow with a similar title. Shared jobs run Python, the repository checker and an optimized GLib security regression on Linux; the Windows workflow is manual and Mac checks run on the host. A failed job with no steps does not establish which test failed.
+Start from the commit you are reviewing, not the most recent workflow with a similar title. Shared jobs run Python, the repository checker and an optimized GLib security regression on Linux; the full Linux desktop workflow runs on both architectures, the Windows workflow is manual and Mac checks run on the host. A failed job with no steps does not establish which test failed.
 
 ## Workflows
 
@@ -10,6 +10,7 @@ Start from the commit you are reviewing, not the most recent workflow with a sim
 |---|---|---|
 | `.github/workflows/shared.yml` | Every pull request, and by hand. | `ubuntu-24.04` and `ubuntu-latest` |
 | `.github/workflows/windows.yml` | By hand. | `windows-latest` |
+| `.github/workflows/linux.yml` | Every pull request, and by hand. | `ubuntu-24.04` and `ubuntu-24.04-arm` |
 
 ### Shared
 
@@ -19,6 +20,10 @@ One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15
 2. `python tools/delia.py check`
 
 A separate `glib-regression` job on `ubuntu-24.04` installs the system GLib development libraries and the repository's pinned Rust toolchain, then runs `python3 apps/linux/scripts/check-glib.py`. It builds the actual workspace-selected GLib in release mode and tests every affected string-iterator operation for RUSTSEC-2024-0429. It opens no window or device. The Python suite also verifies the vendored source's provenance and the Cargo override. This is a targeted regression, not a complete advisory audit or a Linux app build.
+
+### Linux
+
+The native x86_64/ARM64 jobs install desktop development libraries and the pinned Node/Rust toolchains, then run `apps/linux/scripts/check-all.sh` and the private synthetic audio check. No model weights or owner audio devices are used. The full check includes the embedded frontend build, workspace tests, Clippy and optimized GLib regression. Packaging and real desktop/device qualification remain separate local checks; a configured workflow is not evidence that a particular revision passed GitHub Actions. Each job has a 45-minute timeout.
 
 ### Windows
 
@@ -37,8 +42,9 @@ The debug build makes a broken Tauri configuration or icon fail the run.
 
 ## Local checks
 
-Neither workflow has a push trigger, so a direct push to `main` does not start these checks. Windows runs only through `workflow_dispatch`; its job has a 45-minute timeout. There is no macOS CI.
+None of the workflows has a push trigger, so a direct push to `main` does not start these checks. Windows runs only through `workflow_dispatch`; its job has a 45-minute timeout. There is no macOS CI.
 
+- Before a pull request that touches Linux or shared Rust/Svelte code, run `apps/linux/scripts/check-all.sh` and `apps/linux/scripts/check-audio.sh` on Linux.
 - Before a pull request that touches Windows or shared code, run `node scripts/check-all.mjs` on the Windows PC. Hardware tests and the UI run check stay separate ([Windows](../platforms/windows.md)).
 - Before a pull request that touches Mac or shared code, run `apps/mac/scripts/check-all.sh` on the Mac. The app run check stays separate ([Mac](../platforms/mac.md)).
 - To request Windows CI, select Run workflow in Actions or use `gh workflow run windows.yml --ref <branch>`.
@@ -68,4 +74,4 @@ A change is ready to merge when Shared shows `completed success` on its pull req
 
 ## Source reference
 
-What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.
+What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/linux.yml`, `apps/linux/scripts/check-all.sh`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.

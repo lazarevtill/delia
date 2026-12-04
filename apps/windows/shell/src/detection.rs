@@ -8,9 +8,10 @@
 use crate::notes::{self, NotesState};
 use crate::strings::s;
 use delia_audio::{SessionWatch, Waker};
-use delia_core::detection::{
-    Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding, same_name,
-};
+use delia_core::clock::Instant;
+#[cfg(windows)]
+use delia_core::detection::same_name;
+use delia_core::detection::{Action, Detector, MeetingApp, OthersQuiet, Rules, Running, holding};
 use delia_core::log::log;
 use delia_notes::{ActionError, CallEndStop, RecorderStatus};
 use delia_store::settings::save_settings;
@@ -19,12 +20,15 @@ use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
+#[cfg(windows)]
 use windows::core::BOOL;
 
 /// `shared/config/detection.json`.
@@ -47,6 +51,8 @@ struct App {
     name: String,
     /// Empty for an app only the Mac has, as FaceTime.
     windows: Vec<String>,
+    #[serde(default)]
+    linux: Vec<String>,
     /// The Mac's bundle ids (R1), which Windows does not read.
     #[serde(rename = "mac")]
     _mac: Vec<String>,
@@ -66,6 +72,10 @@ fn config() -> &'static Config {
 
 /// The detector's timings and apps, from the shared config.
 fn rules() -> Rules {
+    rules_for(cfg!(target_os = "linux"))
+}
+
+fn rules_for(linux: bool) -> Rules {
     let config = config();
     Rules {
         sustain_ms: config.sustain_seconds * 1000,
@@ -79,7 +89,11 @@ fn rules() -> Rules {
             .iter()
             .map(|app| MeetingApp {
                 name: app.name.clone(),
-                windows: app.windows.clone(),
+                windows: if linux {
+                    app.linux.clone()
+                } else {
+                    app.windows.clone()
+                },
                 browser: app.browser,
             })
             .collect(),
@@ -151,6 +165,7 @@ pub(crate) fn call(meeting: Option<&str>) -> (Vec<String>, Vec<String>) {
 
 /// Calendar R2: the titles of the visible top-level windows whose process is one of `executables`, compared without
 /// regard to case (R1). Read only: no window is focused, sent anything or changed.
+#[cfg(windows)]
 fn window_titles(executables: &[String]) -> Vec<String> {
     struct Found<'a> {
         executables: &'a [String],
@@ -192,6 +207,7 @@ fn window_titles(executables: &[String]) -> Vec<String> {
 
 /// The whole of a text `read` copies as GetWindowTextW does, at most a buffer's length less its closing nul: read
 /// again into a buffer twice as long while it comes back full, so no caption is cut.
+#[cfg(any(windows, test))]
 fn whole(mut read: impl FnMut(&mut [u16]) -> i32) -> Vec<u16> {
     let mut buffer = vec![0u16; 256];
     loop {
@@ -270,7 +286,8 @@ pub(crate) fn follow(app: &AppHandle) {
         .settings
         .lock()
         .unwrap()
-        .detect_meetings;
+        .detect_meetings
+        && available();
     let effects = EFFECTS.lock().unwrap();
     let mut runner = RUNNER.lock().unwrap();
     match (on, runner.is_some()) {
@@ -486,6 +503,7 @@ fn off_clock(started: Instant, at: Instant) -> u64 {
 
 /// The watch Windows refused to runner `generation`: logged, and detection rests until the next launch or the next
 /// time it is turned on. A runner turned off or started again meanwhile leaves the registration of the newer one.
+#[cfg(windows)]
 fn refused(error: &windows::core::Error, generation: u64) {
     log(
         "meeting detection could not watch the microphone",
@@ -591,12 +609,24 @@ fn stopped(app: &AppHandle, note: &str) {
     }
 }
 
+fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !crate::system::flatpak()
+    }
+    #[cfg(windows)]
+    {
+        true
+    }
+}
+
 /// The Settings switches (R6).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Switches {
     detect: bool,
     record: bool,
+    available: bool,
 }
 
 /// Whether meetings are detected, and recorded with no question.
@@ -604,8 +634,9 @@ pub struct Switches {
 pub fn detection_get(state: tauri::State<NotesState>) -> Switches {
     let settings = state.settings.lock().unwrap();
     Switches {
-        detect: settings.detect_meetings,
-        record: settings.record_meetings,
+        detect: settings.detect_meetings && available(),
+        record: settings.record_meetings && available(),
+        available: available(),
     }
 }
 
@@ -617,6 +648,9 @@ pub fn detection_set(
     state: tauri::State<NotesState>,
     on: bool,
 ) -> Result<(), String> {
+    if on && !available() {
+        return Err(s::linux_detection_unavailable());
+    }
     save(&state, |settings| settings.detect_meetings = on)?;
     follow(&app);
     Ok(())
@@ -625,6 +659,9 @@ pub fn detection_set(
 /// "Record meetings automatically": saved first and only then taken; the next offer reads it.
 #[tauri::command(async)]
 pub fn record_meetings_set(state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
+    if on && !available() {
+        return Err(s::linux_detection_unavailable());
+    }
     save(&state, |settings| settings.record_meetings = on)?;
     // An automatic start past its check finishes first; the next one reads the switch.
     drop(EFFECTS.lock().unwrap());
@@ -644,15 +681,55 @@ fn save(
     Ok(())
 }
 
+/// Wayland does not expose other applications' window captions. Calendar matching uses
+/// configured meeting hosts and attendees; ambiguous meetings remain the user's choice.
+#[cfg(target_os = "linux")]
+fn window_titles(_executables: &[String]) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn refused(_error: &std::io::Error, generation: u64) {
+    log("meeting detection could not watch the microphone", &[]);
+    forget(generation);
+}
+
+#[cfg(test)]
+mod linux_rules_tests {
+    // spec: detection R1 R4. A Linux process name maps only to its listed native app or browser.
+    #[test]
+    fn linux_detection_uses_its_own_process_list() {
+        let rules = super::rules_for(true);
+        for (process, expected) in [
+            ("zoom", "Zoom"),
+            ("Discord", "Discord"),
+            ("firefox", "Firefox"),
+            ("Telegram", "Telegram Desktop"),
+        ] {
+            assert_eq!(super::holding(&rules, &[process.into()]), [expected]);
+        }
+        assert!(super::holding(&rules, &["ms-teams.exe".into()]).is_empty());
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    fn watch_error() -> windows::core::Error {
+        windows::core::Error::empty()
+    }
+    #[cfg(target_os = "linux")]
+    fn watch_error() -> std::io::Error {
+        std::io::ErrorKind::PermissionDenied.into()
+    }
     use super::{
         GENERATION, HOLDING, RUNNER, Wake, call, config, current, holding, in_call, on_clock,
         prompt_ms, publish, refused, rereads, rules, whole, window_titles,
     };
+    use delia_core::clock::Instant;
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{RecvTimeoutError, channel};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     // spec: detection R5 R7
     #[test]
@@ -715,10 +792,10 @@ mod tests {
         assert!(!in_call());
         GENERATION.fetch_sub(1, Ordering::SeqCst);
         // The first runner's watch fails late: the newer runner keeps its registration.
-        refused(&windows::core::Error::empty(), first);
+        refused(&watch_error(), first);
         assert!(RUNNER.lock().unwrap().is_some());
         // The newer runner's own failure clears it.
-        refused(&windows::core::Error::empty(), newer);
+        refused(&watch_error(), newer);
         assert!(RUNNER.lock().unwrap().is_none());
         assert!(!in_call(), "no call for a runner that failed");
     }
@@ -803,7 +880,7 @@ mod tests {
     #[test]
     fn a_meeting_in_samsung_browser_is_a_browsers_offer() {
         // Samsung Browser for Windows holds the microphone in its own `samsunginternet.exe` during a web meeting.
-        let rules = rules();
+        let rules = super::rules_for(false);
         assert_eq!(
             holding(&rules, &["SamsungInternet".into()]),
             ["Samsung Browser"]
@@ -819,7 +896,7 @@ mod tests {
     // spec: detection R1
     #[test]
     fn each_added_app_is_named_by_its_processes() {
-        let rules = rules();
+        let rules = super::rules_for(false);
         for (process, app) in [
             ("CiscoJabber", "Cisco Jabber"),
             ("CallingShellApp", "Phone Link"),

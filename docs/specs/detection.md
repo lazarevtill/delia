@@ -2,6 +2,8 @@
 
 Understand when Delia notices a meeting, offers to record, or stops recording. Start in `apps/windows/crates/delia-core/src/detection.rs`.
 
+The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
+
 Detection watches microphone use by known meeting apps. The normal path asks before recording; automatic recording is a separate setting with platform and app limits. If detection succeeded but no audio was captured, continue in [Recording](recording.md).
 
 Windows and the Mac implement these rules: the prompt is the pill on Windows and the notch island on the Mac.

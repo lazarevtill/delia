@@ -12,13 +12,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
     IFileOpenDialog, SIGDN_FILESYSPATH,
 };
+#[cfg(windows)]
 use windows::core::{HRESULT, HSTRING};
 
 /// `shared/config/import.json`.
@@ -64,10 +69,7 @@ pub fn import_get(importer: State<Importer>) -> ImportView {
 /// R1: Import audio or video…: the Open dialog over the window; the file chosen joins the imports, a cancel adds none.
 #[tauri::command]
 pub async fn notes_import_choose(app: AppHandle) -> Result<(), String> {
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map_or(0, |hwnd| hwnd.0 as isize);
+    let owner = crate::dialog_owner(&app);
     let chosen = tauri::async_runtime::spawn_blocking(move || choose(owner))
         .await
         .map_err(|e| e.to_string())??;
@@ -186,6 +188,7 @@ fn import_one(app: &AppHandle, path: &Path) -> Result<String, String> {
 
 /// R1: the Open dialog on its own single-threaded apartment, as Save As is (note R9). A debug build with
 /// `DELIA_TEST_IMPORT` set takes that file instead, so a run check needs no input; a release build never reads it.
+#[cfg(windows)]
 fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("DELIA_TEST_IMPORT") {
@@ -208,6 +211,7 @@ fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
 }
 
 /// The `*.mp3;*.m4a;…` of `extensions`.
+#[cfg(any(windows, test))]
 fn pattern(extensions: &[String]) -> String {
     extensions
         .iter()
@@ -218,6 +222,7 @@ fn pattern(extensions: &[String]) -> String {
 
 /// Recording R47: the folder dialog over `owner`, for Choose folder…, on a thread of its own, as the Open dialog is;
 /// none when it is cancelled.
+#[cfg(windows)]
 pub(crate) fn choose_folder(owner: isize) -> Result<Option<PathBuf>, String> {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -231,6 +236,7 @@ pub(crate) fn choose_folder(owner: isize) -> Result<Option<PathBuf>, String> {
 
 /// The Open dialog over `owner`, on the calling thread's own single-threaded apartment, offering `types`, each a name
 /// and its `*.ext;…` pattern, the first chosen; none when it is cancelled. Settings › AI apps' Choose… opens it too.
+#[cfg(windows)]
 pub(crate) fn show(
     owner: isize,
     title: &str,
@@ -240,6 +246,7 @@ pub(crate) fn show(
 }
 
 /// The Open dialog of `show`, or with no `types` the folder dialog, titled `title` or as Windows titles it.
+#[cfg(windows)]
 fn dialog(
     owner: isize,
     title: Option<&str>,
@@ -284,6 +291,27 @@ fn dialog(
         CoTaskMemFree(Some(raw.0.cast()));
         Ok(Some(PathBuf::from(path?)))
     }
+}
+
+#[cfg(target_os = "linux")]
+fn choose(_owner: isize) -> Result<Option<PathBuf>, String> {
+    Ok(rfd::FileDialog::new()
+        .add_filter(s::import_filter(), &CONFIG.extensions)
+        .pick_file())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn choose_folder(_owner: isize) -> Result<Option<PathBuf>, String> {
+    Ok(rfd::FileDialog::new().pick_folder())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn show(
+    _owner: isize,
+    title: &str,
+    _filters: &[(String, String)],
+) -> std::io::Result<Option<PathBuf>> {
+    Ok(rfd::FileDialog::new().set_title(title).pick_file())
 }
 
 #[cfg(test)]

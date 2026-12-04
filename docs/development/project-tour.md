@@ -2,7 +2,7 @@
 
 Follow a meeting from capture to a saved note and find the layer to change in `apps/windows/`, `apps/mac/`, and `shared/`.
 
-Linux development reuses five Rust backend crates from `apps/windows/`; [Linux](../platforms/linux.md) describes their checks and platform adapters. The complete call-to-note flow below runs in the Windows and Mac apps; Linux desktop and distribution work is tracked in [the port plan](../../plans/2026-12-03-linux.md).
+Linux reuses the complete Rust/Svelte app in `apps/windows/`, with native adapters for capture, desktop services and local AI. [Linux](../platforms/linux.md) describes packaging, checks and desktop limitations. The call-to-note flow below applies to all three platforms; the Rust recording and consent rules are shared by Windows and Linux.
 
 ## Follow one call
 
@@ -30,6 +30,6 @@ If the input is a file rather than a live call, [Import](../specs/import.md) han
 ## Read status correctly
 
 - **Implemented:** there is current source and a documented contract. The strongest verified behavior still depends on the checks actually run.
-- **Tested locally or in CI:** record the exact command, commit and result. Shared CI runs the Python repository checks and the optimized GLib iterator regression on Linux. The Linux backend script runs locally; these checks do not open an installed desktop app.
+- **Tested locally or in CI:** record the exact command, commit and result. Shared CI runs the Python repository checks and the optimized GLib iterator regression on Linux. The Linux workflow builds and tests the desktop on x86_64 and ARM64; private audio, model, package and display checks are separately named. Backend-only checks do not open the app.
 - **Needs device validation:** label it explicitly when a finding depends on a real permission prompt, a device, an installed build, or OS window behavior.
 - **Planned:** use [Plans](../../plans/README.md). A future phase, prototype, or benchmark fixture is not a feature announcement.

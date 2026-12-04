@@ -63,6 +63,18 @@ class StringsTree(unittest.TestCase):
 
 
 class Generated(StringsTree):
+    def test_linux_copy_changes_only_the_shared_desktop_accessors(self):
+        # spec: setup R24. Linux never tells a user to open Windows Settings.
+        entry = dict(SAMPLE["setup.progress"])
+        entry["linux"] = {"en": "Linux {0} of {1}", "ru": "Linux {0} из {1}", "es": "Linux {0} de {1}"}
+        self.generate({"setup.progress": entry})
+        ts, rust, swift = [self.read(path).decode() for path in (TS, RUST, SWIFT)]
+        self.assertIn('deliaPlatform', ts)
+        self.assertIn('Linux {0} of {1}', ts)
+        self.assertIn('cfg!(target_os = "linux")', rust)
+        self.assertIn('Linux {0} of {1}', rust)
+        self.assertNotIn('Linux {0} of {1}', swift)
+
     def test_accessor_names(self):
         self.assertEqual((strings.camel("tray.open"), strings.snake("tray.open")), ("trayOpen", "tray_open"))
         self.assertEqual(strings.camel("setup.step.os-version"), "setupStepOsVersion")
@@ -208,6 +220,15 @@ class Usage(StringsTree):
 
 
 class CatalogRules(StringsTree):
+    def test_linux_overrides_require_the_same_placeholders_and_three_languages(self):
+        entry = dict(SAMPLE["setup.progress"])
+        entry["linux"] = {"en": "{0}", "ru": "{0}", "es": "{0}"}
+        errors = strings._problems({"languages": strings.LANGUAGES, "strings": {"setup.progress": entry}})
+        self.assertTrue(any("Linux placeholders differ" in error for error in errors), errors)
+        entry["linux"] = {"en": "{0} of {1}"}
+        errors = strings._problems({"languages": strings.LANGUAGES, "strings": {"setup.progress": entry}})
+        self.assertTrue(any("missing language ru" in error for error in errors), errors)
+
     def errors(self, entries):
         self.catalog(entries)
         return strings.check(self.root)

@@ -12,6 +12,7 @@ mod runner;
 use delia_audio::TrackStatus;
 use delia_audio::config as audio_config;
 use delia_core::calendar::titled;
+use delia_core::clock::Instant;
 use delia_core::detection::{Rules, cut_at};
 use delia_core::log::log;
 use delia_core::note::{
@@ -29,7 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub use engines::{Decoder, Engines, SpeechEngines};
 pub use power::{Power, SystemRequired};
@@ -2322,6 +2323,7 @@ mod tests {
         add_live_line, opened_sources, pin_stop, quiet_from, recorder, runner, vouched_quiet,
     };
     use delia_audio::{TrackStatus, WavWriter};
+    use delia_core::clock::Instant;
     use delia_core::detection::Rules;
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
     use delia_core::transcript::{TimedWord, Turn};
@@ -2330,7 +2332,7 @@ mod tests {
     use delia_store::stop_file::{StopFile, StopReason};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// R38: counts the power requests taken and ended, and holds none.
     #[derive(Default)]

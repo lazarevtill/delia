@@ -1,6 +1,7 @@
 //! The build's llama.cpp folder (docs/operations/build.md, The llama.cpp archive): it holds exactly the pinned files,
 //! the VC++ runtime from Microsoft's redistributable no older than the config's floor, and a wrong hash, a missing
 //! file, an extra one or an older runtime fails the build.
+#![cfg(windows)]
 
 #[path = "../build/llama_server.rs"]
 mod llama_server;

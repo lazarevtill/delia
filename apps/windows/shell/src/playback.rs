@@ -122,11 +122,7 @@ pub async fn notes_save_clip(
     end_ms: u64,
 ) -> Result<Option<String>, String> {
     let notes = Arc::clone(&state.notes);
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize)
-        .unwrap_or(0);
+    let owner = crate::dialog_owner(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let Some(note) = notes.get(&id) else {
             return Err(s::notes_error_gone());

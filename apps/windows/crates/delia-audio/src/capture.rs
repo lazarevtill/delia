@@ -8,11 +8,12 @@ use crate::device::{device_id, device_name};
 use crate::{Resampler, Source, config, lock};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use delia_core::clock::Instant;
 use delia_core::note::CaptureWarning;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A source's warnings, shared by its captures, its queue and its writer.
 pub(crate) type Warnings = Arc<Mutex<Vec<CaptureWarning>>>;
@@ -31,7 +32,8 @@ pub(crate) fn warn(warnings: &mut Vec<CaptureWarning>, warning: CaptureWarning, 
 /// `quiet` is how long before the error the stream's last packet came, or `None` before the first packet.
 fn stream_problem(error: &cpal::Error, source: Source, quiet: Option<Duration>) -> Problem {
     if error.kind() == cpal::ErrorKind::Xrun {
-        let idle = source == Source::System
+        let idle = cfg!(windows)
+            && source == Source::System
             && quiet.is_some_and(|gap| gap >= Duration::from_millis(config().loopback_idle_ms));
         if quiet.is_some() && !idle {
             Problem::Interrupted
@@ -225,7 +227,10 @@ fn build_stream(
     let supported = match source {
         Source::Microphone => device.default_input_config(),
         // A playback device opened as an input is its loopback, in the playback format.
+        #[cfg(windows)]
         Source::System => device.default_output_config(),
+        #[cfg(target_os = "linux")]
+        Source::System => device.default_input_config(),
     }
     .map_err(|e| OpenError::Device(e.to_string()))?;
     let format = supported.sample_format();
@@ -417,6 +422,7 @@ mod tests {
     }
 
     // spec: recording R17
+    #[cfg(windows)]
     #[test]
     fn a_discontinuity_after_no_packets_loses_nothing() {
         let idle = Duration::from_millis(config().loopback_idle_ms);

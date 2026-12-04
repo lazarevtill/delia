@@ -6,6 +6,10 @@ use std::path::PathBuf;
 mod llama_server;
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        linux();
+        return;
+    }
     // Tauri embeds its app manifest in the binary only. The linker embeds the same one in every executable of this
     // crate, the tests' too: without its Common Controls 6 dependency, a test executable whose code reaches
     // `TaskDialogIndirect` fails to start with STATUS_ENTRYPOINT_NOT_FOUND (docs/operations/build.md).
@@ -37,4 +41,27 @@ fn main() {
             .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest()),
     )
     .expect("the Tauri build step");
+}
+
+fn linux() {
+    let crate_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let script = crate_dir.join("../../linux/scripts/stage-llama.py");
+    println!("cargo:rerun-if-changed={}", script.display());
+    println!("cargo:rerun-if-changed=../../../shared/config/llama-server-linux.json");
+    println!("cargo:rerun-if-env-changed=LLAMA_SERVER_ARCHIVE_DIR");
+    let mut command = std::process::Command::new("python3");
+    command
+        .arg(&script)
+        .args(["--arch", &env::var("CARGO_CFG_TARGET_ARCH").unwrap()]);
+    if let Some(cache) = env::var_os("LLAMA_SERVER_ARCHIVE_DIR") {
+        command.arg("--cache").arg(cache);
+    }
+    assert!(
+        command
+            .status()
+            .expect("Python 3 stages the checked Linux server")
+            .success(),
+        "Linux llama.cpp staging failed"
+    );
+    tauri_build::build();
 }

@@ -73,7 +73,17 @@ def _problems(catalog):
                 or len(set(platforms)) != len(platforms)
                 or any(p not in ("windows", "mac") for p in platforms)):
             errors.append(f"{key}: platforms must be a non-empty unique list of windows and mac")
-        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES) - {"platforms"})]
+        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES) - {"platforms", "linux"})]
+        if "linux" in entry:
+            override = entry["linux"]
+            if not isinstance(override, dict):
+                errors.append(f"{key}: Linux copy must map each language to its text")
+            else:
+                errors += [f"{key}: Linux copy has unknown language {lang}" for lang in sorted(set(override) - set(LANGUAGES))]
+                translated = {lang: override.get(lang) for lang in LANGUAGES}
+                errors += [f"Linux {error}" for error in _problems({"languages": LANGUAGES, "strings": {key: translated}})]
+                if isinstance(entry.get("en"), str) and isinstance(override.get("en"), str) and _holes(entry["en"]) != _holes(override["en"]):
+                    errors.append(f"{key}: Linux placeholders differ from the shared text")
         holes = {}
         for lang in LANGUAGES:
             text = entry.get(lang)
@@ -310,7 +320,11 @@ def _ts(items):
         params = _arguments(count, lambda i: f"a{i}: string")
         value = f"fill(pick(en, ru, es), [{_arguments(count, lambda i: f'a{i}')}])" if count else "pick(en, ru, es)"
         out += [f"  {camel(key)}({params}): string {{"]
-        out += [f"    const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
+        if "linux" in texts:
+            out += ['    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";']
+            out += [f"    const {lang} = linux ? {_lit(texts['linux'][lang])} : {_lit(texts[lang])};" for lang in LANGUAGES]
+        else:
+            out += [f"    const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
         out += [f"    return {value};", "  },"]
     return out + ["};"]
 
@@ -334,7 +348,12 @@ def _rust(items):
         params = _arguments(count, lambda i: f"a{i}: &str")
         value = f"fill(pick(en, ru, es), &[{_arguments(count, lambda i: f'a{i}')}])" if count else "pick(en, ru, es).to_string()"
         out += [f"    pub fn {snake(key)}({params}) -> String {{"]
-        out += [f"        let {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
+        if "linux" in texts:
+            out += [f'        let {lang} = if cfg!(target_os = "linux") {{ {_lit(texts["linux"][lang])} }} else {{ {_lit(texts[lang])} }};'
+                    if texts["linux"][lang] != texts[lang] else f"        let {lang} = {_lit(texts[lang])};"
+                    for lang in LANGUAGES]
+        else:
+            out += [f"        let {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
         out += [f"        {value}", "    }", ""]
     return out + RUST_TEST + ["}"]
 
@@ -342,7 +361,7 @@ def _rust(items):
 def _render(catalog):
     """Render only each platform's entries; unscoped entries retain their old byte-for-byte output."""
     def items(platform):
-        return [(key, {lang: entry[lang] for lang in LANGUAGES}, len(_holes(entry["en"])))
+        return [(key, {field: entry[field] for field in [*LANGUAGES, "linux"] if field in entry}, len(_holes(entry["en"])))
                 for key, entry in catalog["strings"].items()
                 if platform in entry.get("platforms", ["windows", "mac"])]
     outputs = ((TS, _ts(items("windows"))), (RUST, _rust(items("windows"))),

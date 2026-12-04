@@ -38,13 +38,13 @@ Every doc in this repository, one line each: its title and what it covers.
 
 ## platforms
 
-- [Linux](platforms/linux.md) — Build and test the reusable Rust backend on Linux with `apps/linux/scripts/check-backend.sh` and `apps/windows/crates/`.
+- [Linux](platforms/linux.md) — Build, package and validate the Linux Rust/Svelte app in `apps/windows/` with the native adapters and scripts in `apps/linux/`.
 - [Mac](platforms/mac.md) — Run, troubleshoot, and verify Delia on Apple Silicon, including native capture and local speech. Start in `apps/mac/`.
 - [Windows](platforms/windows.md) — Run, troubleshoot, and verify the Windows shell, Notes UI, tray, and capture. Start in `apps/windows/`.
 
 ## operations
 
-- [Build](operations/build.md) — Build and package the Windows or Mac app, or check the Linux backend. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
+- [Build](operations/build.md) — Build and package the Windows, Mac or Linux app. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
 - [CI](operations/ci.md) — Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 - [Calendar access](operations/google-calendar-access.md) — Connect a calendar on Windows, by Google sign-in or by private link, and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.

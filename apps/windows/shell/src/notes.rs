@@ -267,6 +267,7 @@ fn list_item(note: &NoteHeader, waiting: bool) -> NoteListItem {
 
 /// Import R2: `YYYY-MM-DD HH:MM` of `ms` since 1970 in the computer's local time, by the time zone's rules of that
 /// year, daylight saving time included; the UTC time when Windows cannot convert it.
+#[cfg(windows)]
 pub fn local_stamp_at(ms: i64) -> String {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows_sys::Win32::System::Time::{
@@ -306,6 +307,7 @@ pub fn local_stamp_at(ms: i64) -> String {
 }
 
 /// `YYYY-MM-DD HH:MM` in the computer's local time, from `GetLocalTime`.
+#[cfg(windows)]
 pub fn local_stamp() -> String {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -756,11 +758,7 @@ pub async fn notes_audio_recycle(
     }
     let notes = Arc::clone(&state.notes);
     // Windows' question before it would delete instead belongs to Delia's window.
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize)
-        .unwrap_or(0);
+    let owner = crate::dialog_owner(&app);
     tauri::async_runtime::spawn_blocking(move || {
         notes
             .recycle_audio(&id, |file| crate::recycle::recycle(file, owner))
@@ -797,11 +795,7 @@ pub async fn notes_trash(
     }
     let notes = Arc::clone(&state.notes);
     // Windows' question before it would delete instead belongs to Delia's window.
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize)
-        .unwrap_or(0);
+    let owner = crate::dialog_owner(&app);
     let moved = tauri::async_runtime::spawn_blocking(move || {
         let Some(moved) = crate::summary_run::unless_running(&id, || {
             notes.trash(&id, |folder| crate::recycle::recycle(folder, owner))
@@ -838,11 +832,7 @@ pub async fn notes_export(
     id: String,
 ) -> Result<Option<String>, String> {
     let notes = Arc::clone(&state.notes);
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize)
-        .unwrap_or(0);
+    let owner = crate::dialog_owner(&app);
     // Fillers R2: the export leaves out the filler words while the switch is on.
     let hide_fillers = state.settings.lock().unwrap().hide_fillers;
     tauri::async_runtime::spawn_blocking(move || {
@@ -908,6 +898,29 @@ pub async fn notes_status(
         .await
         .map_err(join_error)?;
     Ok(status_view(&app, &status))
+}
+
+#[cfg(target_os = "linux")]
+pub fn local_stamp_at(ms: i64) -> String {
+    let seconds = ms.div_euclid(1000) as libc::time_t;
+    // SAFETY: localtime_r writes a plain tm into a valid out pointer; no global locale is changed.
+    let mut time: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&seconds, &mut time) }.is_null() {
+        unsafe { libc::gmtime_r(&seconds, &mut time) };
+    }
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        time.tm_year + 1900,
+        time.tm_mon + 1,
+        time.tm_mday,
+        time.tm_hour,
+        time.tm_min
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub fn local_stamp() -> String {
+    local_stamp_at(delia_store::now_ms())
 }
 
 #[cfg(test)]

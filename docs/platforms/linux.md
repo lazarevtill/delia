@@ -1,35 +1,89 @@
 # Linux
 
-Build and test the reusable Rust backend on Linux with `apps/linux/scripts/check-backend.sh` and `apps/windows/crates/`.
+Build, package and validate the Linux Rust/Svelte app in `apps/windows/` with the native adapters and scripts in `apps/linux/`.
 
-Linux currently has a backend development check, not an installable Delia desktop app. The check builds and tests `delia-core`, `delia-store`, `delia-strings`, `delia-net` and `delia-mcp` from the existing Windows workspace and lockfile. It does not build the Tauri shell, open an audio device, transcribe a call, start an MCP helper or produce an installer. The implementation and distribution work still needed is in [the Linux port plan](../../plans/2026-12-03-linux.md).
+Linux shares the Rust workspace, Svelte pages, note format, model manifests and lockfile with Windows. `apps/windows/` remains the source location; `apps/linux/` owns Linux build, packaging and integration checks. The desktop app builds for x86_64 and ARM64 (`aarch64-unknown-linux-gnu`). It does not use Wine.
 
-## Run the backend checks
+## Packages and compatibility
 
-Use Linux, a C compiler and linker, Python 3, and the exact Rust version in `apps/windows/rust-toolchain.toml`, with rustfmt and Clippy. With those tools on PATH, run from the repository root:
+The native release baseline is Ubuntu 24.04, glibc 2.39. Package architecture is checked from both ELF binaries before staging. Each package includes `delia`, `delia-mcp`, the verified architecture-specific llama.cpp server and libraries, an application-menu entry, icon and notices. Model weights download during setup and are not inside installers. Uninstalling a package does not delete notes or settings.
+
+| Distribution | Format | Qualification |
+| --- | --- | --- |
+| Arch / Manjaro | `.pkg.tar.zst` | Native x86_64 build and tests on Manjaro; install, library resolution, server launch and uninstall in an Arch container. |
+| Ubuntu 24.04 / 26.04 | `.deb` | x86_64 package installation and runtime checks; the Ubuntu 24.04 desktop renders in a private Xvfb display. |
+| Debian 13 | `.deb` | x86_64 install, library resolution, server launch and uninstall in a clean container. |
+| Fedora 45 | `.rpm` | x86_64 install, library resolution, server launch and uninstall in a container; dependency providers include FFmpeg. |
+| openSUSE Tumbleweed | `.rpm` | The same x86_64 RPM passes installation and library/server checks in this rolling distribution. This does not qualify Leap's older glibc. |
+| Portable desktop | `.AppImage` | x86_64 and ARM64, with Ubuntu-baseline WebKitGTK, media tools, plugins and dependent libraries; requires glibc 2.39 or newer and the desktop's matching graphics libraries/drivers. Extraction mode works without FUSE. |
+| Flatpak | `.flatpak` | x86_64 and ARM64 local bundles on GNOME 51. The build verifies the runtime/SDK commits in `shared/config/flatpak.json`. This is not a Flathub publication. |
+
+All five formats are built for ARM64 as distinct binaries. ARM64 backend tests and the packaged MCP/helper server have run through QEMU; that is emulation, not real ARM desktop, audio or inference qualification. Distro-image digests used for local checks are in `shared/config/linux-validation.json`. Package outputs and logs stay under `_prive/` and are not committed. Check `SHA256SUMS` before installing a locally produced artifact.
+
+Install native packages through the distribution's package manager so it resolves dependencies: `sudo pacman -U ./delia-*.pkg.tar.zst`, `sudo apt install ./delia_*_amd64.deb` (or `arm64`), `sudo dnf install ./delia-*.rpm`, or `sudo zypper install ./delia-*.rpm`. The initial local packages are unsigned. For an AppImage, make it executable and launch it; `APPIMAGE_EXTRACT_AND_RUN=1` selects extraction when FUSE is unavailable. Flatpak uses `flatpak install --user ./Delia-*.flatpak` and `flatpak run cloud.lazarev.delia`.
+
+## Build and check
+
+Use the exact Rust and Node versions in `apps/windows/rust-toolchain.toml` and `apps/windows/.nvmrc`. Python 3.9 or newer drives repository checks and verified downloads. The desktop needs GTK 3, WebKitGTK 4.1, ALSA/PulseAudio, OpenSSL and Vulkan development packages, a C/C++ compiler, pkg-config and FFmpeg/FFprobe. `apps/linux/Dockerfile` lists the Ubuntu packages; its base image is passed from `shared/config/linux.json` rather than a floating tag. Arch equivalents include `base-devel`, `webkit2gtk-4.1`, `alsa-lib`, `libpulse`, `libayatana-appindicator`, `openssl`, `vulkan-headers`, `vulkan-icd-loader`, `ffmpeg` and `pkgconf`.
+
+From the repository root:
 
 ```sh
-apps/linux/scripts/check-backend.sh
+apps/linux/scripts/check-all.sh
+apps/linux/scripts/build.sh
 ```
 
-The script runs the shared repository checks, formatting, Clippy with warnings rejected, the five crates' tests and a release build of their libraries. It uses the existing Cargo lockfile with `--locked`. It runs no hardware tests and downloads no models. On the first run Cargo can download the locked build dependencies. Outputs default to `_prive/linux/target`; an explicit `CARGO_TARGET_DIR` overrides that. No Node installation, GTK libraries, Windows SDK or sherpa-onnx archive is needed for this subset.
+The full check runs the repository and Python checks, frontend tests/type checking/build, workspace formatting, Clippy, Rust tests, embedded-frontend desktop build and optimized GLib regression. Hardware and model tests remain opt-in. The build fetches and verifies sherpa-onnx, builds the frontend with `npm ci`, then release-builds both executables with `custom-protocol`. Never distribute a Cargo build without this feature: otherwise the webview expects the development server.
 
-The backend's unit and fixture tests are in the same crates Windows tests. A passing run is evidence for those libraries on its host architecture, not for the remaining audio, speech, notes coordinator or shell crates, another distribution, or another architecture. Windows-specific sharing and file-lock tests run only on Windows; Linux tests cover its own error and advisory-lock semantics.
+`CARGO_TARGET_DIR` defaults to `_prive/linux/target`. Archive cache variables are `SHERPA_ONNX_ARCHIVE_DIR` and `LLAMA_SERVER_ARCHIVE_DIR`. `DELIA_LINUX_ARCH=aarch64` selects the ARM target; cross-compiling additionally requires the Rust target, cross compiler/linker and target pkg-config libraries. On a native ARM host, those overrides are unnecessary. The verified archives and per-file llama.cpp allowlist are in `shared/config/sherpa-linux.json` and `shared/config/llama-server-linux.json`. A bad hash or wrong ELF architecture fails packaging.
 
-## Data and language
+`apps/linux/scripts/check-backend.sh` remains a smaller five-crate check for machines without desktop libraries. It does not claim to build the desktop.
 
-The Linux store uses an absolute `XDG_DATA_HOME` plus the identifier from `shared/config/app.json`. If that variable is missing, empty or relative, it uses an absolute HOME plus `.local/share` and the identifier. Without either absolute base it returns an error. Thus the normal folder is `~/.local/share/cloud.lazarev.delia/`. It never falls back to the working directory, LOCALAPPDATA or APPDATA. This follows the [XDG base-directory rules](https://specifications.freedesktop.org/basedir/latest/).
+## Make packages
 
-`DataDir::system_path` only finds the path: it creates and sweeps nothing. `DataDir::system` creates the folder and removes only Delia's stale temporary files there. Newly created Linux data folders have no group or other access; existing folders' modes are not changed. The note and settings formats are shared with Windows. Linux free-space checks use `statvfs`'s blocks available to the current user. Windows sharing-violation error numbers are never interpreted as retryable Linux errors.
+After a release build, stage a fresh directory, then package it. Paths below use the build script's defaults:
 
-The Rust strings honor `s::choose` first. Without an explicit choice, the Linux locale adapter reads the first nonempty LC_ALL, LC_MESSAGES or LANG once per process. Russian and Spanish locales select those catalog translations; C, POSIX, missing and unsupported locales select English. Tests inject locale values without modifying the process environment. The adapter does not change the process locale or start a polling task. Windows still uses `GetUserDefaultUILanguage`.
+```sh
+python3 apps/linux/scripts/package.py stage --arch x86_64 \
+  --bin-dir _prive/linux/target/x86_64-unknown-linux-gnu/release \
+  --stage _prive/linux/stage-x86_64
+python3 apps/linux/scripts/package.py deb --arch x86_64 --stage _prive/linux/stage-x86_64
+python3 apps/linux/scripts/package.py arch --arch x86_64 --stage _prive/linux/stage-x86_64
+python3 apps/linux/scripts/package.py rpm --arch x86_64 --stage _prive/linux/stage-x86_64
+```
 
-The network crate retains its HTTP and consent rules. Its Windows system-proxy feature is enabled only on Windows; Linux uses the same rustls client with the platform certificate verifier. This backend check does not implement a Linux credential store or authorize sending any saved call.
+Use `aarch64` and its binary directory for ARM64; cross staging needs `--strip aarch64-linux-gnu-strip`. Native packaging needs `dpkg-deb`, `tar`, `zstd` and `rpmbuild`. Metadata and dependencies are generated from shared configuration. No installation hook opens the app or removes user data. `apps/linux/scripts/appimage.py --stage … --arch … --output …` runs in the matching Ubuntu-baseline filesystem and bundles the dependency closure, WebKit subprocesses and GStreamer plugins. Its appimagetool and runtime downloads are size/hash checked against `shared/config/appimage.json`; no moving continuous build is downloaded. WebKit's compiled subprocess directory is relocated in the packaged library without changing ELF offsets; its original and relocated hashes are retained in the AppDir. glibc and the EGL/OpenGL/DRM/Wayland driver stack come from the host, so the package does not combine older bundled graphics loaders with newer host drivers. Distro copyright files and the exact runtime package inventory are retained with the notices.
+
+Flatpak is a separate step. Set `FLATPAK_USER_DIR` to an isolated build installation, install the runtime and SDK for the target architecture, and select their exact configured commits with `flatpak update --commit=…` before building. `package.py flatpak` refuses any different commit. `flatpak-libs.py` supplies only optional AppIndicator libraries absent from that runtime; pass its output using `--extra-libs`. The bundle uses GNOME's FFmpeg and WebKitGTK. When validating an already pinned installation, install the app bundle with `--no-deps` so Flatpak does not update the test runtime. Normal user installations follow Flatpak's runtime updates.
+
+## Desktop and audio behavior
+
+PipeWire's PulseAudio compatibility service, or PulseAudio itself, provides separate streams for the physical microphone and the default output sink's monitor. A monitor is never offered as a microphone. Native source/sink/server events refresh device state; capture-session events identify microphone holders by their actual process IDs and executable paths. They add no repeating idle device poll. The private integration check creates its own synthetic sinks and microphone and never connects to the owner's audio server:
+
+```sh
+apps/linux/scripts/check-audio.sh
+```
+
+Import decodes the first audio stream locally through FFmpeg. File/pipe protocol restrictions prevent a playlist from making network requests. Audio copies use local AAC encoding and an exclusive rename, including on filesystems without hard links. The recording clock includes suspend time; logind, with a portal fallback, inhibits idle sleep only while needed. Real suspend/resume, Bluetooth, unplugging and output changes still require device tests.
+
+The main window remains usable without a tray or a GlobalShortcuts portal. A desktop without shortcut support reports the shortcut unavailable. GNOME may need its AppIndicator extension for a tray; the application-menu launcher reopens the main window. The GTK floating panel follows recording events and exposes Record/Pause/Resume/Stop/Open. Wayland decides positioning and whether to honor keep-above; Delia cannot promise the Windows pill's placement. Linux does not inspect other windows' titles, so calendar matching uses available app/calendar evidence and leaves ambiguity to the user. Icon fonts are bundled locally; no CDN request is made.
+
+Credentials use encrypted Secret Service sessions with the user's desktop keyring. Missing, locked or refused stores report an error; there is no plaintext fallback. The calendar's initial keyring lookup runs off the GTK thread and cannot replace a newer connection choice. File selection uses portals, Trash uses the desktop implementation, and notifications use the notification portal. Native login launch uses Delia's own XDG autostart entry and respects a desktop's separate disabled state.
+
+The Linux llama.cpp process uses verified resources, a private API key, loopback-only requests, listener-ownership checks, a separate process group and a kernel parent-death signal. The creating thread stays alive for the child's lifetime. Normal cleanup kills its process group; a process crash kills the direct server. Windows job-object semantics are not claimed for arbitrary Linux descendants. Automatic downloads use NetworkManager's metered status, or the NetworkMonitor portal in Flatpak; unknown cost waits unless the user chooses Download anyway.
+
+## Flatpak boundaries
+
+The bundle grants audio, network, graphics, display, Secret Service and tray access. It grants no blanket home/host filesystem or unrestricted session/system bus access. Import, export and the audio-copy folder use file portals. Saved data uses the sandbox's XDG path, separate from the native installation.
+
+Meeting detection is unavailable in Flatpak because host process attribution cannot be established reliably through its PID namespace. Settings explains this and disables its switches; manual recording remains available. Launch at login uses the Background portal and records its last actual response, since the portal has no getter. An AI app on the host receives `flatpak run --command=delia-mcp cloud.lazarev.delia`; the sandbox does not try to run or edit a host AI client's configuration. Notification actions, persistent folder grants, keyring unlock prompts, shortcuts and autostart still need qualification with the actual desktop portal backend.
+
+## Data, language and verification limits
+
+Native data is `$XDG_DATA_HOME/cloud.lazarev.delia/`, falling back to `~/.local/share/cloud.lazarev.delia/` when XDG_DATA_HOME is absent, empty or relative. Newly created data folders are private. Note/settings formats are shared with Windows. Free space uses blocks available to the user; Windows sharing-violation codes are not interpreted on Linux. Locale follows the chosen language, then LC_ALL, LC_MESSAGES and LANG; unsupported values select English. Linux-specific wording lives in the catalog's `linux` variants and uses the generated accessors.
+
+The native DEB, Flatpak and extracted AppImage render their bundled frontend and icons in private Xvfb displays; the AppImage check uses a clean Ubuntu 26.04 container without system WebKitGTK or FFmpeg. The native workspace and frontend tests, private two-source audio tests, FFmpeg import/copy tests, Secret Service round trip and real-model file-to-ready-note check provide automated evidence. CPU reference tests cover English, Russian, Spanish and two-voice diarization. These are public fixtures, not recordings of the owner's calls. Xvfb screenshots establish rendering without desktop input; containers and QEMU do not establish hardware behavior. Real Wayland/X11 portal interaction, microphone/speaker hardware, native ARM inference, GPU drivers, suspend/resume and idle-energy acceptance remain device checks. Windows and Mac native regression suites require their hosts.
 
 ## GLib security regression
 
-With pkg-config and the GLib development libraries installed, run `python3 apps/linux/scripts/check-glib.py`. The workspace uses the official GLib 0.18.5 source with upstream's fix for RUSTSEC-2024-0429, because the eligible GTK/Tauri chain still requires GLib 0.18. The check builds that exact dependency with optimizations enabled, verifies its source selection, and tests string iteration without a display. See [patch provenance](../../apps/windows/vendor/glib/PATCH.md). This check runs in Shared CI separately from the backend check.
-
-## Source reference
-
-The check is `apps/linux/scripts/check-backend.sh`. Platform boundaries are in `apps/windows/crates/delia-store/src/data_dir.rs`, `apps/windows/crates/delia-store/src/disk.rs`, `apps/windows/crates/delia-store/src/atomic.rs` and `apps/windows/crates/delia-strings/src/locale.rs`; their Cargo manifests select native dependencies by target. `tools/delialib/strings.py` generates accessors that call the locale adapter. The Windows shell and its installer remain Windows-specific.
+Run `python3 apps/linux/scripts/check-glib.py` with GLib development libraries and pkg-config. Cargo selects official GLib 0.18.5 with upstream's two-line RUSTSEC-2024-0429 fix; source hashes and six optimized iterator regressions verify the backport. The version metadata still says 0.18.5, so a version-only Dependabot alert may remain. This is not a claim that the upstream 0.18.5 release is fixed. [Patch provenance](../../apps/windows/vendor/glib/PATCH.md) records the exact change. Tauri 2.13's supported GLib upgrade is eligible December 12 under the 14-day rule; this Moderate advisory does not use the high/critical age exception.

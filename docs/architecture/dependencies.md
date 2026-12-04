@@ -10,7 +10,7 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 
 | Name | Selected version | Why | Recorded upstream check |
 |---|---|---|---|
-| Rust toolchain | 1.99.1 | Builds and tests the Windows crates and the shell, and the reusable Linux backend. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-11-04 |
+| Rust toolchain | 1.99.1 | Builds and tests the Windows crates and the shell, and the Linux desktop. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-11-04 |
 | libc | =0.2.191 | Linux-only direct dependency of `delia-store`: the platform's `statvfs` ABI for space available to the current user. Already resolved at this version in the Cargo lockfile. The crates.io release list names 0.2.191, published 2026-10-16, as the newest stable release; newer alpha versions are excluded. [Upstream](https://crates.io/crates/libc/versions). | 2026-12-03 |
 | Node.js | 26.13.0 | Runs the front-end build, its tests and the Tauri CLI. Pinned in `apps/windows/.nvmrc`. | 2026-11-03 |
 | serde | =1.0.229 | Dependency of `delia-audio`: derives the reading of `shared/config/recording.json`. Dependency of `delia-net`: derives the reading of `shared/config/models.json` and `shared/config/net.json`. Dependency of `delia-speech`: derives the reading of `shared/config/speech.json`. Dependency of `delia-store`: derives the reading and writing of the note file `note.json`. Dependency of the shell: serializes the setup steps, the notes, the recorder's status and the events it sends to the window, and reads the `shared/config` files it embeds: `app`, `ask`, `calendar`, `collections`, `detection`, `fillers`, `import`, `insights`, `llama-server` (`run`, `download`), `mcp`, `notes`, `playback`, `presence`, `setup`, `summary`, `vocabulary` and `webhook` ([Shared configuration](configuration.md)). Dependency of `delia-mcp`: derives the reading of `shared/config/mcp.json`. Dev-dependency of `delia-core`: derives the types its fixture test reads the shared JSON fixtures into. Build dependency of the shell: derives the reading of `shared/config/llama-server.json`. | 2026-11-03 |
@@ -51,6 +51,30 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 | sherpa-onnx (Mac) | 2.0.1 | The Mac diarizer in `apps/mac/Packages/DeliaKit/Sources/DeliaSpeech/SherpaDiarization.swift`: pyannote segmentation 3.0 and the CAM++ embedding on the CPU, through the sherpa-onnx C API. Linked statically into `DeliaSpeech` as the binary target `SherpaDiarizationC`, which `apps/mac/scripts/build-sherpa-diarizer.py` builds from the release's `sherpa-onnx-v2.0.1-osx-arm64-static-no-tts-lib.tar.bz2` (20,030,455 bytes, sha256 `69413605e7d0d1286d40fbf66e898f7abb53f350d6057cbd154ea2e3f1437d2a`, the digest GitHub lists for the asset) and the C header `sherpa-onnx/c-api/c-api.h` at tag v2.0.1 (174,196 bytes, sha256 `5698f38ba09ad2bdf085c56a6cbbd7741acf15e25f4ce5c7097b9702cadf437f`), both pinned in `shared/config/sherpa-diarizer-mac.json`. The archive's thirteen static libraries include onnxruntime 1.28.2 and utf8proc; nothing else is taken from a local installation. The declarations of every C function and struct the adapter uses are the same as in 1.13.8 and 2.0.0; 2.0.1's header differs from 2.0.0's only by a VoxLock speech-denoiser configuration, which the adapter does not use. `theLinkedSherpaOnnxIsThePinnedRelease` checks that the linked library reports the pinned version. Published 2026-10-26, eligible 2026-11-09: the newest stable release at least 14 days old on the check date, the same as on Windows. Listed in `shared/config/libraries.json` for `NOTICE.md`. Apache-2.0. | 2026-11-11 |
 | Xcode / Swift | Not pinned | The packages declare a Swift tools floor of 6.4 and macOS 26. The app uses Swift 6 language mode. The selected Xcode supplies the compiler and SDK; the build script does not enforce an exact Xcode or Swift version. | No exact pin |
 | XcodeGen | 2.46.0 | Generates `Delia.xcodeproj` from `apps/mac/project.yml`. The local installation must supply this version and can be held with `brew pin xcodegen` ([Build](../operations/build.md)). `apps/mac/scripts/check-all.sh` stops when `xcodegen --version` names another. | 2026-11-04 |
+
+## Linux desktop and packaging
+
+These additions reuse the existing exact Tauri/GTK-compatible pins and lockfile. Upstream crate release dates were checked on 2026-12-04; the newly selected lockfile packages were checked too. The native OS packages follow each distribution's maintained packages, while the build baseline and tested images are pinned by digest. They are not independently vendored latest-release builds of GTK, FFmpeg or Mesa.
+
+| Dependency | Pin | Linux purpose |
+| --- | --- | --- |
+| libpulse-binding | =2.30.1 | Native device/default/recording-session enumeration and event subscriptions. CPAL =0.18.2 uses its PulseAudio host; its pulseaudio dependency is locked at 0.3.2. |
+| libc | =0.2.191 | XDG filesystem operations, available space, continuous clock, process cleanup/priority, random and local-time OS boundaries. |
+| zbus | =6.3.0 | Portals, NetworkManager and logind. zbus_macros 6.3.0 and zbus_utils 6.1.0 remain eligible locked versions. |
+| ashpd | =0.14.1 | GlobalShortcuts, Background, Notification, NetworkMonitor and Trash portals; async-io backend. Released November 19, more than 14 days before its adoption. |
+| futures-util | =0.3.34 | Event streams for portal notifications and shortcut activation. |
+| rfd | =0.18.0 | Native/portal file and folder dialogs. |
+| keyring-core; zbus-secret-service-keyring-store | =1.0.1 each | Established keyring-rs maintainers' Secret Service store; encrypted sessions, with no plaintext fallback. |
+| jiff | =1.0.1 | IANA time-zone conversions, including calendar DST boundaries. jiff-core is locked at 1.0.1; zruntime at 0.2.3 avoids releases younger than 14 days. |
+| gtk; gio | =0.18.2; =0.18.4 | GTK panel, desktop file actions and theme events on the existing Tauri GTK chain. This chain retains the verified GLib backport below until the eligible supported upgrade. |
+| sherpa-onnx Linux static archives | 2.0.1 | Official x86_64/ARM64 inference libraries, size/hash pinned in `shared/config/sherpa-linux.json`; fetched and verified before Cargo builds. |
+| llama.cpp Linux server | b12359 | Official Vulkan/CPU x86_64/ARM64 archives and per-file hashes in `shared/config/llama-server-linux.json`. RPC and unrelated CLI executables are excluded. |
+| Unicode CLDR | 49 | Territory-001 Windows-to-IANA mappings in `shared/config/windows-zones.json`; Unicode-3.0 license retained. |
+| Fluent UI MDL2 icon fonts | 8.5.76 | Microsoft's unmodified MIT WOFF files, locally bundled as the Segoe fallback. Latest eligible package published October 26; 8.5.77 on November 25 is too young. Archive integrity, file hashes and coverage are checked; no React dependency or CDN code is loaded. |
+| appimagetool; type2-runtime | 1.9.1; 20251108 | Official stable release assets, size/SHA-256 pinned per architecture in `shared/config/appimage.json`. Moving continuous assets are not used. |
+| GNOME Flatpak Platform / SDK | 51, exact November 18 commits | `shared/config/flatpak.json` pins both architectures for build/validation. Normal installed Flatpak runtimes receive their own updates. |
+
+GTK, WebKitGTK 4.1, PulseAudio (or PipeWire's compatibility server), ALSA, FFmpeg/FFprobe, Secret Service, Vulkan and desktop portals are OS/runtime dependencies. Native package metadata declares them; AppImage bundles the baseline's media/desktop library closure and retains distro notices/version inventory; Flatpak uses its runtime plus the absent AppIndicator libraries. The base image digest fixes its initial filesystem; package repositories can still deliver newer security updates. Archive/model contents and application lockfiles remain separately verified. See [Linux](../platforms/linux.md) for build and validation limits.
 
 ## Mac audio system dependencies
 

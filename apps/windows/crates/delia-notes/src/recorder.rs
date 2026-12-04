@@ -4,10 +4,10 @@
 //! `Track::start`, `refresh` and `stop` can block on a driver, so nothing here runs on the UI thread.
 
 use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, call_sound, current_device};
+use delia_core::clock::Instant;
 use delia_core::note::{CaptureWarning, SourceKind};
 use delia_store::notes::NoteStore;
 use std::path::PathBuf;
-use std::time::Instant;
 
 /// One recording in progress: the two tracks, started on one `origin` so their WAVs share a timeline (R13).
 pub(crate) struct Recorder {
@@ -338,10 +338,10 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::Recorder;
+    use delia_core::clock::Instant;
     use delia_core::note::{CaptureWarning, SourceKind};
     use delia_store::notes::NoteStore;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Instant;
 
     /// The call sound switch these tests set; only the one test below reads it.
     static SOUND: AtomicBool = AtomicBool::new(false);

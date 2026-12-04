@@ -8,9 +8,11 @@ use cpal::DeviceType;
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eRender,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize,
@@ -60,10 +62,18 @@ pub struct Microphone {
 
 /// R41: the active capture endpoints, by name; none when Windows lists none or cannot list them.
 pub fn microphones() -> Vec<Microphone> {
-    let mut list: Vec<Microphone> = cpal::default_host()
-        .input_devices()
+    #[cfg(target_os = "linux")]
+    let allowed = crate::linux::devices().unwrap_or_default().microphones;
+    let mut list: Vec<Microphone> = host()
+        .and_then(|host| host.input_devices().ok())
         .map(|devices| devices.filter_map(|device| microphone(&device)).collect())
         .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    list.retain(|mic| {
+        mic.uid
+            .parse::<cpal::DeviceId>()
+            .is_ok_and(|id| allowed.contains(id.id()))
+    });
     list.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.uid.cmp(&b.uid)));
     list
 }
@@ -106,9 +116,9 @@ pub fn current_device(source: Source) -> Option<cpal::Device> {
     if source == Source::Microphone
         && let Some(id) =
             chosen_microphone().and_then(|chosen| chosen.uid.parse::<cpal::DeviceId>().ok())
-        && let Some(device) = cpal::default_host()
-            .device_by_id(&id)
-            .filter(DeviceTrait::supports_input)
+        && let Some(device) = host()
+            .and_then(|host| host.device_by_id(&id))
+            .filter(usable_microphone)
     {
         return Some(device);
     }
@@ -118,6 +128,7 @@ pub fn current_device(source: Source) -> Option<cpal::Device> {
 /// R15: the microphone is the default communications capture device, else the default capture device. The
 /// computer's sound is the default communications playback device, else the default playback device; a WASAPI
 /// playback device opened as an input is its loopback.
+#[cfg(windows)]
 fn default_device(source: Source) -> Option<cpal::Device> {
     let host = cpal::default_host();
     match source {
@@ -142,6 +153,7 @@ pub(crate) fn device_id(device: &cpal::Device) -> Option<String> {
     device.id().ok().map(|id| id.to_string())
 }
 
+#[cfg(windows)]
 fn communication_device(host: &cpal::Host, flow: EDataFlow) -> Option<cpal::Device> {
     /// Uninitializes COM on drop when this call initialized it.
     struct Com(bool);
@@ -167,6 +179,41 @@ fn communication_device(host: &cpal::Host, flow: EDataFlow) -> Option<cpal::Devi
         let id = raw.to_string();
         CoTaskMemFree(Some(raw.0.cast()));
         host.device_by_id(&cpal::DeviceId::new(cpal::HostId::Wasapi, id.ok()?))
+    }
+}
+
+/// Linux deliberately selects the sound server, never an ALSA playback device as loopback.
+fn host() -> Option<cpal::Host> {
+    #[cfg(windows)]
+    {
+        Some(cpal::default_host())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        cpal::host_from_id(cpal::HostId::PulseAudio).ok()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn default_device(source: Source) -> Option<cpal::Device> {
+    let host = host()?;
+    match source {
+        Source::Microphone => host.default_input_device().filter(crate::linux::physical),
+        Source::System => crate::linux::monitor(&host),
+    }
+}
+
+fn usable_microphone(device: &cpal::Device) -> bool {
+    if !device.supports_input() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::physical(device)
+    }
+    #[cfg(windows)]
+    {
+        true
     }
 }
 

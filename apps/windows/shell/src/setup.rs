@@ -5,6 +5,7 @@ use crate::strings::s;
 use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::log::log;
 use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
+#[cfg(any(windows, test))]
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set_until, set_installed};
 use delia_store::{DataDir, free_bytes, load_setup_state, save_setup_state};
@@ -16,7 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 /// Every setup step in definition order: its id, whether it needs the user, and the steps it depends on.
@@ -143,16 +146,20 @@ fn next_download(queued: &[&'static str], preferred: &[&'static str]) -> Option<
 pub(crate) struct Config {
     max_parallel: usize,
     min_free_disk_bytes: u64,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     min_versions: MinVersions,
     progress_interval_ms: u64,
     /// R19: Settings > Apps > Startup, where Windows keeps the user's own launch-at-login switch.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(crate) startup_apps_uri: String,
     /// R20: Settings > Privacy & security > Microphone.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub(crate) microphone_settings_uri: String,
 }
 
 #[derive(Deserialize)]
 struct MinVersions {
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     windows: String,
 }
 
@@ -625,7 +632,7 @@ fn run_step(id: &str, data_dir: &Path, progress: &mut dyn FnMut(f64)) -> Result<
         return Ok(());
     }
     match id {
-        "os-version" => check_os(&windows_version()?, &CONFIG.min_versions.windows),
+        "os-version" => check_platform(),
         "disk-space" => check_disk(
             free_bytes(data_dir).map_err(|e| e.to_string())?,
             CONFIG.min_free_disk_bytes,
@@ -733,6 +740,7 @@ pub(crate) fn download_failed(error: &NetError) -> String {
 }
 
 /// `10.0.<build>`. `RtlGetVersion`, unlike `GetVersionEx`, reports the real version whatever the app manifest says.
+#[cfg(windows)]
 fn windows_version() -> Result<String, String> {
     let mut info = OSVERSIONINFOW {
         dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
@@ -752,6 +760,7 @@ fn windows_version() -> Result<String, String> {
 }
 
 /// R11: the running version against the lowest one `os-version` accepts.
+#[cfg(any(windows, test))]
 fn check_os(actual: &str, min: &str) -> Result<(), String> {
     match version_at_least(actual, min) {
         Some(true) => Ok(()),
@@ -811,12 +820,24 @@ pub fn setup_card_done(app: AppHandle, id: String) -> Vec<StepView> {
         .apply(&app, SetupEvent::UserCompleted(id))
 }
 
+#[cfg(windows)]
+fn check_platform() -> Result<(), String> {
+    check_os(&windows_version()?, &CONFIG.min_versions.windows)
+}
+
+#[cfg(target_os = "linux")]
+fn check_platform() -> Result<(), String> {
+    // Runtime capabilities matter across distributions; the audio steps separately probe
+    // the actual microphone and output monitor and report their own failures.
+    crate::system::check_media()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
         CONFIG, DownloadQueue, STEPS, Setup, SetupChanged, check_disk, check_os, defs, gb,
         launch_runner, model_set, next_download, probe_reason, run_caught, run_step,
-        steps_to_rerun, test_microphone, updates_engine, view, windows_version,
+        steps_to_rerun, test_microphone, updates_engine, view,
     };
     use crate::strings::s;
     use delia_audio::{OpenError, Probe, Source};
@@ -851,7 +872,8 @@ pub(crate) mod tests {
             check_os("abc", "10.0.22000"),
             Err(s::setup_fail_os_unknown("abc"))
         );
-        assert!(windows_version().unwrap().starts_with("10.0."));
+        #[cfg(windows)]
+        assert!(super::windows_version().unwrap().starts_with("10.0."));
     }
 
     // spec: setup R12

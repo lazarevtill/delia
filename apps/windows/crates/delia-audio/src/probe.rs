@@ -5,9 +5,10 @@
 
 use crate::capture::{Capture, OpenError, levels};
 use crate::{Source, current_device};
+use delia_core::clock::Instant;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub struct Probe {
     pub device: String,

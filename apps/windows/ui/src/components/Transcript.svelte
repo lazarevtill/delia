@@ -409,7 +409,7 @@
     margin: 12px 0 0;
   }
   .find-open .glyph {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .said {
     position: absolute;
@@ -431,7 +431,7 @@
     padding: 0;
     border-color: transparent;
     background: transparent;
-    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .find button.icon:hover {
     background: var(--fill-subtle-hover);
@@ -495,7 +495,7 @@
     border: none;
     background: none;
     color: var(--delia-accent);
-    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .lines li.heard {
     background: var(--delia-surface);

@@ -2,6 +2,8 @@
 
 Download, verify, and retry each platform's speech models during setup, and on Windows the engine On this PC's file after it. Start in `shared/config/models.json`.
 
+The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
+
 Setup chooses the files from the platform manifest. If installation fails, first check the failed set and the reported error; a retry can resume only when the server permits it. A downloaded file and a successfully loaded model can be separate setup states.
 
 Both apps download their models in setup steps. On the Mac, the DeliaNet library downloads and verifies the files of `models-mac.json` by the rules below, with their Mac lines, for the model steps of [Guided setup](setup.md) R21 and R22, into `models/<set>/` in the data folder. Mac speech tests and the bench use `python3 tools/delia.py models <set>` to fetch their pinned models. The user-facing behaviour below describes Windows.

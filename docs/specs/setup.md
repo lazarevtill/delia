@@ -2,6 +2,8 @@
 
 Complete the first-run checks without losing access to the rest of the app. Start in `apps/windows/crates/delia-core/src/setup.rs`.
 
+The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
+
 Use the progress summary to tell permission, model download, and model readiness failures apart. The app remains usable during setup. Retry the affected step rather than assuming a failed step requires a reinstall.
 
 ## What the user sees

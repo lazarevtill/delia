@@ -186,7 +186,7 @@ class Rules(RulesTree):
     def test_rules_of_fully_pending_area_are_not_required(self):
         self.write("docs/specs/detection.md", SPEC)
         self.write("shared/fixtures/detection/a.json", "{}\n")
-        self.write("shared/fixtures/pending.json", '{"detection": ["windows", "mac"]}\n')
+        self.write("shared/fixtures/pending.json", '{"detection": ["windows", "mac", "linux"]}\n')
         self.assertEqual(rules.check(self.root), [])
         self.write("apps/windows/tests/a.rs", "// spec: detection R9\n")
         errors = rules.check(self.root)

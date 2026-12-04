@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(windows)]
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
 };
@@ -211,6 +212,7 @@ struct Kept {
 
 impl CalendarState {
     /// R9, R13: connected when a refresh token for the saved client, or a link, is in Credential Manager.
+    #[cfg(windows)]
     pub fn open() -> CalendarState {
         let (connected, link) = match (saved_connection(), saved_link()) {
             (Ok(google), Ok(link)) => (google.is_some() || link.is_some(), link.is_some()),
@@ -230,9 +232,51 @@ impl CalendarState {
         }
     }
 
+    /// Linux may wait for a desktop keyring to unlock. Never do that on GTK's main thread.
+    #[cfg(target_os = "linux")]
+    pub fn open() -> CalendarState {
+        CalendarState {
+            inner: Mutex::new(Inner::default()),
+            wake: Condvar::new(),
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn restore_connection(inner: &mut Inner, epoch: u64, connected: bool, link: bool) -> bool {
+    if inner.epoch != epoch || inner.signing_in.is_some() {
+        return false;
+    }
+    inner.connected = connected;
+    inner.link = link;
+    inner.woken = connected;
+    true
+}
+
+/// One startup lookup, off the event loop, fenced against later Connect/Disconnect choices.
+#[cfg(target_os = "linux")]
+pub(crate) fn restore(app: &AppHandle) {
+    let epoch = app.state::<CalendarState>().lock().epoch;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (connected, link) = match (saved_connection(), saved_link()) {
+            (Ok(google), Ok(link)) => (google.is_some() || link.is_some(), link.is_some()),
+            _ => {
+                log("the calendar's sign-in could not be read", &[]);
+                return;
+            }
+        };
+        let state = app.state::<CalendarState>();
+        let restored = restore_connection(&mut state.lock(), epoch, connected, link);
+        if restored {
+            changed(&app);
+            start(&app);
+        }
+    });
 }
 
 /// An event as the page shows it.
@@ -528,6 +572,7 @@ fn link_words(error: LinkError) -> String {
 }
 
 /// R7: `N` bytes from the system's preferred random number generator.
+#[cfg(windows)]
 pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
     let length = u32::try_from(N).map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -551,14 +596,14 @@ fn expiry(expires_in: u64) -> Instant {
     Instant::now() + Duration::from_secs(expires_in.saturating_sub(config().expiry_skew_seconds))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_get(state: State<CalendarState>) -> Result<CalendarView, String> {
     view(&state)
 }
 
 /// R9: saves the user's client, the ID and the secret trimmed; both empty removes it. Not while a calendar is
 /// connected or a sign-in is under way, so a refresh token always belongs to the saved client.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_set_client(
     app: AppHandle,
     state: State<CalendarState>,
@@ -578,6 +623,7 @@ pub fn calendar_set_client(
         }
         .map_err(|e| s::calendar_error_key(&e.to_string()))?;
         inner.error = None;
+        inner.epoch += 1;
     }
     changed(&app);
     view(&state)
@@ -585,7 +631,7 @@ pub fn calendar_set_client(
 
 /// R13: saves the calendar's private link in Credential Manager for its host, never anywhere else, and connects it; the
 /// first read follows at once. Not while a Google Calendar is connected or signing in: one calendar at a time.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_set_link(
     app: AppHandle,
     state: State<CalendarState>,
@@ -1192,7 +1238,9 @@ fn keep(inner: &mut Inner, epoch: u64, kept: Option<Arc<Kept>>) {
 /// R15: the UTC time in ms of the wall-clock time `at` in the zone `name`, an IANA or a Windows name, or with none in
 /// the computer's zone as Windows names it now, by the ICU Windows ships, an hour that comes twice read the first time;
 /// none for a name it does not know.
+#[cfg(windows)]
 fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
+    #[cfg(windows)]
     use windows_sys::Win32::Globalization::{
         U_ZERO_ERROR, UCAL_GREGORIAN, UCAL_REPEATED_WALL_TIME, UCAL_WALLTIME_FIRST, ucal_clear,
         ucal_close, ucal_getCanonicalTimeZoneID, ucal_getMillis, ucal_getTimeZoneIDForWindowsID,
@@ -1271,7 +1319,9 @@ fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
 }
 
 /// The Windows name of the computer's zone now, as `W. Europe Standard Time`.
+#[cfg(windows)]
 fn current_zone() -> Option<Vec<u16>> {
+    #[cfg(windows)]
     use windows_sys::Win32::System::Time::{
         DYNAMIC_TIME_ZONE_INFORMATION, GetDynamicTimeZoneInformation,
     };
@@ -1339,9 +1389,63 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
+    use std::io::Read;
+    let mut bytes = [0; N];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(target_os = "linux")]
+fn zone_ms(name: Option<&str>, at: Civil) -> Option<i64> {
+    let zone = match name {
+        Some(name) => {
+            static MAPPING: OnceLock<serde_json::Value> = OnceLock::new();
+            let mapping = MAPPING.get_or_init(|| {
+                serde_json::from_str(include_str!("../../../../shared/config/windows-zones.json"))
+                    .unwrap()
+            });
+            let iana = mapping["zones"][name].as_str().unwrap_or(name);
+            jiff::tz::TimeZone::get(iana).ok()?
+        }
+        None => jiff::tz::TimeZone::try_system().ok()?,
+    };
+    let local = jiff::civil::DateTime::new(
+        at.year.try_into().ok()?,
+        at.month.try_into().ok()?,
+        at.day.try_into().ok()?,
+        at.hour.try_into().ok()?,
+        at.minute.try_into().ok()?,
+        at.second.try_into().ok()?,
+        0,
+    )
+    .ok()?;
+    zone.to_ambiguous_zoned_datetime(local)
+        .compatible()
+        .ok()
+        .map(|z| z.timestamp().as_millisecond())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // spec: calendar R9. A delayed credential lookup cannot reconnect after a newer choice.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn startup_calendar_credentials_never_replace_a_newer_choice() {
+        let mut state = Inner::default();
+        assert!(restore_connection(&mut state, 0, true, true));
+        assert!(state.connected && state.link && state.woken);
+        state.epoch = 1;
+        state.connected = false;
+        assert!(!restore_connection(&mut state, 0, true, false));
+        assert!(!state.connected);
+        state.epoch = 0;
+        state.signing_in = Some(Arc::new(AtomicBool::new(false)));
+        assert!(!restore_connection(&mut state, 0, true, false));
+    }
 
     fn event(id: &str) -> Event {
         Event {

@@ -1,0 +1,39 @@
+name: Linux
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: apps/windows/.nvmrc
+      - name: Install desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential pkg-config python3 libasound2-dev libpulse-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev libsecret-1-dev libvulkan-dev ffmpeg pulseaudio pulseaudio-utils dbus-x11
+      - name: Install the pinned Rust toolchain
+        working-directory: apps/windows
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Check the desktop workspace and embedded frontend
+        run: apps/linux/scripts/check-all.sh
+      - name: Capture two separate sources on a private audio server
+        run: apps/linux/scripts/check-audio.sh

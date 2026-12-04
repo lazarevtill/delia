@@ -4893,4 +4893,32 @@ enum S {
         let es = "Quitar la selección"
         return pick(en, ru, es)
     }
+
+    static func linuxErrorMedia() -> String {
+        let en = "Install FFmpeg and FFprobe, then try again."
+        let ru = "Установите FFmpeg и FFprobe и повторите попытку."
+        let es = "Instala FFmpeg y FFprobe e inténtalo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func linuxErrorDesktop() -> String {
+        let en = "Your desktop could not complete this request."
+        let ru = "Рабочая среда не смогла выполнить этот запрос."
+        let es = "El escritorio no pudo completar esta solicitud."
+        return pick(en, ru, es)
+    }
+
+    static func linuxLoginReason() -> String {
+        let en = "Start Delia at login so it is ready to record your calls."
+        let ru = "Запускать Delia при входе, чтобы она была готова записывать звонки."
+        let es = "Iniciar Delia al entrar para tenerla lista para grabar llamadas."
+        return pick(en, ru, es)
+    }
+
+    static func linuxPermissionsHelp() -> String {
+        let en = "Check your microphone in the desktop sound settings and allow audio access for Delia."
+        let ru = "Проверьте микрофон в настройках звука и разрешите Delia доступ к аудио."
+        let es = "Comprueba el micrófono en los ajustes de sonido y permite el acceso al audio a Delia."
+        return pick(en, ru, es)
+    }
 }

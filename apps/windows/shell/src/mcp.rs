@@ -8,16 +8,21 @@ use crate::notes::NotesState;
 use crate::strings::s;
 use delia_store::settings::{mcp_server_on, save_settings};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, WaitForSingleObject,
 };
@@ -25,8 +30,10 @@ use windows_sys::Win32::System::Threading::{
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Setup {
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     exe: String,
     command_seconds: u32,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     folders: Vec<String>,
     extensions: Vec<String>,
     clients: Vec<Client>,
@@ -80,10 +87,54 @@ struct Config {
 }
 
 static SETUP: LazyLock<Setup> = LazyLock::new(|| {
-    serde_json::from_str::<Config>(include_str!("../../../../shared/config/mcp.json"))
+    let setup = serde_json::from_str::<Config>(include_str!("../../../../shared/config/mcp.json"))
         .expect("shared/config/mcp.json holds setup; a test reads it")
-        .setup
+        .setup;
+    #[cfg(target_os = "linux")]
+    let setup = {
+        let mut setup = setup;
+        setup.extensions = vec![String::new()];
+        if crate::system::flatpak() {
+            flatpak_setup(&mut setup);
+        }
+        setup
+    };
+    setup
 });
+
+/// Host clients launch the helper through Flatpak. Command clients get copyable commands;
+/// the sandbox never tries to execute a host CLI or edit its configuration.
+#[cfg(target_os = "linux")]
+fn flatpak_setup(setup: &mut Setup) {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/config/linux.json")).unwrap();
+    let identity: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/config/app.json")).unwrap();
+    let args = vec![
+        "run".to_owned(),
+        format!("--command={}", config["mcpExecutable"].as_str().unwrap()),
+        identity["identifier"].as_str().unwrap().to_owned(),
+    ];
+    let json = serde_json::to_string(&args).unwrap();
+    let text = args
+        .iter()
+        .map(|s| serde_json::to_string(s).unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for client in &mut setup.clients {
+        if client.kind == Kind::Command {
+            client.copy = client.copy.replace("\"{0}\"", &format!("{{0}} {text}"));
+            client.kind = Kind::Copy;
+        } else {
+            let value = format!("{{0}}, \"args\": {json}");
+            client.copy = client.copy.replace("{0}", &value);
+            client.payload = client
+                .payload
+                .as_ref()
+                .map(|payload| payload.replace("{0}", &value));
+        }
+    }
+}
 
 /// An app's row: whether it is on this PC, and its setup text.
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -160,10 +211,7 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
         }
         _ => {
             let program = if choose {
-                let owner = app
-                    .get_webview_window("main")
-                    .and_then(|window| window.hwnd().ok())
-                    .map_or(0, |hwnd| hwnd.0 as isize);
+                let owner = crate::dialog_owner(&app);
                 let title = s::mcp_choose_label(&app_name(&client.id));
                 let types = [(s::mcp_choose_filter(), pattern(&SETUP.extensions))];
                 match tauri::async_runtime::spawn_blocking(move || {
@@ -232,8 +280,22 @@ fn save_switch(state: &NotesState, on: bool) -> Result<(), String> {
 
 /// The full path of `delia-mcp.exe` beside the running `delia.exe`.
 fn helper() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    if crate::system::flatpak() {
+        return Ok(PathBuf::from("flatpak"));
+    }
     let exe = std::env::current_exe().map_err(|e| s::error_unexpected(&e.to_string()))?;
-    Ok(exe.with_file_name(&SETUP.exe))
+    #[cfg(windows)]
+    let name = SETUP.exe.clone();
+    #[cfg(target_os = "linux")]
+    let name = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../../shared/config/linux.json"
+    ))
+    .unwrap()["mcpExecutable"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    Ok(exe.with_file_name(name))
 }
 
 fn view(on: bool) -> Result<McpView, String> {
@@ -362,6 +424,7 @@ fn pattern(extensions: &[String]) -> String {
 }
 
 /// `text` with each `%NAME%` replaced by what `lookup` gives for it; a name with no value stays as it is written.
+#[cfg(any(windows, test))]
 fn expand(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -383,6 +446,7 @@ fn expand(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
 
 /// R1: where a program is looked for, in order: the `folders`, then each folder of Delia's own `PATH`, then of the
 /// user's and the computer's `Path` as Windows keeps them, which a program installed since Delia started is on.
+#[cfg(windows)]
 fn search_folders() -> Vec<PathBuf> {
     let lookup = |name: &str| std::env::var(name).ok();
     let mut folders: Vec<PathBuf> = SETUP
@@ -416,6 +480,7 @@ fn search_folders() -> Vec<PathBuf> {
 }
 
 /// A text value of the registry, without its terminating NULs; none when it is missing or cannot be read.
+#[cfg(windows)]
 fn registry_text(root: HKEY, key: &str, name: &str) -> Option<String> {
     let (_, bytes) = crate::system::read(root, key, name).ok()??;
     let units: Vec<u16> = bytes
@@ -429,6 +494,7 @@ fn registry_text(root: HKEY, key: &str, name: &str) -> Option<String> {
 }
 
 /// R1: whether an app has registered its URL scheme with Windows, as installing it does.
+#[cfg(windows)]
 fn registered(scheme: &str) -> bool {
     matches!(
         crate::system::read(HKEY_CLASSES_ROOT, scheme, "URL Protocol"),
@@ -446,7 +512,13 @@ fn find_program(
     folders.iter().find_map(|folder| {
         extensions
             .iter()
-            .map(|extension| folder.join(format!("{program}.{extension}")))
+            .map(|extension| {
+                folder.join(if extension.is_empty() {
+                    program.to_owned()
+                } else {
+                    format!("{program}.{extension}")
+                })
+            })
             .find(|path| exists(path))
     })
 }
@@ -456,6 +528,7 @@ fn find_program(
 /// logged, in the home folder, with its own folder, the search folders and Delia's `PATH` as its `PATH`. It runs in a
 /// job, from before its first instruction, which ends it and everything it started once it ends, at `commandSeconds`,
 /// or when Delia ends.
+#[cfg(windows)]
 fn run(program: &Path, arguments: &[String]) -> Connected {
     let mut path: Vec<PathBuf> = program
         .parent()
@@ -526,6 +599,60 @@ fn open_on_main(app: &AppHandle, link: String) -> Result<(), String> {
     opened.recv().map_err(|e| e.to_string())?
 }
 
+#[cfg(target_os = "linux")]
+fn search_folders() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|path| {
+            std::env::split_paths(&path)
+                .filter(|p| p.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn registered(scheme: &str) -> bool {
+    gio::AppInfo::default_for_uri_scheme(scheme).is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn run(program: &Path, arguments: &[String]) -> Connected {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(home) = std::env::var_os("HOME") {
+        command.current_dir(home);
+    }
+    let Ok((mut child, guard)) = crate::child::spawn(command) else {
+        return Connected::Failed;
+    };
+    let until = std::time::Instant::now()
+        + std::time::Duration::from_secs(u64::from(SETUP.command_seconds));
+    let outcome = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                break if status.success() {
+                    Connected::Added
+                } else {
+                    Connected::Failed
+                };
+            }
+            Err(_) => break Connected::Failed,
+            Ok(None) if std::time::Instant::now() >= until => break Connected::Slow,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(
+                crate::local_engine::poll_ms(),
+            )),
+        }
+    };
+    drop(guard);
+    let _ = child.kill();
+    let _ = child.wait();
+    outcome
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -535,6 +662,30 @@ mod tests {
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    // spec: mcp R1. A host AI app must enter the sandbox to read this installation's data.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn flatpak_clients_launch_the_sandbox_helper_and_never_a_host_configuration_editor() {
+        let mut setup = serde_json::from_str::<super::Config>(include_str!(
+            "../../../../shared/config/mcp.json"
+        ))
+        .unwrap()
+        .setup;
+        super::flatpak_setup(&mut setup);
+        for client in &setup.clients {
+            let text = copy_text(client, Path::new("flatpak"));
+            assert!(text.contains("--command=delia-mcp"));
+            assert!(text.contains("cloud.lazarev.delia"));
+            assert_ne!(client.kind, Kind::Command);
+            if let Some(payload) = &client.payload {
+                let payload = payload.replace("{0}", "\"flatpak\"");
+                let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                assert_eq!(value["command"], "flatpak");
+                assert_eq!(value["args"][0], "run");
+            }
+        }
+    }
 
     #[derive(Deserialize)]
     struct Text {
@@ -651,7 +802,12 @@ mod tests {
     // spec: mcp R1
     #[test]
     fn a_program_is_found_folder_by_folder_each_extension_in_order() {
-        for case in fixture().search {
+        for mut case in fixture().search {
+            // The fixture's Windows path syntax is normalized before native Path joins.
+            let native = |path: PathBuf| PathBuf::from(path.to_string_lossy().replace('\\', "/"));
+            case.folders = case.folders.into_iter().map(native).collect();
+            case.files = case.files.into_iter().map(native).collect();
+            case.found = case.found.map(native);
             let exists = |path: &Path| case.files.iter().any(|file| file == path);
             assert_eq!(
                 find_program(&case.program, &case.folders, &case.extensions, exists),

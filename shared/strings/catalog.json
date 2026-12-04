@@ -77,7 +77,12 @@
     "setup.step.os-version": {
       "en": "Checking the system version",
       "ru": "Проверка версии системы",
-      "es": "Comprobando la versión del sistema"
+      "es": "Comprobando la versión del sistema",
+      "linux": {
+        "en": "Checking audio and video tools",
+        "ru": "Проверка средств чтения аудио и видео",
+        "es": "Comprobando las herramientas de audio y vídeo"
+      }
     },
     "setup.step.disk-space": {
       "en": "Checking free disk space",
@@ -262,7 +267,12 @@
       "es": "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Delia can't open the microphone: {0}. Check your desktop sound settings and audio access.",
+        "ru": "Delia не может открыть микрофон: {0}. Проверьте настройки звука и доступ к аудио.",
+        "es": "Delia no puede abrir el micrófono: {0}. Comprueba los ajustes de sonido y el acceso al audio."
+      }
     },
     "setup.fail.mic-silent": {
       "en": "The microphone opened but sent no audio in {0} s.",
@@ -278,7 +288,12 @@
       "es": "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "The microphone sends only silence. Check its mute switch and input level in your desktop sound settings.",
+        "ru": "Микрофон передаёт только тишину. Проверьте кнопку отключения и уровень входа в настройках звука.",
+        "es": "El micrófono solo envía silencio. Comprueba su botón de silencio y el nivel de entrada en los ajustes de sonido."
+      }
     },
     "setup.fail.system-audio": {
       "en": "Delia can't capture the computer's sound: {0}",
@@ -452,7 +467,12 @@
       "es": "El acceso está desactivado en Configuración de Windows",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "No microphone is available",
+        "ru": "Микрофон недоступен",
+        "es": "No hay ningún micrófono disponible"
+      }
     },
     "permissions.mic-denied": {
       "en": "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.",
@@ -460,7 +480,12 @@
       "es": "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "No microphone is available, so Delia records only computer sound. Check your desktop sound settings and allow audio access for Delia.",
+        "ru": "Микрофон недоступен, поэтому Delia записывает только звук компьютера. Проверьте настройки звука и разрешите Delia доступ к аудио.",
+        "es": "No hay ningún micrófono disponible, así que Delia solo graba el sonido del equipo. Comprueba los ajustes de sonido y permite el acceso al audio a Delia."
+      }
     },
     "permissions.open-mic-settings": {
       "en": "Open microphone settings",
@@ -468,7 +493,12 @@
       "es": "Abrir configuración del micrófono",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "How to enable the microphone",
+        "ru": "Как включить микрофон",
+        "es": "Cómo activar el micrófono"
+      }
     },
     "record.needs-model": {
       "en": "The speech model has not downloaded yet.",
@@ -973,7 +1003,12 @@
       "es": "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Your desktop has disabled Delia at login. Enable its entry in your startup applications.",
+        "ru": "Рабочая среда отключила запуск Delia при входе. Включите её в списке автозагрузки.",
+        "es": "El escritorio ha desactivado Delia al iniciar sesión. Activa su entrada en las aplicaciones de inicio."
+      }
     },
     "settings.pill": {
       "en": "Show the floating toolbar at the right edge of the screen",
@@ -981,7 +1016,12 @@
       "es": "Mostrar la barra flotante en el borde derecho de la pantalla",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Show the floating recording panel",
+        "ru": "Показывать плавающую панель записи",
+        "es": "Mostrar el panel flotante de grabación"
+      }
     },
     "settings.ready-notification": {
       "en": "Show a notification when notes are ready",
@@ -1026,7 +1066,12 @@
       "es": "Abrir aplicaciones de inicio",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Open autostart folder",
+        "ru": "Открыть папку автозагрузки",
+        "es": "Abrir la carpeta de inicio automático"
+      }
     },
     "settings.launch-at-login.mac-off": {
       "en": "Delia is turned off in Login Items; turn it on there to start Delia when you sign in.",
@@ -1217,7 +1262,12 @@
       "es": "Windows no pudo guardar la clave: {0}",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "The desktop keyring could not keep the key: {0}",
+        "ru": "Хранилище секретов не смогло сохранить ключ: {0}",
+        "es": "El llavero del escritorio no pudo guardar la clave: {0}"
+      }
     },
     "summary.error.detail": {
       "en": "{0} The engine said: {1}",
@@ -1482,7 +1532,12 @@
       "es": "Windows no dejó que Delia empezara a escribir resúmenes en este PC.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Delia could not launch the local summary engine.",
+        "ru": "Delia не смогла запустить локальный движок резюме.",
+        "es": "Delia no pudo iniciar el motor local de resúmenes."
+      }
     },
     "summary.error.local-start": {
       "en": "Delia could not start writing summaries on this PC. It may need more free memory.",
@@ -3723,7 +3778,12 @@
       "es": "Usar la configuración de Windows",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Use the desktop's setting",
+        "ru": "Использовать тему рабочего стола",
+        "es": "Usar el tema del escritorio"
+      }
     },
     "settings.theme.light": {
       "en": "Light",
@@ -3755,7 +3815,12 @@
       "es": "Usar el idioma de Windows",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Use the system's language",
+        "ru": "Использовать язык системы",
+        "es": "Usar el idioma del sistema"
+      }
     },
     "settings.language.english": {
       "en": "English",
@@ -4590,7 +4655,12 @@
       "es": "Windows no pudo guardar el inicio de sesión del calendario: {0}",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "The desktop keyring could not keep the calendar's sign-in: {0}",
+        "ru": "Хранилище секретов не смогло сохранить данные входа в календарь: {0}",
+        "es": "El llavero del escritorio no pudo guardar el inicio de sesión del calendario: {0}"
+      }
     },
     "calendar.error.timed-out": {
       "en": "The sign-in took too long. Try again.",
@@ -4614,7 +4684,12 @@
       "es": "Windows no pudo abrir tu navegador.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "The desktop could not open your browser.",
+        "ru": "Рабочая среда не смогла открыть браузер.",
+        "es": "El escritorio no pudo abrir el navegador."
+      }
     },
     "calendar.error.listen": {
       "en": "Delia could not wait for Google's answer on this computer.",
@@ -4718,7 +4793,12 @@
       "es": "Windows no pudo guardar el enlace del calendario: {0}",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "The desktop keyring could not keep the calendar link: {0}",
+        "ru": "Хранилище секретов не смогло сохранить ссылку календаря: {0}",
+        "es": "El llavero del escritorio no pudo guardar el enlace del calendario: {0}"
+      }
     },
     "calendar.error.link-status": {
       "en": "The calendar link answered with an error ({0}). If you made a new link, paste the new one.",
@@ -4903,7 +4983,12 @@
       "es": "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in the desktop keyring and never shows it again.",
+        "ru": "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в хранилище секретов рабочего стола и больше не показывает.",
+        "es": "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el llavero del escritorio y no lo vuelve a mostrar."
+      }
     },
     "calendar.link-field": {
       "en": "Private link",
@@ -5568,7 +5653,12 @@
       "es": "Mover a la Papelera de reciclaje",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Move to Trash",
+        "ru": "Переместить в корзину",
+        "es": "Mover a la papelera"
+      }
     },
     "note.delete": {
       "en": "Delete",
@@ -5584,7 +5674,12 @@
       "es": "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Delia couldn't move this note to the Trash; nothing was deleted.",
+        "ru": "Delia не смогла переместить заметку в корзину; ничего не удалено.",
+        "es": "Delia no pudo mover esta nota a la papelera; no se ha eliminado nada."
+      }
     },
     "note.recycle.summary": {
       "en": "Wait until its summary is written.",
@@ -6099,7 +6194,12 @@
       "es": "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in the desktop keyring and never shown again.",
+        "ru": "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в хранилище секретов рабочего стола и больше не показывается.",
+        "es": "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el llavero del escritorio y no se vuelve a mostrar."
+      }
     },
     "settings.webhook.url": {
       "en": "Address",
@@ -6288,7 +6388,12 @@
       "es": "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Delia couldn't move this call's audio to the Trash.",
+        "ru": "Delia не смогла переместить аудио звонка в корзину.",
+        "es": "Delia no pudo mover el audio de esta llamada a la papelera."
+      }
     },
     "playback.delete-audio-failed-mac": {
       "en": "Delia couldn't move this call's audio to the Trash.",
@@ -6304,7 +6409,12 @@
       "es": "El audio se movió a la Papelera de reciclaje. La transcripción se queda.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "Audio moved to the Trash. The transcript stays.",
+        "ru": "Аудио перемещено в корзину. Расшифровка сохранена.",
+        "es": "Audio movido a la papelera. La transcripción se conserva."
+      }
     },
     "playback.audio-deleted-mac": {
       "en": "Audio moved to the Trash; the transcript stays.",
@@ -6598,7 +6708,12 @@
       "es": "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.",
       "platforms": [
         "windows"
-      ]
+      ],
+      "linux": {
+        "en": "FFmpeg or FFprobe is unavailable. Install both to import audio and video.",
+        "ru": "FFmpeg или FFprobe недоступен. Установите оба для импорта аудио и видео.",
+        "es": "FFmpeg o FFprobe no está disponible. Instala ambos para importar audio y vídeo."
+      }
     },
     "collections.error.name": {
       "en": "Name the collection.",
@@ -7908,6 +8023,42 @@
       "platforms": [
         "mac"
       ]
+    },
+    "linux.error.media": {
+      "en": "Install FFmpeg and FFprobe, then try again.",
+      "ru": "Установите FFmpeg и FFprobe и повторите попытку.",
+      "es": "Instala FFmpeg y FFprobe e inténtalo de nuevo."
+    },
+    "linux.error.desktop": {
+      "en": "Your desktop could not complete this request.",
+      "ru": "Рабочая среда не смогла выполнить этот запрос.",
+      "es": "El escritorio no pudo completar esta solicitud."
+    },
+    "linux.login.reason": {
+      "en": "Start Delia at login so it is ready to record your calls.",
+      "ru": "Запускать Delia при входе, чтобы она была готова записывать звонки.",
+      "es": "Iniciar Delia al entrar para tenerla lista para grabar llamadas."
+    },
+    "linux.permissions.help": {
+      "en": "Check your microphone in the desktop sound settings and allow audio access for Delia.",
+      "ru": "Проверьте микрофон в настройках звука и разрешите Delia доступ к аудио.",
+      "es": "Comprueba el micrófono en los ajustes de sonido y permite el acceso al audio a Delia."
+    },
+    "linux.detection-unavailable": {
+      "platforms": [
+        "windows"
+      ],
+      "en": "Meeting detection is unavailable in Flatpak. Use Record to start a call.",
+      "ru": "Определение встреч недоступно в Flatpak. Нажмите «Запись», чтобы начать.",
+      "es": "La detección de reuniones no está disponible en Flatpak. Usa Grabar para iniciar una llamada."
+    },
+    "app.description": {
+      "platforms": [
+        "windows"
+      ],
+      "en": "Record and transcribe calls locally",
+      "ru": "Локальная запись и расшифровка звонков",
+      "es": "Graba y transcribe llamadas localmente"
     }
   }
 }

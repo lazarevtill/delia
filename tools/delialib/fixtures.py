@@ -1,4 +1,4 @@
-"""The fixtures check: both test suites read every shared fixture area, unless pending.json says a platform is still to come, and every valid note fixture is canonical."""
+"""The fixtures check: all platform test suites read every shared fixture area, unless pending.json says a platform is still to come, and every valid note fixture is canonical."""
 import json
 import re
 from pathlib import Path
@@ -11,7 +11,7 @@ NOTE_VALID = FIXTURES + "/note/valid"
 # platform -> (apps folder, test-file suffix, suite name)
 # Windows reads a fixture from its Rust tests or from its front-end tests (apps/windows/ui/tests/*.test.ts), as the
 # front end holds pure rules of its own; their strings are scanned the same way.
-PLATFORMS = {"windows": ("apps/windows/", (".rs", ".ts"), "Rust or front-end"), "mac": ("apps/mac/", ".swift", "Swift")}
+PLATFORMS = {"windows": ("apps/windows/", (".rs", ".ts"), "Rust or front-end"), "mac": ("apps/mac/", ".swift", "Swift"), "linux": ("apps/windows/", (".rs", ".ts"), "Linux Rust or front-end")}
 # A Rust raw string r#"…"#, a string "…" with its escapes, a char literal such as '"', or a comment. Scanning from the left
 # keeps a // inside a string from starting a comment, and a quote inside a comment from opening a string.
 # shortcut: nested block comments and Swift raw or multi-line strings are scanned in their plain form; upgrade if a test trips on one.
@@ -72,11 +72,19 @@ def check(root):
     errors += [f"{PENDING}: {area} has no folder {FIXTURES}/{area}; remove from pending.json" for area in pending if area not in areas]
     tests, errors_read = rules.test_files(root)
     errors += errors_read
-    literals = [(rel, _literals(text)) for rel, text in tests]
+    literals = [(rel, _literals(text), text) for rel, text in tests]
+    def eligible(platform, rel, source):
+        if platform != "linux":
+            return True
+        if "#![cfg(windows)]" in source:
+            return False
+        # A native Linux adapter replaces its Windows sibling. Common files still count.
+        path = root / rel
+        return not (path.parent / "linux" / path.name).is_file()
     for area in areas:
         reference = re.compile(r"(?<![\w-])fixtures/" + re.escape(area) + r"(?![\w-])")
         for platform, (folder, suffix, suite) in PLATFORMS.items():
-            reads = any(rel.startswith(folder) and rel.endswith(suffix) and reference.search(text) for rel, text in literals)
+            reads = any(rel.startswith(folder) and rel.endswith(suffix) and reference.search(text) and eligible(platform, rel, source) for rel, text, source in literals)
             if reads and platform in pending.get(area, []):
                 errors.append(f"{PENDING}: {area} is listed for {platform} but a {suite} test under {folder} already reads fixtures/{area}; remove from pending.json")
             elif not reads and platform not in pending.get(area, []):

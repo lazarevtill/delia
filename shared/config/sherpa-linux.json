@@ -1,0 +1,19 @@
+{
+  "version": "2.0.1",
+  "published": "2026-10-26",
+  "checked": "2026-12-03",
+  "archives": {
+    "x86_64": {
+      "name": "sherpa-onnx-v2.0.1-linux-x64-static-lib.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-linux-x64-static-lib.tar.bz2",
+      "size": 22694241,
+      "sha256": "55cfadf65ba50d0afc1a802b7a337942819e51c94a5b5a384def1978f7c70871"
+    },
+    "aarch64": {
+      "name": "sherpa-onnx-v2.0.1-linux-aarch64-static-lib.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-linux-aarch64-static-lib.tar.bz2",
+      "size": 21076492,
+      "sha256": "b6c6090e40fd18d6812f04fe21260602cd1223d7b5e83ad39dab87ad7c1c031d"
+    }
+  }
+}

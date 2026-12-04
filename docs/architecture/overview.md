@@ -8,7 +8,7 @@ Windows has recording, local transcription, speaker separation, note storage and
 
 ## Linux development
 
-Linux reuses `delia-core`, `delia-store`, `delia-strings`, `delia-net` and `delia-mcp` in the existing Rust workspace. Target-specific adapters provide the Linux data folder, free-space checks and locale; Cargo selects Windows-only dependencies only on Windows. `apps/linux/scripts/check-backend.sh` checks and builds these libraries. Audio, speech integration, the notes coordinator, the Tauri shell and distribution packages still need Linux implementations and validation. See [Linux](../platforms/linux.md) and [the port plan](../../plans/2026-12-03-linux.md).
+Linux reuses every crate and the Svelte frontend in the existing Rust workspace. Cargo target sections and `cfg` adapters select PulseAudio capture, FFmpeg media conversion, Secret Service, XDG paths, GTK/portals, suspend-aware timing and Linux process ownership. The coordinator, speech models, note format and consent rules remain shared. `apps/linux/scripts/check-all.sh` checks the desktop; `build.sh` and `package.py` build and package it. See [Linux](../platforms/linux.md) for the exact distribution and hardware qualification boundaries.
 
 ## Windows modules
 

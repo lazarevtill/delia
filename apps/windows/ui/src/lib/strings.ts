@@ -106,9 +106,10 @@ export const S = {
     return pick(en, ru, es);
   },
   setupStepOsVersion(): string {
-    const en = "Checking the system version";
-    const ru = "Проверка версии системы";
-    const es = "Comprobando la versión del sistema";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Checking audio and video tools" : "Checking the system version";
+    const ru = linux ? "Проверка средств чтения аудио и видео" : "Проверка версии системы";
+    const es = linux ? "Comprobando las herramientas de audio y vídeo" : "Comprobando la versión del sistema";
     return pick(en, ru, es);
   },
   setupStepDiskSpace(): string {
@@ -226,9 +227,10 @@ export const S = {
     return fill(pick(en, ru, es), [a0, a1]);
   },
   setupFailMic(a0: string): string {
-    const en = "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
-    const ru = "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-    const es = "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Delia can't open the microphone: {0}. Check your desktop sound settings and audio access." : "Delia can't open the microphone: {0}. Check Windows Settings → Privacy & security → Microphone.";
+    const ru = linux ? "Delia не может открыть микрофон: {0}. Проверьте настройки звука и доступ к аудио." : "Delia не может открыть микрофон: {0}. Проверьте «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+    const es = linux ? "Delia no puede abrir el micrófono: {0}. Comprueba los ajustes de sonido y el acceso al audio." : "Delia no puede abrir el micrófono: {0}. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono.";
     return fill(pick(en, ru, es), [a0]);
   },
   setupFailMicSilent(a0: string): string {
@@ -238,9 +240,10 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   setupFailMicMuted(): string {
-    const en = "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
-    const ru = "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
-    const es = "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "The microphone sends only silence. Check its mute switch and input level in your desktop sound settings." : "The microphone sends only silence, so it may be muted. Check its mute switch, then Windows Settings → System → Sound → Input.";
+    const ru = linux ? "Микрофон передаёт только тишину. Проверьте кнопку отключения и уровень входа в настройках звука." : "Микрофон передаёт только тишину — возможно, он выключен. Проверьте кнопку отключения микрофона, затем «Параметры Windows» → «Система» → «Звук» → «Ввод».";
+    const es = linux ? "El micrófono solo envía silencio. Comprueba su botón de silencio y el nivel de entrada en los ajustes de sonido." : "El micrófono solo envía silencio, así que puede estar silenciado. Revisa su botón de silencio y luego Configuración de Windows → Sistema → Sonido → Entrada.";
     return pick(en, ru, es);
   },
   setupFailSystemAudio(a0: string): string {
@@ -382,21 +385,24 @@ export const S = {
     return pick(en, ru, es);
   },
   recordSourceDenied(): string {
-    const en = "Access is off in Windows Settings";
-    const ru = "Доступ выключен в параметрах Windows";
-    const es = "El acceso está desactivado en Configuración de Windows";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "No microphone is available" : "Access is off in Windows Settings";
+    const ru = linux ? "Микрофон недоступен" : "Доступ выключен в параметрах Windows";
+    const es = linux ? "No hay ningún micrófono disponible" : "El acceso está desactivado en Configuración de Windows";
     return pick(en, ru, es);
   },
   permissionsMicDenied(): string {
-    const en = "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
-    const ru = "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
-    const es = "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "No microphone is available, so Delia records only computer sound. Check your desktop sound settings and allow audio access for Delia." : "Microphone access is off, so Delia records only the computer's sound. Windows Settings → Privacy & security → Microphone.";
+    const ru = linux ? "Микрофон недоступен, поэтому Delia записывает только звук компьютера. Проверьте настройки звука и разрешите Delia доступ к аудио." : "Доступ к микрофону выключен, поэтому Delia записывает только звук компьютера. «Параметры Windows» → «Конфиденциальность и защита» → «Микрофон».";
+    const es = linux ? "No hay ningún micrófono disponible, así que Delia solo graba el sonido del equipo. Comprueba los ajustes de sonido y permite el acceso al audio a Delia." : "El acceso al micrófono está desactivado, así que Delia solo graba el sonido de la computadora. Configuración de Windows → Privacidad y seguridad → Micrófono.";
     return pick(en, ru, es);
   },
   permissionsOpenMicSettings(): string {
-    const en = "Open microphone settings";
-    const ru = "Открыть параметры микрофона";
-    const es = "Abrir configuración del micrófono";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "How to enable the microphone" : "Open microphone settings";
+    const ru = linux ? "Как включить микрофон" : "Открыть параметры микрофона";
+    const es = linux ? "Cómo activar el micrófono" : "Abrir configuración del micrófono";
     return pick(en, ru, es);
   },
   recordNeedsModel(): string {
@@ -754,15 +760,17 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsLaunchAtLoginWindowsOff(): string {
-    const en = "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
-    const ru = "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
-    const es = "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Your desktop has disabled Delia at login. Enable its entry in your startup applications." : "Delia is turned off in Windows' startup apps. Turn it on in Windows Settings → Apps → Startup.";
+    const ru = linux ? "Рабочая среда отключила запуск Delia при входе. Включите её в списке автозагрузки." : "Delia отключена в автозагрузке Windows. Включите её в «Параметры Windows» → «Приложения» → «Автозагрузка».";
+    const es = linux ? "El escritorio ha desactivado Delia al iniciar sesión. Activa su entrada en las aplicaciones de inicio." : "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.";
     return pick(en, ru, es);
   },
   settingsPill(): string {
-    const en = "Show the floating toolbar at the right edge of the screen";
-    const ru = "Показывать плавающую панель у правого края экрана";
-    const es = "Mostrar la barra flotante en el borde derecho de la pantalla";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Show the floating recording panel" : "Show the floating toolbar at the right edge of the screen";
+    const ru = linux ? "Показывать плавающую панель записи" : "Показывать плавающую панель у правого края экрана";
+    const es = linux ? "Mostrar el panel flotante de grabación" : "Mostrar la barra flotante en el borde derecho de la pantalla";
     return pick(en, ru, es);
   },
   settingsReadyNotification(): string {
@@ -796,9 +804,10 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsLaunchAtLoginOpen(): string {
-    const en = "Open Startup apps";
-    const ru = "Открыть автозагрузку";
-    const es = "Abrir aplicaciones de inicio";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Open autostart folder" : "Open Startup apps";
+    const ru = linux ? "Открыть папку автозагрузки" : "Открыть автозагрузку";
+    const es = linux ? "Abrir la carpeta de inicio automático" : "Abrir aplicaciones de inicio";
     return pick(en, ru, es);
   },
   settingsShortcut(): string {
@@ -880,9 +889,10 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   summaryErrorKey(a0: string): string {
-    const en = "Windows could not keep the key: {0}";
-    const ru = "Windows не удалось сохранить ключ: {0}";
-    const es = "Windows no pudo guardar la clave: {0}";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "The desktop keyring could not keep the key: {0}" : "Windows could not keep the key: {0}";
+    const ru = linux ? "Хранилище секретов не смогло сохранить ключ: {0}" : "Windows не удалось сохранить ключ: {0}";
+    const es = linux ? "El llavero del escritorio no pudo guardar la clave: {0}" : "Windows no pudo guardar la clave: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   summaryErrorDetail(a0: string, a1: string): string {
@@ -1012,9 +1022,10 @@ export const S = {
     return pick(en, ru, es);
   },
   summaryErrorLocalBlocked(): string {
-    const en = "Windows did not let Delia start writing summaries on this PC.";
-    const ru = "Windows не позволила Delia начать писать резюме на этом компьютере.";
-    const es = "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Delia could not launch the local summary engine." : "Windows did not let Delia start writing summaries on this PC.";
+    const ru = linux ? "Delia не смогла запустить локальный движок резюме." : "Windows не позволила Delia начать писать резюме на этом компьютере.";
+    const es = linux ? "Delia no pudo iniciar el motor local de resúmenes." : "Windows no dejó que Delia empezara a escribir resúmenes en este PC.";
     return pick(en, ru, es);
   },
   summaryErrorLocalStart(): string {
@@ -1906,9 +1917,10 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsThemeWindows(): string {
-    const en = "Use Windows' setting";
-    const ru = "Как в Windows";
-    const es = "Usar la configuración de Windows";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Use the desktop's setting" : "Use Windows' setting";
+    const ru = linux ? "Использовать тему рабочего стола" : "Как в Windows";
+    const es = linux ? "Usar el tema del escritorio" : "Usar la configuración de Windows";
     return pick(en, ru, es);
   },
   settingsThemeLight(): string {
@@ -1930,9 +1942,10 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsLanguageWindows(): string {
-    const en = "Use Windows' language";
-    const ru = "Язык Windows";
-    const es = "Usar el idioma de Windows";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Use the system's language" : "Use Windows' language";
+    const ru = linux ? "Использовать язык системы" : "Язык Windows";
+    const es = linux ? "Usar el idioma del sistema" : "Usar el idioma de Windows";
     return pick(en, ru, es);
   },
   settingsLanguageEnglish(): string {
@@ -2272,9 +2285,10 @@ export const S = {
     return pick(en, ru, es);
   },
   calendarErrorKey(a0: string): string {
-    const en = "Windows could not keep the calendar's sign-in: {0}";
-    const ru = "Windows не удалось сохранить вход в календарь: {0}";
-    const es = "Windows no pudo guardar el inicio de sesión del calendario: {0}";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "The desktop keyring could not keep the calendar's sign-in: {0}" : "Windows could not keep the calendar's sign-in: {0}";
+    const ru = linux ? "Хранилище секретов не смогло сохранить данные входа в календарь: {0}" : "Windows не удалось сохранить вход в календарь: {0}";
+    const es = linux ? "El llavero del escritorio no pudo guardar el inicio de sesión del calendario: {0}" : "Windows no pudo guardar el inicio de sesión del calendario: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   calendarErrorTimedOut(): string {
@@ -2290,9 +2304,10 @@ export const S = {
     return pick(en, ru, es);
   },
   calendarErrorBrowser(): string {
-    const en = "Windows could not open your browser.";
-    const ru = "Windows не удалось открыть браузер.";
-    const es = "Windows no pudo abrir tu navegador.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "The desktop could not open your browser." : "Windows could not open your browser.";
+    const ru = linux ? "Рабочая среда не смогла открыть браузер." : "Windows не удалось открыть браузер.";
+    const es = linux ? "El escritorio no pudo abrir el navegador." : "Windows no pudo abrir tu navegador.";
     return pick(en, ru, es);
   },
   calendarErrorListen(): string {
@@ -2368,9 +2383,10 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   calendarErrorLinkKey(a0: string): string {
-    const en = "Windows could not keep the calendar link: {0}";
-    const ru = "Windows не удалось сохранить ссылку на календарь: {0}";
-    const es = "Windows no pudo guardar el enlace del calendario: {0}";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "The desktop keyring could not keep the calendar link: {0}" : "Windows could not keep the calendar link: {0}";
+    const ru = linux ? "Хранилище секретов не смогло сохранить ссылку календаря: {0}" : "Windows не удалось сохранить ссылку на календарь: {0}";
+    const es = linux ? "El llavero del escritorio no pudo guardar el enlace del calendario: {0}" : "Windows no pudo guardar el enlace del calendario: {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   calendarErrorLinkStatus(a0: string): string {
@@ -2506,9 +2522,10 @@ export const S = {
     return pick(en, ru, es);
   },
   calendarLinkHelp(): string {
-    const en = "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.";
-    const ru = "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.";
-    const es = "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in the desktop keyring and never shows it again." : "Paste your calendar's private address in iCal format. In Google Calendar: Settings › your calendar › Integrate calendar › Secret address in iCal format. In Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link. Anyone with the link can see your calendar, so Delia keeps it in Windows' Credential Manager and never shows it again.";
+    const ru = linux ? "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в хранилище секретов рабочего стола и больше не показывает." : "Вставьте закрытый адрес календаря в формате iCal. В Google Календаре: Настройки › ваш календарь › Интеграция календаря › Закрытый адрес в формате iCal. В Outlook: Параметры › Календарь › Общие календари › Опубликовать календарь, затем скопируйте ссылку ICS. Любой, у кого есть эта ссылка, видит ваш календарь, поэтому Delia хранит её в диспетчере учётных данных Windows и больше не показывает.";
+    const es = linux ? "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el llavero del escritorio y no lo vuelve a mostrar." : "Pega la dirección privada de tu calendario en formato iCal. En Google Calendar: Configuración › tu calendario › Integrar el calendario › Dirección secreta en formato iCal. En Outlook: Configuración › Calendario › Calendarios compartidos › Publicar un calendario y copia el vínculo ICS. Cualquiera con el enlace puede ver tu calendario, por eso Delia lo guarda en el Administrador de credenciales de Windows y no lo vuelve a mostrar.";
     return pick(en, ru, es);
   },
   calendarLinkField(): string {
@@ -2812,9 +2829,10 @@ export const S = {
     return pick(en, ru, es);
   },
   noteRecycle(): string {
-    const en = "Move to Recycle Bin";
-    const ru = "Переместить в корзину";
-    const es = "Mover a la Papelera de reciclaje";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Move to Trash" : "Move to Recycle Bin";
+    const ru = linux ? "Переместить в корзину" : "Переместить в корзину";
+    const es = linux ? "Mover a la papelera" : "Mover a la Papelera de reciclaje";
     return pick(en, ru, es);
   },
   noteDelete(): string {
@@ -2824,9 +2842,10 @@ export const S = {
     return pick(en, ru, es);
   },
   noteRecycleFailed(): string {
-    const en = "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
-    const ru = "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
-    const es = "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Delia couldn't move this note to the Trash; nothing was deleted." : "Delia couldn't move this note to the Recycle Bin; nothing was deleted.";
+    const ru = linux ? "Delia не смогла переместить заметку в корзину; ничего не удалено." : "Delia не смогла переместить эту заметку в корзину; ничего не удалено.";
+    const es = linux ? "Delia no pudo mover esta nota a la papelera; no se ha eliminado nada." : "Delia no pudo mover esta nota a la Papelera de reciclaje; no se eliminó nada.";
     return pick(en, ru, es);
   },
   noteRecycleSummary(): string {
@@ -3112,9 +3131,10 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsWebhookDetail(): string {
-    const en = "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.";
-    const ru = "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.";
-    const es = "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in the desktop keyring and never shown again." : "Send a call to Zapier, Make, Slack or your own service, only when you click Send on its note. The address is kept in Credential Manager and never shown again.";
+    const ru = linux ? "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в хранилище секретов рабочего стола и больше не показывается." : "Отправляйте звонок в Zapier, Make, Slack или свой сервис, только по кнопке в заметке. Адрес хранится в Credential Manager и больше не показывается.";
+    const es = linux ? "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el llavero del escritorio y no se vuelve a mostrar." : "Envía una llamada a Zapier, Make, Slack o tu propio servicio, solo cuando hagas clic en Enviar en su nota. La dirección se guarda en el Administrador de credenciales y no se vuelve a mostrar.";
     return pick(en, ru, es);
   },
   settingsWebhookUrl(): string {
@@ -3214,15 +3234,17 @@ export const S = {
     return pick(en, ru, es);
   },
   playbackDeleteAudioFailed(): string {
-    const en = "Delia couldn't move this call's audio to the Recycle Bin.";
-    const ru = "Delia не смогла переместить аудио этого звонка в корзину.";
-    const es = "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Delia couldn't move this call's audio to the Trash." : "Delia couldn't move this call's audio to the Recycle Bin.";
+    const ru = linux ? "Delia не смогла переместить аудио звонка в корзину." : "Delia не смогла переместить аудио этого звонка в корзину.";
+    const es = linux ? "Delia no pudo mover el audio de esta llamada a la papelera." : "Delia no pudo mover el audio de esta llamada a la Papelera de reciclaje.";
     return pick(en, ru, es);
   },
   playbackAudioDeleted(): string {
-    const en = "Audio moved to the Recycle Bin. The transcript stays.";
-    const ru = "Аудио перемещено в корзину. Расшифровка осталась.";
-    const es = "El audio se movió a la Papelera de reciclaje. La transcripción se queda.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Audio moved to the Trash. The transcript stays." : "Audio moved to the Recycle Bin. The transcript stays.";
+    const ru = linux ? "Аудио перемещено в корзину. Расшифровка сохранена." : "Аудио перемещено в корзину. Расшифровка осталась.";
+    const es = linux ? "Audio movido a la papelera. La transcripción se conserva." : "El audio se movió a la Papelera de reciclaje. La transcripción se queda.";
     return pick(en, ru, es);
   },
   playbackMore(): string {
@@ -3364,9 +3386,10 @@ export const S = {
     return fill(pick(en, ru, es), [a0, a1]);
   },
   importErrorUnavailable(): string {
-    const en = "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
-    const ru = "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
-    const es = "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "FFmpeg or FFprobe is unavailable. Install both to import audio and video." : "Windows on this computer has no Media Foundation to read audio or video: install the Media Feature Pack.";
+    const ru = linux ? "FFmpeg или FFprobe недоступен. Установите оба для импорта аудио и видео." : "В этой Windows нет Media Foundation для чтения аудио и видео: установите пакет Media Feature Pack.";
+    const es = linux ? "FFmpeg o FFprobe no está disponible. Instala ambos para importar audio y vídeo." : "Este Windows no tiene Media Foundation para leer audio o video: instala el Media Feature Pack.";
     return pick(en, ru, es);
   },
   collectionsErrorName(): string {
@@ -3835,6 +3858,42 @@ export const S = {
     const en = "Selected";
     const ru = "Выбрана";
     const es = "Seleccionada";
+    return pick(en, ru, es);
+  },
+  linuxErrorMedia(): string {
+    const en = "Install FFmpeg and FFprobe, then try again.";
+    const ru = "Установите FFmpeg и FFprobe и повторите попытку.";
+    const es = "Instala FFmpeg y FFprobe e inténtalo de nuevo.";
+    return pick(en, ru, es);
+  },
+  linuxErrorDesktop(): string {
+    const en = "Your desktop could not complete this request.";
+    const ru = "Рабочая среда не смогла выполнить этот запрос.";
+    const es = "El escritorio no pudo completar esta solicitud.";
+    return pick(en, ru, es);
+  },
+  linuxLoginReason(): string {
+    const en = "Start Delia at login so it is ready to record your calls.";
+    const ru = "Запускать Delia при входе, чтобы она была готова записывать звонки.";
+    const es = "Iniciar Delia al entrar para tenerla lista para grabar llamadas.";
+    return pick(en, ru, es);
+  },
+  linuxPermissionsHelp(): string {
+    const en = "Check your microphone in the desktop sound settings and allow audio access for Delia.";
+    const ru = "Проверьте микрофон в настройках звука и разрешите Delia доступ к аудио.";
+    const es = "Comprueba el micrófono en los ajustes de sonido y permite el acceso al audio a Delia.";
+    return pick(en, ru, es);
+  },
+  linuxDetectionUnavailable(): string {
+    const en = "Meeting detection is unavailable in Flatpak. Use Record to start a call.";
+    const ru = "Определение встреч недоступно в Flatpak. Нажмите «Запись», чтобы начать.";
+    const es = "La detección de reuniones no está disponible en Flatpak. Usa Grabar para iniciar una llamada.";
+    return pick(en, ru, es);
+  },
+  appDescription(): string {
+    const en = "Record and transcribe calls locally";
+    const ru = "Локальная запись и расшифровка звонков";
+    const es = "Graba y transcribe llamadas localmente";
     return pick(en, ru, es);
   },
 };

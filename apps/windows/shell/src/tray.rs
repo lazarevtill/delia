@@ -11,18 +11,25 @@ use delia_core::markdown::clock;
 use delia_core::note::{NoteHeader, NoteStatus, SourceKind};
 use delia_notes::{ActionError, RecorderStatus};
 use serde::Serialize;
+#[cfg(windows)]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager, Wry};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
 };
+#[cfg(windows)]
 use windows_sys::core::w;
 
 pub(crate) const TRAY_ID: &str = "main";
@@ -90,6 +97,7 @@ fn light(value: Option<u32>) -> bool {
 }
 
 /// `SystemUsesLightTheme` under `HKCU\...\Themes\Personalize`, read now; `None` when it cannot be read.
+#[cfg(windows)]
 fn system_uses_light_theme() -> Option<u32> {
     match crate::system::read(
         HKEY_CURRENT_USER,
@@ -598,6 +606,7 @@ pub(crate) fn run(app: &AppHandle, command: Command) {
 }
 
 /// The message Explorer broadcasts when it starts, as after a crash.
+#[cfg(windows)]
 pub(crate) fn taskbar_created() -> u32 {
     static MESSAGE: OnceLock<u32> = OnceLock::new();
     // SAFETY: the name is a NUL-terminated literal.
@@ -608,6 +617,7 @@ pub(crate) fn taskbar_created() -> u32 {
 /// for the menu too, and takes the global shortcut's `WM_HOTKEY` there (shortcuts R3). Windows sends it WM_SETTINGCHANGE when the taskbar's theme changes, WM_DISPLAYCHANGE when the
 /// displays change, and WM_DPICHANGED when the scale of its monitor, the primary one, changes. Tauri reports these only
 /// for its own windows, and with the main window closed there is none.
+#[cfg(windows)]
 fn follow_system(app: &AppHandle, tray: &TrayIcon) -> tauri::Result<()> {
     let hwnd = tray.with_inner_tray_icon(|inner| inner.window_handle() as isize)?;
     taskbar_created();
@@ -623,6 +633,7 @@ fn follow_system(app: &AppHandle, tray: &TrayIcon) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn on_message(
     hwnd: HWND,
     message: u32,
@@ -648,6 +659,24 @@ unsafe extern "system" fn on_message(
         render(app);
     }
     result
+}
+
+#[cfg(target_os = "linux")]
+fn system_uses_light_theme() -> Option<u32> {
+    use gtk::prelude::*;
+    gtk::Settings::default().map(|s| u32::from(!s.is_gtk_application_prefer_dark_theme()))
+}
+
+#[cfg(target_os = "linux")]
+fn follow_system(app: &AppHandle, _tray: &TrayIcon) -> tauri::Result<()> {
+    use gtk::prelude::*;
+    if let Some(settings) = gtk::Settings::default() {
+        for property in ["gtk-application-prefer-dark-theme", "gtk-theme-name"] {
+            let app = app.clone();
+            settings.connect_notify_local(Some(property), move |_, _| render(&app));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -505,7 +505,7 @@
   }
   .check {
     margin-right: 6px;
-    font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
     vertical-align: top;
   }
   /* R7: the selection bar, held at the list's foot while its rows scroll, after the last row when they all show: how
@@ -650,7 +650,7 @@
     content: "\E73E" / "";
     position: absolute;
     left: 10px;
-    font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 12px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .separator {
     height: 1px;

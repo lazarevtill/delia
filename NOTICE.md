@@ -56,7 +56,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 - URL: https://github.com/ggml-org/llama.cpp
 - License: MIT
-- Shipped as files of their own: `llama-server.exe` and its libraries in the Windows installer's `llama` folder, and `llama-server` and its libraries in the Mac app's `Contents/Helpers/llama`
+- Shipped as files of their own: `llama-server.exe` and its libraries in the Windows installer's `llama` folder, and `llama-server` and its libraries in the Mac app's `Contents/Helpers/llama`, and as llama-server and its libraries in the Linux package resource folder
 
 ### LLVM OpenMP runtime 20.1
 
@@ -75,6 +75,24 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - URL: https://github.com/gtk-rs/gtk-rs-core
 - License: MIT
 - Vendored for the Linux GTK dependency chain with upstream commit b5a4071e439bef2b5eea76c3aa25e5ae84839e34 for RUSTSEC-2024-0429; LICENSE and COPYRIGHT are retained in apps/windows/vendor/glib
+
+### Unicode CLDR Windows time zones 49
+
+- URL: https://github.com/unicode-org/cldr/tree/release-49
+- License: Unicode-3.0
+- Territory-001 Windows-to-IANA zone mappings in shared/config/windows-zones.json; license retained in shared/licenses/Unicode-3.0.txt
+
+### AppImage type 2 runtime 20251108
+
+- URL: https://github.com/AppImage/type2-runtime
+- License: MIT
+- Launcher in Linux AppImage artifacts; pinned alongside appimagetool in shared/config/appimage.json
+
+### Fluent UI MDL2 icon fonts 8.5.76
+
+- URL: https://github.com/microsoft/fluentui
+- License: MIT
+- Unmodified WOFF fonts bundled in the Rust/Svelte frontend as a fallback for desktops without Segoe icons; source hashes in shared/config/fluent-icons.json and license beside the fonts
 
 ## Models
 

@@ -1,0 +1,172 @@
+/* MIT Microsoft Fluent UI fonts, bundled locally; shared/config/fluent-icons.json pins their provenance. */
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-0-467ee27f.woff") format("woff");
+  unicode-range: U+E302, U+E30E, U+E310, U+E311, U+E313, U+E314, U+E315, U+E319, U+E31B, U+E31C, U+E31D, U+E31E, U+E31F, U+E344, U+E345, U+E346, U+E347, U+E34C, U+E352, U+E353, U+E35E, U+E365, U+E366, U+E367, U+E368, U+E369, U+E704, U+E706, U+E707, U+E709, U+E70A, U+E70B, U+E714, U+E716, U+E717, U+E718, U+E719, U+E71A, U+E71B, U+E71D, U+E71E, U+E71F, U+E720, U+E722, U+E723, U+E724, U+E728, U+E729, U+E72A, U+E72B, U+E72C, U+E72E, U+E730, U+E731, U+E732, U+E733, U+E736, U+E737, U+E738, U+E739, U+E73A, U+E73B, U+E73C, U+E73D, U+E73F, U+E740, U+E749, U+E74A, U+E74B, U+E74C, U+E74E, U+E751, U+E753, U+E754, U+E756, U+E757, U+E758, U+E759, U+E75C, U+E75E, U+E75F, U+E760, U+E761, U+E762, U+E765, U+E768, U+E769, U+E76D, U+E76E, U+E76F, U+E770, U+E771, U+E773, U+E774, U+E776, U+E779, U+E77A, U+E77B, U+E77C, U+E77E;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-1-4d521695.woff") format("woff");
+  unicode-range: U+E77F, U+E782, U+E783, U+E784, U+E785, U+E786, U+E78A, U+E78D, U+E78E, U+E790, U+E792, U+E793, U+E795, U+E799, U+E7A1, U+E7A6, U+E7A8, U+E7AA, U+E7AB, U+E7AD, U+E7B0, U+E7B2, U+E7B3, U+E7B4, U+E7B6, U+E7B8, U+E7B9, U+E7BA, U+E7BB, U+E7BE, U+E7BF, U+E7C0, U+E7C2, U+E7C9, U+E7D5, U+E7DB, U+E7E3, U+E7E6, U+E7E8, U+E7E9, U+E7EF, U+E7F4, U+E7F5, U+E7FC, U+E7FD, U+E7FE, U+E7FF, U+E800, U+E802, U+E804, U+E806, U+E807, U+E808, U+E80E, U+E80F, U+E810, U+E811, U+E814, U+E815, U+E816, U+E817, U+E818, U+E81C, U+E81D, U+E81E, U+E820, U+E821, U+E823, U+E824, U+E825, U+E827, U+E82D, U+E830, U+E838, U+E842, U+E845, U+E88E, U+E892, U+E893, U+E895, U+E897, U+E899, U+E89C, U+E89F, U+E8A0, U+E8A1, U+E8A3, U+E8A4, U+E8A5, U+E8A6, U+E8A7, U+E8A8, U+E8A9, U+E8AB, U+E8AC, U+E8AD, U+E8AF, U+E8B3, U+E8B4, U+E8B5;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-10-c4ded8e4.woff") format("woff");
+  unicode-range: U+F248, U+F249, U+F24A, U+F24B, U+F24C, U+F24D, U+F24E, U+F24F, U+F250, U+F25C, U+F25F, U+F26F, U+F272, U+F273, U+F274, U+F277, U+F278, U+F279, U+F27A, U+F27B, U+F27C, U+F27D, U+F27E, U+F27F, U+F280, U+F281, U+F282, U+F283, U+F284, U+F285, U+F286, U+F28B, U+F28C, U+F28D, U+F28E, U+F28F, U+F290, U+F291, U+F292, U+F293, U+F294, U+F295, U+F296, U+F297, U+F298, U+F299, U+F29A, U+F29B, U+F29C, U+F29D, U+F29E, U+F29F, U+F2A0, U+F2A1, U+F2A2, U+F2A4, U+F2A7, U+F2A8, U+F2A9, U+F2AA, U+F2AB, U+F2AC, U+F2AD, U+F2AE, U+F2AF, U+F2B0, U+F2B1, U+F2B2, U+F2B3, U+F2B4, U+F2B5, U+F2B6, U+F2B7, U+F2B8, U+F2B9, U+F2BA, U+F2BB, U+F2BD, U+F2BE, U+F2BF, U+F2C0, U+F2C1, U+F2C2, U+F2C3, U+F2C4, U+F2C5, U+F2C6, U+F2C7, U+F2C8, U+F2C9, U+F2CA, U+F2CB, U+F2CC, U+F2CD, U+F2CE, U+F2CF, U+F2D0, U+F2D1, U+F2D2, U+F2D3;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-11-2a8393d6.woff") format("woff");
+  unicode-range: U+F2D4, U+F2D5, U+F2D6, U+F2D7, U+F2D8, U+F2D9, U+F2DA, U+F2DB, U+F2DC, U+F2DD, U+F2DE, U+F2DF, U+F2E0, U+F2E1, U+F2E2, U+F2E3, U+F2E4, U+F2E5, U+F2E6, U+F2E7, U+F2E8, U+F2E9, U+F2EA, U+F2EB, U+F2EC, U+F2ED, U+F2EE, U+F2EF, U+F2F0, U+F2F1, U+F2F2, U+F2F3, U+F2F4, U+F2F5, U+F2F6, U+F2F7, U+F2F8, U+F2F9, U+F2FA, U+F2FB, U+F2FE, U+F2FF, U+F300, U+F301, U+F302, U+F303, U+F304, U+F305, U+F306, U+F307, U+F308, U+F309, U+F30A, U+F30B, U+F30C, U+F30D, U+F30E, U+F30F, U+F310, U+F311, U+F312, U+F313, U+F314, U+F315, U+F316, U+F317, U+F318, U+F319, U+F31A, U+F31B, U+F31C, U+F31F, U+F321, U+F322, U+F323, U+F324, U+F325, U+F329, U+F32A, U+F331, U+F332, U+F333, U+F334, U+F335, U+F336, U+F337, U+F338, U+F339, U+F33A, U+F33B, U+F33C, U+F33D, U+F33E, U+F33F, U+F340, U+F341, U+F342, U+F343, U+F344, U+F345;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-12-7e945a1e.woff") format("woff");
+  unicode-range: U+F346, U+F347, U+F348, U+F349, U+F34A, U+F34B, U+F34C, U+F34D, U+F34E, U+F34F, U+F350, U+F351, U+F352, U+F353, U+F354, U+F355, U+F356, U+F357, U+F358, U+F359, U+F35A, U+F35B, U+F35C, U+F35D, U+F35E, U+F35F, U+F360, U+F361, U+F362, U+F363, U+F364, U+F365, U+F366, U+F367, U+F368, U+F369, U+F36A, U+F36B, U+F36C, U+F36D, U+F36E, U+F36F, U+F370, U+F371, U+F372, U+F37C, U+F37F, U+F380, U+F381, U+F382, U+F383, U+F387, U+F390, U+F391, U+F392, U+F393, U+F394, U+F395, U+F396, U+F397, U+F398, U+F399, U+F39A, U+F39B, U+F39C, U+F39D, U+F39E, U+F39F, U+F3A0, U+F3A1, U+F3A2, U+F3A3, U+F3A4, U+F3A5, U+F3A6, U+F3A7, U+F3A8, U+F3A9, U+F3AA, U+F3AB, U+F3AC, U+F3AD, U+F3AE, U+F3AF, U+F3B0, U+F3B1, U+F3B2, U+F3B3, U+F3B4, U+F3BA, U+F3BC, U+F3BF, U+F3C0, U+F3C8, U+F3C9, U+F3E4, U+F3E5, U+F3F1, U+F3F9, U+F405;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-13-c3989a02.woff") format("woff");
+  unicode-range: U+F407, U+F40A, U+F40B, U+F40D, U+F40E, U+F40F, U+F410, U+F412, U+F415, U+F416, U+F417, U+F418, U+F419, U+F41A, U+F41B, U+F41C, U+F41D, U+F41E, U+F41F, U+F420, U+F421, U+F422, U+F423, U+F424, U+F425, U+F427, U+F42B, U+F433, U+F434, U+F435, U+F436, U+F437, U+F43A, U+F43B, U+F43C, U+F43F, U+F440, U+F441, U+F442, U+F443, U+F444, U+F445, U+F446, U+F447, U+F448, U+F449, U+F44A, U+F44C, U+F44D, U+F47E, U+F47F, U+F480, U+F481, U+F482, U+F483, U+F484, U+F485, U+F486, U+F487, U+F488, U+F489, U+F48A, U+F48B, U+F48C, U+F48D, U+F48E, U+F48F, U+F490, U+F491, U+F492, U+F493, U+F494, U+F496, U+F49A, U+F49B, U+F49C, U+F49D, U+F49E, U+F49F, U+F4A0, U+F4A1, U+F4A2, U+F4A3, U+F4A4, U+F4A9, U+F4AE, U+F4AF, U+F4B0, U+F4B1, U+F4B2, U+F4B3, U+F4B4, U+F4B5, U+F4B6, U+F4B7, U+F4B8, U+F4B9, U+F4BA, U+F4BB, U+F4BC;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-14-5cf58db8.woff") format("woff");
+  unicode-range: U+F4BD, U+F4E0, U+F4E8, U+F4E9, U+F4EA, U+F4EB, U+F4EC, U+F4ED, U+F4EE, U+F4EF, U+F4F0, U+F4F1, U+F4F2, U+F4F3, U+F4F4, U+F4F5, U+F4F6, U+F4F7, U+F4F8, U+F4F9, U+F4FA, U+F4FB, U+F4FC, U+F4FD, U+F4FE, U+F4FF, U+F500, U+F501, U+F502, U+F503, U+F504, U+F505, U+F506, U+F507, U+F508, U+F509, U+F50A, U+F50B, U+F50C, U+F50D, U+F50E, U+F50F, U+F510, U+F511, U+F512, U+F513, U+F514, U+F515, U+F516, U+F517, U+F518, U+F519, U+F51A, U+F51B, U+F51C, U+F51D, U+F51E, U+F51F, U+F520, U+F521, U+F522, U+F523, U+F524, U+F525, U+F526, U+F527, U+F528, U+F529, U+F52A, U+F52B, U+F52C, U+F52D, U+F52E, U+F52F, U+F530, U+F531, U+F532, U+F533, U+F534, U+F535, U+F536, U+F53B, U+F542, U+F543, U+F544, U+F545, U+F546, U+F547, U+F548, U+F549, U+F54B, U+F54E, U+F550, U+F551, U+F552, U+F553, U+F554, U+F555, U+F556, U+F557;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-15-3807251b.woff") format("woff");
+  unicode-range: U+F558, U+F559, U+F55A, U+F55B, U+F55C, U+F569, U+F5B2, U+F5B3, U+F5B4, U+F5B5, U+F5B6, U+F5B7, U+F5B8, U+F5B9, U+F5BA, U+F5BB, U+F5BC, U+F5BD, U+F5D0, U+F5D5, U+F5D6, U+F5D7, U+F5D8, U+F5D9, U+F5DA, U+F5DC, U+F5E5, U+F5E6, U+F5F0, U+F5F1, U+F609, U+F60B, U+F627, U+F62D, U+F62E, U+F62F, U+F630, U+F631, U+F63C, U+F63D, U+F63E, U+F63F, U+F640, U+F649, U+F64A, U+F64B, U+F64C, U+F64D, U+F64E, U+F64F, U+F650, U+F651, U+F652, U+F664, U+F666, U+F66E, U+F66F, U+F673, U+F674, U+F676, U+F677, U+F678, U+F679, U+F67A, U+F699, U+F69A, U+F69B, U+F69C, U+F69D, U+F6AA, U+F6AB, U+F6AC, U+F6AD, U+F6AE, U+F6B1, U+F6B2, U+F6B3, U+F6B9, U+F6BB, U+F6BC, U+F6BD, U+F6BF, U+F6C0, U+F6D9, U+F6DB, U+F6DF, U+F6E0, U+F6E1, U+F6E2, U+F6E3, U+F6E4, U+F6E5, U+F6E6, U+F6E9, U+F6EA, U+F6EC, U+F6ED, U+F70A, U+F70E, U+F70F;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-16-9cf93f3b.woff") format("woff");
+  unicode-range: U+F710, U+F72E, U+F736, U+F737, U+F747, U+F748, U+F751, U+F752, U+F759, U+F75B, U+F75F, U+F760, U+F761, U+F762, U+F763, U+F764, U+F767, U+F768, U+F769, U+F76A, U+F76B, U+F76C, U+F772, U+F774, U+F775, U+F779, U+F77A, U+F77D, U+F77E, U+F77F, U+F781, U+F782, U+F787, U+F789, U+F78F, U+F790, U+F791, U+F792, U+F793, U+F794, U+F795, U+F796, U+F797, U+F798, U+F799, U+F79A, U+F79B, U+F79C, U+F79D, U+F79E, U+F79F, U+F7A0, U+F7A1, U+F7A2, U+F7A3, U+F7A4, U+F7A5, U+F7A6, U+F7A7, U+F7A8, U+F7A9, U+F7AA, U+F7AB, U+F7AC, U+F7BC, U+F7BD, U+F7BE, U+F7BF, U+F7C0, U+F7C1, U+F7D5, U+F7D7, U+F7DA, U+F7DD, U+F7DE, U+F7DF, U+F7E0, U+F7E1, U+F7E2, U+F7E3, U+F7E4, U+F7E5, U+F7EA, U+F7EB, U+F7FF, U+F803, U+F804, U+F806, U+F807, U+F80A, U+F80B, U+F80D, U+F80E, U+F811, U+F812, U+F813, U+F814, U+F81E, U+F825, U+F826;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-17-0c4ed701.woff") format("woff");
+  unicode-range: U+E290, U+E291, U+E2B2, U+F828, U+F82A, U+F82B, U+F82C, U+F82D, U+F82E, U+F82F, U+F830, U+F831, U+F834, U+F835, U+F842, U+F845, U+F849, U+F84A, U+F84B, U+F84C, U+F852, U+F853, U+F854, U+F85D, U+F862, U+F866, U+F869, U+F86D, U+F871, U+F873, U+F875, U+F876, U+F877, U+F89D, U+F89F, U+F8A0, U+F8A1, U+F8A2, U+F8A3, U+F8A4, U+F8B6, U+F8BB, U+F8BC, U+F8F5;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-2-63c99abf.woff") format("woff");
+  unicode-range: U+E8B9, U+E8BB, U+E8BC, U+E8BD, U+E8BF, U+E8C0, U+E8C2, U+E8C3, U+E8C6, U+E8C7, U+E8C8, U+E8C9, U+E8CA, U+E8D1, U+E8D2, U+E8D3, U+E8D5, U+E8D7, U+E8D8, U+E8D9, U+E8DB, U+E8DC, U+E8DD, U+E8DE, U+E8E0, U+E8E1, U+E8E3, U+E8E5, U+E8E6, U+E8E7, U+E8E8, U+E8E9, U+E8EA, U+E8ED, U+E8EE, U+E8EF, U+E8F1, U+E8F3, U+E8F4, U+E8F5, U+E8F6, U+E8F7, U+E8F8, U+E8FB, U+E8FD, U+E8FF, U+E900, U+E901, U+E902, U+E909, U+E90A, U+E90C, U+E90D, U+E90F, U+E910, U+E913, U+E915, U+E916, U+E917, U+E918, U+E919, U+E91B, U+E91C, U+E91D, U+E91E, U+E91F, U+E920, U+E921, U+E923, U+E924, U+E928, U+E929, U+E92D, U+E930, U+E932, U+E935, U+E936, U+E937, U+E938, U+E93A, U+E93B, U+E93E, U+E940, U+E941, U+E942, U+E943, U+E945, U+E947, U+E948, U+E949, U+E94C, U+E94E, U+E956, U+E958, U+E95A, U+E95B, U+E95E, U+E960, U+E96B, U+E96D;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-3-089e217a.woff") format("woff");
+  unicode-range: U+E96E, U+E96F, U+E970, U+E971, U+E972, U+E973, U+E974, U+E975, U+E977, U+E979, U+E97A, U+E97E, U+E98F, U+E991, U+E992, U+E993, U+E994, U+E995, U+E999, U+E99A, U+E99C, U+E9A2, U+E9A6, U+E9A7, U+E9AA, U+E9AB, U+E9B1, U+E9BD, U+E9BE, U+E9BF, U+E9C0, U+E9C1, U+E9C2, U+E9C3, U+E9C4, U+E9C6, U+E9C7, U+E9C8, U+E9C9, U+E9CA, U+E9CB, U+E9CC, U+E9CD, U+E9CE, U+E9CF, U+E9D1, U+E9D2, U+E9D3, U+E9D4, U+E9D5, U+E9D9, U+E9DA, U+E9E6, U+E9E9, U+E9EB, U+E9EC, U+E9EF, U+E9F1, U+E9F5, U+E9F8, U+E9F9, U+E9FC, U+E9FD, U+EA00, U+EA01, U+EA03, U+EA04, U+EA05, U+EA08, U+EA0B, U+EA0C, U+EA0F, U+EA11, U+EA12, U+EA13, U+EA15, U+EA16, U+EA17, U+EA18, U+EA19, U+EA1A, U+EA1C, U+EA1E, U+EA1F, U+EA36, U+EA38, U+EA39, U+EA3B, U+EA3F, U+EA40, U+EA41, U+EA42, U+EA45, U+EA46, U+EA47, U+EA48, U+EA49, U+EA4C, U+EA4D, U+EA4F;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-4-a656cc0a.woff") format("woff");
+  unicode-range: U+EA51, U+EA52, U+EA53, U+EA55, U+EA56, U+EA57, U+EA58, U+EA59, U+EA5A, U+EA5B, U+EA5E, U+EA63, U+EA65, U+EA67, U+EA69, U+EA6C, U+EA6F, U+EA74, U+EA80, U+EA82, U+EA85, U+EA86, U+EA87, U+EA88, U+EA8A, U+EA8F, U+EA90, U+EA92, U+EA96, U+EA98, U+EA99, U+EA9A, U+EA9D, U+EABF, U+EAC1, U+EAC7, U+EAC8, U+EACB, U+EACC, U+EAD0, U+EAD4, U+EADA, U+EADB, U+EADF, U+EAE3, U+EAE4, U+EAE7, U+EAEE, U+EAEF, U+EAF3, U+EAFC, U+EAFD, U+EB04, U+EB05, U+EB08, U+EB0B, U+EB0C, U+EB0F, U+EB11, U+EB19, U+EB1B, U+EB1C, U+EB1E, U+EB1F, U+EB20, U+EB21, U+EB22, U+EB24, U+EB25, U+EB26, U+EB27, U+EB28, U+EB2D, U+EB31, U+EB33, U+EB34, U+EB3C, U+EB41, U+EB42, U+EB43, U+EB45, U+EB46, U+EB47, U+EB48, U+EB4C, U+EB4D, U+EB54, U+EB63, U+EB66, U+EB6A, U+EB6B, U+EB6C, U+EB6D, U+EB6E, U+EB6F, U+EB75, U+EB7E, U+EB8E, U+EB8F, U+EB90;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-5-f95ba260.woff") format("woff");
+  unicode-range: U+EB95, U+EB9D, U+EB9E, U+EB9F, U+EBC2, U+EBCD, U+EBD3, U+EBDA, U+EBE6, U+EBE8, U+EBEC, U+EBED, U+EBEE, U+EBEF, U+EBF0, U+EBF4, U+EBF7, U+EBF8, U+EBF9, U+EBFC, U+EC04, U+EC05, U+EC06, U+EC07, U+EC0C, U+EC0D, U+EC11, U+EC12, U+EC13, U+EC14, U+EC17, U+EC1B, U+EC1F, U+EC22, U+EC26, U+EC28, U+EC29, U+EC2A, U+EC32, U+EC4A, U+EC4D, U+EC4E, U+EC4F, U+EC54, U+EC57, U+EC60, U+EC61, U+EC62, U+EC70, U+EC74, U+EC75, U+EC76, U+EC77, U+EC7A, U+EC7C, U+EC7D, U+EC8A, U+EC8B, U+EC8C, U+EC8D, U+EC8E, U+EC8F, U+EC92, U+ECA3, U+ECA4, U+ECA6, U+ECA7, U+ECA8, U+ECA9, U+ECAA, U+ECAB, U+ECAC, U+ECAD, U+ECAF, U+ECC8, U+ECCA, U+ECCB, U+ECCD, U+ECDC, U+ECDE, U+ECDF, U+ECE4, U+ECEB, U+ECED, U+ECEE, U+ECFE, U+ECFF, U+ED00, U+ED01, U+ED02, U+ED09, U+ED14, U+ED15, U+ED18, U+ED19, U+ED1A, U+ED1D, U+ED24, U+ED25, U+ED28;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-6-ef6fd590.woff") format("woff");
+  unicode-range: U+ED29, U+ED34, U+ED3F, U+ED50, U+ED58, U+ED68, U+ED69, U+ED6A, U+ED6B, U+ED6C, U+ED6D, U+ED6E, U+ED6F, U+ED70, U+ED71, U+ED72, U+ED73, U+ED76, U+ED78, U+ED79, U+ED7A, U+ED7C, U+ED7D, U+ED7E, U+ED7F, U+ED80, U+ED81, U+ED82, U+ED83, U+ED84, U+ED85, U+ED86, U+ED87, U+ED88, U+ED89, U+ED8A, U+ED8B, U+ED8C, U+ED8D, U+ED8E, U+ED8F, U+ED90, U+ED91, U+ED92, U+ED93, U+ED94, U+ED95, U+ED96, U+ED97, U+ED98, U+ED99, U+ED9A, U+ED9B, U+ED9C, U+ED9D, U+ED9E, U+ED9F, U+EDA0, U+EDA1, U+EDA2, U+EDB2, U+EDB7, U+EDB8, U+EDBB, U+EDBC, U+EDBD, U+EDBE, U+EDBF, U+EDC2, U+EDC3, U+EDC4, U+EDC5, U+EDC6, U+EDC7, U+EDC8, U+EDCA, U+EDCB, U+EDCC, U+EDCD, U+EDCE, U+EDCF, U+EDD0, U+EDD1, U+EDD2, U+EDD3, U+EDD4, U+EDD5, U+EDD6, U+EDD7, U+EDD8, U+EDD9, U+EDDA, U+EDDB, U+EDDC, U+EDDD, U+EDDE, U+EDDF, U+EDE0, U+EDE1, U+EDE2;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-7-2b97bb99.woff") format("woff");
+  unicode-range: U+EDFF, U+EE00, U+EE04, U+EE05, U+EE0A, U+EE0F, U+EE12, U+EE19, U+EE23, U+EE29, U+EE2E, U+EE30, U+EE35, U+EE36, U+EE38, U+EE3D, U+EE4B, U+EE55, U+EE58, U+EE62, U+EE66, U+EE67, U+EE6A, U+EE6C, U+EE6F, U+EE70, U+EE77, U+EE92, U+EE93, U+EE95, U+EE96, U+EE97, U+EE98, U+EE99, U+EE9A, U+EE9D, U+EEB5, U+EEB6, U+EEB7, U+EEB8, U+EEB9, U+EEBA, U+EEBB, U+EEBC, U+EEBD, U+EEBE, U+EEBF, U+EEC0, U+EEC1, U+EEC2, U+EEC7, U+EEC8, U+EEC9, U+EECC, U+EECD, U+EECE, U+EECF, U+EED0, U+EED1, U+EED2, U+EED3, U+EED4, U+EED5, U+EED6, U+EEED, U+EEEE, U+EEEF, U+EEF0, U+EF0D, U+EF1C, U+EF2B, U+EF32, U+EF35, U+EF36, U+EF37, U+EF38, U+EF3A, U+EF3C, U+EF42, U+EF51, U+EF52, U+EF53, U+EF54, U+EF55, U+EF56, U+EF57, U+EF58, U+EF59, U+EF5A, U+EF5B, U+EF5C, U+EF5D, U+EF5E, U+EF5F, U+EF60, U+EF61, U+EF62, U+EF63, U+EF64, U+EF65;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-8-6fdf1528.woff") format("woff");
+  unicode-range: U+EF66, U+EF67, U+EF68, U+EF69, U+EF6A, U+EF6B, U+EF6C, U+EF6D, U+EF6E, U+EF6F, U+EF70, U+EF71, U+EF72, U+EF73, U+EF74, U+EF75, U+EF76, U+EF77, U+EF78, U+EF79, U+EF7A, U+EF7B, U+EF7C, U+EF7D, U+EF7E, U+EF7F, U+EF83, U+EF84, U+EF85, U+EF86, U+EF87, U+EF88, U+EF89, U+EF8C, U+EF8D, U+EF95, U+EFB1, U+EFB6, U+EFB8, U+EFBA, U+EFC7, U+EFC8, U+EFD2, U+EFD3, U+EFD4, U+EFDA, U+EFDE, U+EFE0, U+EFE1, U+EFE8, U+EFEB, U+EFF4, U+EFFC, U+EFFE, U+F000, U+F003, U+F00E, U+F012, U+F01B, U+F029, U+F02B, U+F02C, U+F02D, U+F038, U+F03A, U+F03F, U+F056, U+F057, U+F059, U+F069, U+F06B, U+F071, U+F08B, U+F08D, U+F08E, U+F08F, U+F090, U+F091, U+F092, U+F09A, U+F09B, U+F09C, U+F09D, U+F09E, U+F09F, U+F0A0, U+F0A1, U+F0A2, U+F0A3, U+F0A4, U+F0A5, U+F0A6, U+F0A7, U+F0A8, U+F0A9, U+F0AA, U+F0AB, U+F0AC, U+F0B1, U+F0C8;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-9-c6162b42.woff") format("woff");
+  unicode-range: U+F0C9, U+F0CF, U+F0D0, U+F0D1, U+F0D4, U+F0E3, U+F0E4, U+F0F2, U+F0FC, U+F100, U+F104, U+F106, U+F112, U+F121, U+F122, U+F12B, U+F130, U+F133, U+F136, U+F137, U+F138, U+F139, U+F13A, U+F13B, U+F13C, U+F13D, U+F13F, U+F140, U+F141, U+F142, U+F143, U+F160, U+F164, U+F165, U+F166, U+F167, U+F168, U+F16A, U+F172, U+F173, U+F17A, U+F17B, U+F17C, U+F18A, U+F18C, U+F18F, U+F19A, U+F19E, U+F19F, U+F1A7, U+F1A9, U+F1AA, U+F1AE, U+F1B6, U+F1B7, U+F1C2, U+F1D3, U+F1D4, U+F1D5, U+F1D6, U+F1D7, U+F1DB, U+F1DE, U+F1DF, U+F1E0, U+F1E1, U+F1E3, U+F1E4, U+F1E5, U+F1E6, U+F1E7, U+F1E8, U+F1E9, U+F1EA, U+F1EB, U+F1EC, U+F1ED, U+F1EE, U+F1EF, U+F1F3, U+F1FE, U+F201, U+F203, U+F20A, U+F218, U+F221, U+F22A, U+F22B, U+F22E, U+F230, U+F232, U+F233, U+F234, U+F241, U+F242, U+F243, U+F244, U+F245, U+F246, U+F247;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Delia Fluent Icons";
+  src: url("./fabric-icons-a13498cf.woff") format("woff");
+  unicode-range: U+E700, U+E70D, U+E70E, U+E70F, U+E710, U+E711, U+E712, U+E713, U+E715, U+E71C, U+E721, U+E72D, U+E72F, U+E734, U+E735, U+E73E, U+E74D, U+E76B, U+E76C, U+E787, U+E789, U+E7A7, U+E7C1, U+E7C3, U+E840, U+E890, U+E894, U+E896, U+E898, U+E8B7, U+E8CB, U+E8E2, U+E8E4, U+E8EC, U+E8FA, U+E946, U+E9D0, U+EA37, U+EA3A, U+EB51, U+EB52, U+ECA5, U+ECCE, U+ECF4, U+EDC0, U+EDC1, U+EE68, U+EE69, U+EE6E, U+EECB, U+EF80, U+EF81, U+EF82, U+EF8F, U+EF90, U+F13E, U+F2BC;
+  font-style: normal;
+  font-weight: normal;
+  font-display: block;
+}
