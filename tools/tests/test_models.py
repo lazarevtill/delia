@@ -184,11 +184,19 @@ class Models(unittest.TestCase):
         self.assertEqual((self.models / "gigaam-reference/x.bin").read_bytes(), BODY)
         self.assertEqual((self.root / notice.MODELS_MAC).read_bytes(), before)
 
+    def test_linux_models_follow_absolute_xdg_and_ignore_relative_paths(self):
+        (self.root / "shared/config").mkdir(parents=True)
+        (self.root / models.APP).write_text('{"identifier":"x.example.app"}')
+        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": "/tmp/delia-data"}, clear=True):
+            self.assertEqual(models.default_dir(self.root), Path("/tmp/delia-data/x.example.app/models"))
+        with mock.patch("sys.platform", "linux"), mock.patch.dict("os.environ", {"XDG_DATA_HOME": "relative"}, clear=True), mock.patch("pathlib.Path.home", return_value=Path("/tmp/user")):
+            self.assertEqual(models.default_dir(self.root), Path("/tmp/user/.local/share/x.example.app/models"))
+
     def test_the_default_manifest_is_the_one_of_the_app_this_platform_runs(self):
         (self.root / "shared/config").mkdir(parents=True)
         (self.root / notice.MODELS_MAC).write_text(json.dumps([row("mac-set/x.bin", self.server.url + "/mac")]))
         (self.root / notice.MODELS).write_text(json.dumps([row("windows-set/x.bin", self.server.url + "/win")]))
-        for platform, wanted, other in (("win32", "windows-set", "mac-set"), ("darwin", "mac-set", "windows-set")):
+        for platform, wanted, other in (("win32", "windows-set", "mac-set"), ("darwin", "mac-set", "windows-set"), ("linux", "windows-set", "mac-set")):
             with self.subTest(platform=platform):
                 out, err = io.StringIO(), io.StringIO()
                 with mock.patch("sys.platform", platform), mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):

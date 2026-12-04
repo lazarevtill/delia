@@ -18,8 +18,8 @@ CHUNK = 1 << 20
 
 
 def default_manifest():
-    """shared/config/models.json on Windows, shared/config/models-mac.json elsewhere."""
-    return notice.MODELS if sys.platform == "win32" else notice.MODELS_MAC
+    """shared/config/models.json for the Rust apps, shared/config/models-mac.json on macOS."""
+    return notice.MODELS_MAC if sys.platform == "darwin" else notice.MODELS
 
 
 def default_dir(root):
@@ -31,6 +31,12 @@ def default_dir(root):
     identifier = json.loads((Path(root) / APP).read_text(encoding="utf-8"))["identifier"]
     if sys.platform == "win32":
         return Path(os.environ["LOCALAPPDATA"]) / identifier / "models"
+    if sys.platform == "linux":
+        xdg = Path(os.environ.get("XDG_DATA_HOME", ""))
+        base = xdg if xdg.is_absolute() else Path.home() / ".local/share"
+        if not base.is_absolute():
+            raise ValueError("Linux model data needs an absolute XDG_DATA_HOME or home folder")
+        return base / identifier / "models"
     return Path.home() / "Library" / "Application Support" / identifier / "models"
 
 
