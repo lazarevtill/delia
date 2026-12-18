@@ -99,7 +99,7 @@ fn matches(reply: &Value, expected: &Value) -> bool {
 #[test]
 fn protocol_fixtures_match() {
     // One after the other, as both make the same data folder. `mcp/protocol.json` is the shared rule both apps serve;
-    // the caching hints of R4, which the Mac does not send yet, are pinned by `mcp-cache/protocol.json` alone.
+    // the caching hints of R4's modern server/discover and tools/list are pinned by `mcp-cache/protocol.json`.
     replay(
         include_str!("../../../../../shared/fixtures/mcp/protocol.json"),
         false,
@@ -110,7 +110,8 @@ fn protocol_fixtures_match() {
     );
 }
 
-/// Each case of `fixture`; without `hints`, a reply's `ttlMs` and `cacheScope` are left out of the comparison.
+/// Each case of `fixture`; without `hints`, the `ttlMs` and `cacheScope` of a modern server/discover or tools/list
+/// result are left out of the comparison, and every other reply is compared whole.
 fn replay(fixture: &str, hints: bool) {
     let fixture: Value = serde_json::from_str(fixture).unwrap();
     let data = data(&fixture);
@@ -158,7 +159,16 @@ fn replay(fixture: &str, hints: bool) {
                 "{name} #{i}: a reply is one line"
             );
             let mut reply: Value = reply.map_or(Value::Null, |r| serde_json::from_str(&r).unwrap());
-            if !hints && let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut) {
+            let cacheable = matches!(
+                message["method"].as_str(),
+                Some("server/discover" | "tools/list")
+            ) && message["params"]["_meta"]
+                .get("io.modelcontextprotocol/protocolVersion")
+                .is_some();
+            if !hints
+                && cacheable
+                && let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut)
+            {
                 result.remove("ttlMs");
                 result.remove("cacheScope");
             }
