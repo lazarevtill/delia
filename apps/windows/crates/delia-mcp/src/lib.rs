@@ -18,6 +18,7 @@ use std::sync::LazyLock;
 struct Config {
     server: ServerName,
     versions: Versions,
+    cache: Cache,
     instructions: String,
     limits: Limits,
     tools: Vec<Tool>,
@@ -35,6 +36,14 @@ struct ServerName {
 struct Versions {
     modern: Vec<String>,
     legacy: Vec<String>,
+}
+
+/// R4: the caching hints of the modern revision's server/discover and tools/list results.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Cache {
+    ttl_ms: u64,
+    scope: String,
 }
 
 #[derive(Deserialize)]
@@ -274,6 +283,10 @@ impl Server {
         };
         match result {
             Ok(mut result) => {
+                if matches!(method, "server/discover" | "tools/list") {
+                    result["ttlMs"] = json!(CONFIG.cache.ttl_ms);
+                    result["cacheScope"] = json!(CONFIG.cache.scope);
+                }
                 result["resultType"] = json!("complete");
                 result["_meta"] = json!({SERVER_INFO_KEY: self.server_info()});
                 json!({"jsonrpc": "2.0", "id": id, "result": result})

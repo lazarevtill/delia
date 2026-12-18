@@ -1,6 +1,6 @@
 // Spec: docs/specs/mcp.md
-// Replays shared/fixtures/mcp/protocol.json: each case's lines through a new server over a data folder made from the
-// fixture's notes and summaries.
+// Replays shared/fixtures/mcp/protocol.json and mcp-cache/protocol.json: each case's lines through a new server over
+// a data folder made from the fixture's notes and summaries.
 
 use delia_mcp::{Labels, Library, Server};
 use delia_store::notes::NoteStore;
@@ -98,10 +98,17 @@ fn matches(reply: &Value, expected: &Value) -> bool {
 // spec: mcp R10
 #[test]
 fn protocol_fixtures_match() {
-    let fixture: Value = serde_json::from_str(include_str!(
+    // One after the other, as both make the same data folder.
+    replay(include_str!(
         "../../../../../shared/fixtures/mcp/protocol.json"
-    ))
-    .unwrap();
+    ));
+    replay(include_str!(
+        "../../../../../shared/fixtures/mcp-cache/protocol.json"
+    ));
+}
+
+fn replay(fixture: &str) {
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
     let data = data(&fixture);
     let broken: Vec<PathBuf> = fixture["broken"]
         .as_array()
@@ -114,7 +121,6 @@ fn protocol_fixtures_match() {
                 .join("summary.json")
         })
         .collect();
-    let before: Vec<u8> = fs::read(&broken[0]).unwrap();
     let labels = |key: &str| fixture["labels"][key].as_str().unwrap().to_string();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -157,7 +163,7 @@ fn protocol_fixtures_match() {
     for path in &broken {
         assert_eq!(
             fs::read(path).unwrap(),
-            before,
+            b"not json",
             "a broken summary file is left as it is"
         );
         assert!(!path.with_extension("json.bad").exists());
