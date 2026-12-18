@@ -12,7 +12,8 @@ use crate::templates;
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::{
-    Input, Labels, Line, Plan, PlanError, Prompt, from_parts, language_of, plan, tick,
+    Input, Labels, Line, Plan, PlanError, Prompt, from_parts, halves, language_of, part_request,
+    plan, tick,
 };
 use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::NoteStore;
@@ -643,16 +644,22 @@ fn run(
         plan(&prompt, &input, instructions, max_chars, CONFIG.part_share).map_err(plan_words)?;
     let request = match planned {
         Plan::Single(request) => request,
-        Plan::Parts(parts) => {
+        Plan::Parts(mut parts) => {
             let mut answers = Vec::with_capacity(parts.len());
-            for part in &parts {
+            while answers.len() < parts.len() {
                 if cancel.load(Ordering::SeqCst) {
                     return Err(("cancelled", String::new()));
                 }
-                answers.push(asked(
-                    cancel,
-                    summary::ask(engine, key, &part.system, &part.user),
-                )?);
+                let i = answers.len();
+                let part = part_request(&prompt, &input, &parts[i], i + 1, parts.len());
+                match asked(cancel, summary::ask(engine, key, &part.system, &part.user)) {
+                    // R3: notes the engine cut at its length limit are read again in two halves.
+                    Err(("cut", words)) => {
+                        let (first, rest) = halves(&parts[i]).ok_or(("cut", words))?;
+                        parts.splice(i..=i, [first, rest]);
+                    }
+                    answer => answers.push(answer?),
+                }
             }
             from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
         }
@@ -938,6 +945,12 @@ mod tests {
     /// A fake engine on 127.0.0.1 that answers every request with the text `answer` and reports each request's system
     /// and user text, joined by a blank line.
     fn engine_answering(answer: &'static str) -> (String, mpsc::Receiver<String>) {
+        engine_cutting(answer, usize::MAX)
+    }
+
+    /// `engine_answering`, stopping at its length limit (`finish_reason` `length`) for a request whose user text is
+    /// longer than `longest` characters, as a small model's notes on a long part run past what it writes.
+    fn engine_cutting(answer: &'static str, longest: usize) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -961,7 +974,12 @@ mod tests {
                 let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
                 let text = |i: usize| body["messages"][i]["content"].as_str().unwrap().to_string();
                 let _ = tx.send(format!("{}\n\n{}", text(0), text(1)));
-                let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
+                let finish = if text(1).chars().count() > longest {
+                    "length"
+                } else {
+                    "stop"
+                };
+                let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": finish}]})
                     .to_string();
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1088,6 +1106,68 @@ mod tests {
                 .unwrap()
                 .contains("Notes on the transcript, part by part")
         );
+    }
+
+    // spec: summary R3 R14
+    #[test]
+    fn a_part_whose_notes_the_engine_cut_is_read_again_in_two_halves() {
+        // Parts of the custom engine's 19,200 characters; the fake cuts any request longer than 12,000.
+        let (url, sent) = engine_cutting("notes", 12_000);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let long = note(300, &"word ".repeat(19));
+        let text = run(
+            &local(&url),
+            None,
+            &long,
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text, Ok("notes".to_string()));
+        let sent: Vec<String> = sent.try_iter().collect();
+        let (last, parts) = sent.split_last().unwrap();
+        // What the fake saw is the system text, a blank line and the user's text, which starts at its title.
+        let user = |p: &String| p[p.find("Title: ").unwrap()..].chars().count();
+        let answered: Vec<&String> = parts.iter().filter(|p| user(p) <= 12_000).collect();
+        assert!(
+            answered.len() > 2,
+            "the cut parts were read again in halves"
+        );
+        for i in 0..300 {
+            let line = format!("Me ({}:{:02}): ", i / 60, i % 60);
+            assert_eq!(
+                answered.iter().filter(|p| p.contains(&line)).count(),
+                1,
+                "each line is in one answered part: {line}"
+            );
+        }
+        let n = answered.len();
+        assert!(last.contains(&format!("Part {n} of {n}:")), "{last}");
+        assert!(!last.contains(&format!("Part {} of", n + 1)), "{last}");
+    }
+
+    // spec: summary R3 R6
+    #[test]
+    fn a_part_of_one_line_whose_notes_the_engine_cut_ends_the_run_as_cut() {
+        let (url, _sent) = engine_cutting("notes", 12_000);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(1, &"word ".repeat(6_000)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("cut"));
     }
 
     // spec: summary R14
