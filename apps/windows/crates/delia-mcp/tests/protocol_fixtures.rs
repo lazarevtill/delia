@@ -98,16 +98,20 @@ fn matches(reply: &Value, expected: &Value) -> bool {
 // spec: mcp R10
 #[test]
 fn protocol_fixtures_match() {
-    // One after the other, as both make the same data folder.
-    replay(include_str!(
-        "../../../../../shared/fixtures/mcp/protocol.json"
-    ));
-    replay(include_str!(
-        "../../../../../shared/fixtures/mcp-cache/protocol.json"
-    ));
+    // One after the other, as both make the same data folder. `mcp/protocol.json` is the shared rule both apps serve;
+    // the caching hints of R4, which the Mac does not send yet, are pinned by `mcp-cache/protocol.json` alone.
+    replay(
+        include_str!("../../../../../shared/fixtures/mcp/protocol.json"),
+        false,
+    );
+    replay(
+        include_str!("../../../../../shared/fixtures/mcp-cache/protocol.json"),
+        true,
+    );
 }
 
-fn replay(fixture: &str) {
+/// Each case of `fixture`; without `hints`, a reply's `ttlMs` and `cacheScope` are left out of the comparison.
+fn replay(fixture: &str, hints: bool) {
     let fixture: Value = serde_json::from_str(fixture).unwrap();
     let data = data(&fixture);
     let broken: Vec<PathBuf> = fixture["broken"]
@@ -153,7 +157,11 @@ fn replay(fixture: &str) {
                 !reply.as_deref().unwrap_or_default().contains('\n'),
                 "{name} #{i}: a reply is one line"
             );
-            let reply: Value = reply.map_or(Value::Null, |r| serde_json::from_str(&r).unwrap());
+            let mut reply: Value = reply.map_or(Value::Null, |r| serde_json::from_str(&r).unwrap());
+            if !hints && let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut) {
+                result.remove("ttlMs");
+                result.remove("cacheScope");
+            }
             assert!(
                 matches(&reply, expected),
                 "{name} #{i}:\n got {reply}\nwant {expected}"

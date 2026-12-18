@@ -77,13 +77,13 @@ Linux AppImage setup names the persistent image with `--mcp`, or AppRun for a ke
 
 `shared/fixtures/mcp/`, replayed by the Windows tests and the Mac's; the Mac writes `protocol.json`'s notes in its own note format, a draft in its own draft shape and each summary as its own `summary.json`:
 
-- `protocol.json` (R3 to R10): `{"rules", "serverVersion", "labels", "notes": [<note file>], "summaries": {"<id>": "<summary text>"}, "broken": ["<id>"], "cases": [{"name", "rules", "switch", "messages": [<line>], "replies": [<reply> | null]}]}`. The notes, named relative to `shared/fixtures/`, the summaries and the broken ids make a data folder; each broken id's `summary.json` holds the text `not json`, which reads as no summary and is left as it is (R7). Each case sends its lines to a new server, in order, with the switch as given, and gets one reply per line, null where there is none. A reply whose `result` has `structuredContent` and no `content` expects one text item holding that value as JSON.
+- `protocol.json` (R3 to R10): `{"rules", "serverVersion", "labels", "notes": [<note file>], "summaries": {"<id>": "<summary text>"}, "broken": ["<id>"], "cases": [{"name", "rules", "switch", "messages": [<line>], "replies": [<reply> | null]}]}`. The notes, named relative to `shared/fixtures/`, the summaries and the broken ids make a data folder; each broken id's `summary.json` holds the text `not json`, which reads as no summary and is left as it is (R7). Each case sends its lines to a new server, in order, with the switch as given, and gets one reply per line, null where there is none. A reply whose `result` has `structuredContent` and no `content` expects one text item holding that value as JSON. Windows leaves a reply's `ttlMs` and `cacheScope` out of the comparison for this file, as the Mac sends neither yet; `mcp-cache/` pins them.
 - `parts.json` (R10): `{"rules", "cases": [{"name", "text", "maxChars", "parts"}]}`, a text cut into parts.
 - `windows-apps.json` (R1, read only by Windows): `{"rules", "helper", "texts": [{"id", "copy", "arguments", "before", "link"}], "search": [{"name", "program", "folders", "extensions", "files", "found"}], "expand": [{"text", "variables", "expanded"}]}`: for each app of `setup.clients`, in order, what Copy gives and what Connect runs or opens with the helper at `helper`; where a program is found among the files that exist; and a folder with its `%NAME%`s read.
 
 `shared/fixtures/mcp-cache/`, replayed by the Windows tests, pending for the Mac:
 
-- `protocol.json` (R4, R6): the shape of `mcp/protocol.json`, with no notes: a modern server/discover and tools/list, each result with its caching hints.
+- `protocol.json` (R4, R6): the shape of `mcp/protocol.json`, with no notes: a modern server/discover, and a modern tools/list with the switch off, each result with its caching hints, compared whole.
 
 ## Code
 
