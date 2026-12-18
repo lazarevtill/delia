@@ -7,7 +7,9 @@
 use crate::{SAMPLE_RATE, config, cpu_threads, samples};
 use delia_core::note::SourceKind;
 use delia_core::transcript::Turn;
-use delia_core::voice::{FragmentParams, linking_parts, merging_fragments, print_of, print_span};
+use delia_core::voice::{
+    FragmentParams, linking_parts, merging_alike, merging_fragments, print_of, print_span,
+};
 use sherpa_onnx::{
     OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig, SpeakerEmbeddingExtractor,
     SpeakerEmbeddingExtractorConfig,
@@ -87,8 +89,8 @@ pub enum PartsError {
 /// one part is diarized whole and its turns merged (voice-prints R2), as without parts. A longer one is cut where
 /// speech R2 cuts a chunk: in the middle of the quietest `cut.quietWindowSeconds` window of each part's last
 /// `cut.searchSeconds`, which is read on its own; each part's turns move to the source's timeline and are merged, and
-/// the parts are joined into persons by voice print (voice-prints R6) at `link_similarity`. `progress` hears where
-/// each part starts.
+/// the parts are joined into persons by voice print (voice-prints R6) at `link_similarity`. Then persons whose prints
+/// are alike are one (voice-prints R10). `progress` hears where each part starts.
 pub fn diarize_in_parts(
     total: usize,
     part: usize,
@@ -130,10 +132,11 @@ pub fn diarize_in_parts(
         }
         found.push(merging_fragments(turns, &fragment_params()));
     }
-    Ok(match found.len() {
+    let persons = match found.len() {
         1 => found.pop().unwrap_or_default(),
         _ => linking_parts(found, link_similarity),
-    })
+    };
+    Ok(merging_alike(persons, config().diarizer.merge_similarity))
 }
 
 fn model(models_dir: &Path, file: &str) -> PathBuf {
@@ -275,6 +278,36 @@ mod tests {
         assert_eq!((calls, starts), (vec![25 * RATE], vec![0]));
         let names: Vec<&str> = turns.iter().map(|t| t.speaker.as_str()).collect();
         assert_eq!(names, ["A"], "the diarizer's own names, as without parts");
+    }
+
+    // spec: recording R33 voice-prints R10
+    #[test]
+    fn voices_the_diarizer_split_but_whose_prints_are_alike_are_one_person() {
+        let audio = speech(25.0, &[]);
+        let two = |_: &[f32]| {
+            let turn = |speaker: &str, start: f64, print: [f32; 2]| Turn {
+                speaker: speaker.into(),
+                start,
+                end: start + 5.0,
+                print: Some(print.to_vec()),
+            };
+            Ok(vec![
+                turn("A", 0.0, [1.0, 0.0]),
+                turn("B", 5.0, [0.99, 0.141]),
+                turn("C", 10.0, [0.0, 1.0]),
+            ])
+        };
+        let turns = diarize_in_parts(
+            audio.len(),
+            30 * RATE,
+            0.5,
+            |offset, len| Ok(audio[offset..offset + len].to_vec()),
+            two,
+            |_| {},
+        )
+        .unwrap();
+        let names: Vec<&str> = turns.iter().map(|t| t.speaker.as_str()).collect();
+        assert_eq!(names, ["A", "A", "C"]);
     }
 
     // spec: recording R33 voice-prints R6

@@ -56,6 +56,7 @@ struct DiarizerCfg {
     fragment_total_seconds: f64,
     fragment_share: f64,
     link_similarity: f64,
+    merge_similarity: f64,
 }
 
 #[derive(Deserialize)]
