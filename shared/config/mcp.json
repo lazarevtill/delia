@@ -7,6 +7,10 @@
     "modern": ["2026-07-28"],
     "legacy": ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
   },
+  "cache": {
+    "ttlMs": 0,
+    "scope": "private"
+  },
   "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript.",
   "limits": {
     "listDefault": 20,
