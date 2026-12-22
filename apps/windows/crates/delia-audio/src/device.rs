@@ -204,17 +204,19 @@ fn default_device(source: Source) -> Option<cpal::Device> {
 }
 
 fn usable_microphone(device: &cpal::Device) -> bool {
-    if !device.supports_input() {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        crate::linux::physical(device)
-    }
-    #[cfg(windows)]
-    {
-        true
-    }
+    device.supports_input() && physical(device)
+}
+
+/// Linux: a physical capture device, never the monitor of an output.
+#[cfg(target_os = "linux")]
+fn physical(device: &cpal::Device) -> bool {
+    crate::linux::physical(device)
+}
+
+/// Windows: every capture endpoint is one.
+#[cfg(windows)]
+fn physical(_device: &cpal::Device) -> bool {
+    true
 }
 
 #[cfg(test)]
