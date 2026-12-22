@@ -58,11 +58,12 @@ pub struct Request {
     pub user: String,
 }
 
-/// R3: one request, or the part requests whose answers `from_parts` turns into the last one.
+/// R3: one request, or the parts' lines, each part asked by `part_request`, whose answers `from_parts` turns into the
+/// last one.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Plan {
     Single(Request),
-    Parts(Vec<Request>),
+    Parts(Vec<Vec<String>>),
 }
 
 /// Why no request can be made.
@@ -104,27 +105,46 @@ pub fn plan(
         }));
     }
     let budget = (max_chars as f64 * part_share) as usize;
-    let parts = split(&lines, budget);
-    let n = parts.len();
-    Ok(Plan::Parts(
-        parts
-            .iter()
-            .enumerate()
-            .map(|(i, part)| Request {
-                system: match named(prompt, input) {
-                    Some(named) => format!("{}\n\n{named}", prompt.part_system),
-                    None => prompt.part_system.to_string(),
-                },
-                user: format!(
-                    "{}: {}\n\n{}:\n{}",
-                    prompt.labels.title,
-                    input.title,
-                    numbered(prompt.labels.transcript_part, i + 1, n),
-                    part.join("\n")
-                ),
-            })
-            .collect(),
-    ))
+    Ok(Plan::Parts(split(&lines, budget)))
+}
+
+/// R3: the request of part `i` of `n`, from 1, whose lines are `part`.
+pub fn part_request(
+    prompt: &Prompt,
+    input: &Input,
+    part: &[String],
+    i: usize,
+    n: usize,
+) -> Request {
+    Request {
+        system: match named(prompt, input) {
+            Some(named) => format!("{}\n\n{named}", prompt.part_system),
+            None => prompt.part_system.to_string(),
+        },
+        user: format!(
+            "{}: {}\n\n{}:\n{}",
+            prompt.labels.title,
+            input.title,
+            numbered(prompt.labels.transcript_part, i, n),
+            part.join("\n")
+        ),
+    }
+}
+
+/// R3: a part whose notes the engine cut, as the two parts read in its place: its lines while their text, joined by
+/// line breaks, is at most half the part's, at least one, then the rest; none for a part of one line.
+pub fn halves(part: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    if part.len() < 2 {
+        return None;
+    }
+    let chars: Vec<usize> = part.iter().map(|line| line.chars().count()).collect();
+    let half = (chars.iter().sum::<usize>() + part.len() - 1) / 2;
+    let (mut at, mut length) = (1, chars[0]);
+    while at < part.len() - 1 && length + 1 + chars[at] <= half {
+        length += 1 + chars[at];
+        at += 1;
+    }
+    Some((part[..at].to_vec(), part[at..].to_vec()))
 }
 
 /// R3: the last request, built from the answers to the part requests, in order.

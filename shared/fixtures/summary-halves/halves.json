@@ -1,0 +1,86 @@
+{
+  "rules": [
+    "R3"
+  ],
+  "cases": [
+    {
+      "name": "the first half holds lines while their text is at most half the part's",
+      "lines": [
+        "aaaa",
+        "bbbb",
+        "cccc",
+        "dddd"
+      ],
+      "expected": [
+        [
+          "aaaa",
+          "bbbb"
+        ],
+        [
+          "cccc",
+          "dddd"
+        ]
+      ]
+    },
+    {
+      "name": "characters are counted, not bytes: 18 characters hold 9 in the first half",
+      "lines": [
+        "ааааа",
+        "b",
+        "c",
+        "dddddddd"
+      ],
+      "expected": [
+        [
+          "ааааа",
+          "b",
+          "c"
+        ],
+        [
+          "dddddddd"
+        ]
+      ]
+    },
+    {
+      "name": "a long first line is a half of its own, never cut",
+      "lines": [
+        "a very long first line",
+        "b",
+        "c"
+      ],
+      "expected": [
+        [
+          "a very long first line"
+        ],
+        [
+          "b",
+          "c"
+        ]
+      ]
+    },
+    {
+      "name": "the second half keeps at least one line",
+      "lines": [
+        "b",
+        "c",
+        "a very long last line"
+      ],
+      "expected": [
+        [
+          "b",
+          "c"
+        ],
+        [
+          "a very long last line"
+        ]
+      ]
+    },
+    {
+      "name": "a part of one line has no halves",
+      "lines": [
+        "only"
+      ],
+      "expected": null
+    }
+  ]
+}

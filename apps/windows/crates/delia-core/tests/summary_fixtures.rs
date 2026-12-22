@@ -4,7 +4,8 @@
 // through the transcript's language.
 
 use delia_core::summary::{
-    Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, language_of, plan,
+    Input, Labels, Line, Plan, PlanError, Prompt, Request, from_parts, language_of, part_request,
+    plan,
 };
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -249,7 +250,15 @@ fn replay(text: &str) {
             }
             Expected::Parts { parts, r#final } => {
                 let expected: Vec<Request> = parts.iter().map(request).collect();
-                assert_eq!(planned, Ok(Plan::Parts(expected)), "{}", case.name);
+                let Ok(Plan::Parts(lines)) = &planned else {
+                    panic!("{}: {planned:?}", case.name)
+                };
+                let asked: Vec<Request> = lines
+                    .iter()
+                    .enumerate()
+                    .map(|(i, part)| part_request(&prompt, &input, part, i + 1, lines.len()))
+                    .collect();
+                assert_eq!(asked, expected, "{}", case.name);
                 let last = from_parts(
                     &prompt,
                     &input,
