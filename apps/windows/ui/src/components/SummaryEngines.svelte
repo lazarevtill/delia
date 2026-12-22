@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { openOnKey } from "../lib/appearance.ts";
   import { S } from "../lib/strings.ts";
   import {
     type EngineView,
@@ -23,6 +24,8 @@
   let error = $state<string | null>(null);
   let answer = $state<string | null>(null);
   let busy = $state(false);
+  // R13: a check can take minutes, as a server or this PC loads its model, so the page says it goes on.
+  let checking = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
   // R25: the switch's sentence names the host of the address shown, which the switch saves first.
@@ -133,8 +136,13 @@
 
   function check(engine: EngineView) {
     void act(async () => {
-      await saveShown(engine);
-      answer = await invoke<string>("summary_check", { id: engine.id });
+      checking = true;
+      try {
+        await saveShown(engine);
+        answer = await invoke<string>("summary_check", { id: engine.id });
+      } finally {
+        checking = false;
+      }
     });
   }
 
@@ -150,7 +158,12 @@
 {#if view !== null}
   <label class="field">
     {S.summaryEngine()}
-    <select value={view.chosen ?? ""} onchange={(event) => choose(event.currentTarget)} aria-disabled={busy}>
+    <select
+      value={view.chosen ?? ""}
+      onkeydown={openOnKey}
+      onchange={(event) => choose(event.currentTarget)}
+      aria-disabled={busy}
+    >
       <option value="">{S.summaryEngineNone()}</option>
       {#each view.engines as engine (engine.id)}
         <option value={engine.id}>{engineName(engine.id)}</option>
@@ -216,6 +229,9 @@
       <p class="error" role="status">{S.summaryAutoPaused(view.autoPaused)}</p>
     {/if}
   {/if}
+{/if}
+{#if checking}
+  <p class="detail" role="status">{S.summaryChecking()}</p>
 {/if}
 {#if answer !== null}
   <p class="detail" role="status">{S.summaryCheckOk(answer)}</p>

@@ -1,11 +1,16 @@
+<script lang="ts" module>
+  type Entry = { heard: string; written: string };
+  // Rows typed and not saved, kept while the window lives, as leaving Settings unmakes the page.
+  let draft: Entry[] | null = null;
+</script>
+
 <script lang="ts">
   // Settings > Vocabulary (docs/specs/vocabulary.md R1, R3): each word or phrase as it is heard and as the user writes
   // it, which every call transcribed from now on is written by; Add, Remove and Save.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
 
-  type Entry = { heard: string; written: string };
   type VocabularyView = { entries: Entry[]; newer: boolean };
 
   let view = $state<VocabularyView | null>(null);
@@ -13,11 +18,33 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let done = $state(false);
+  let list = $state<HTMLDivElement | null>(null);
+  let addButton = $state<HTMLButtonElement | null>(null);
+
+  async function add() {
+    if (busy) {
+      return;
+    }
+    done = false;
+    entries = [...entries, { heard: "", written: "" }];
+    await tick();
+    list?.querySelector<HTMLInputElement>(".entry:last-child input")?.focus();
+  }
+
+  // The focus goes to Add, so a second Enter never removes the row that took this one's place.
+  function remove(index: number) {
+    if (!busy) {
+      done = false;
+      entries = entries.filter((_, i) => i !== index);
+      addButton?.focus();
+    }
+  }
 
   async function load() {
     try {
       view = await invoke<VocabularyView>("vocabulary_get");
-      entries = view.entries.map((e) => ({ ...e }));
+      entries = draft ?? view.entries.map((e) => ({ ...e }));
+      draft = null;
     } catch (e) {
       error = String(e);
     }
@@ -44,6 +71,10 @@
 
   onMount(() => {
     void load();
+    return () => {
+      const unsaved = view !== null && !view.newer && JSON.stringify(entries) !== JSON.stringify(view.entries);
+      draft = unsaved ? $state.snapshot(entries) : draft;
+    };
   });
 </script>
 
@@ -52,8 +83,9 @@
 {#if view !== null && view.newer}
   <p class="error" role="alert">{S.vocabularyErrorNewer()}</p>
 {:else if view !== null}
-  {#each entries as entry, index (index)}
-    <div class="row">
+  <div bind:this={list} oninput={() => (done = false)}>
+  {#each entries as entry, index (entry)}
+    <div class="row entry">
       <input
         bind:value={entry.heard}
         readonly={busy}
@@ -70,24 +102,14 @@
       <button
         type="button"
         aria-disabled={busy}
-        onclick={() => {
-          if (!busy) {
-            entries = entries.filter((_, i) => i !== index);
-          }
-        }}>{S.settingsVocabularyRemove()}</button
+        aria-label={`${S.settingsVocabularyRemove()} ${entry.written || entry.heard}`.trim()}
+        onclick={() => remove(index)}>{S.settingsVocabularyRemove()}</button
       >
     </div>
   {/each}
+  </div>
   <div class="row">
-    <button
-      type="button"
-      aria-disabled={busy}
-      onclick={() => {
-        if (!busy) {
-          entries = [...entries, { heard: "", written: "" }];
-        }
-      }}>{S.settingsVocabularyAdd()}</button
-    >
+    <button type="button" bind:this={addButton} aria-disabled={busy} onclick={add}>{S.settingsVocabularyAdd()}</button>
     <button type="button" aria-disabled={busy} onclick={save}>{S.settingsVocabularySave()}</button>
   </div>
   {#if done}

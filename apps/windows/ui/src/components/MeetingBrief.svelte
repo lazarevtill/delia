@@ -43,6 +43,8 @@
   const line = $derived(whereLine(engine, local));
   let answer = $state<AskAnswer | null>(null);
   let briefError = $state<string | null>(null);
+  // Whether `briefError` is the plan's, which a plan that reads ends; a refused Send's stays until the next Send.
+  let planFailed = false;
   let sending = $state(false);
   let copied = $state(false);
 
@@ -86,10 +88,15 @@
       const next = await invoke<AskPlan>("brief_plan", { event: id, page: read });
       if (open && turn === reads) {
         plan = next;
+        if (planFailed) {
+          planFailed = false;
+          briefError = null;
+        }
       }
     } catch (e) {
       if (open && turn === reads) {
         briefError = String(e);
+        planFailed = true;
       }
     }
   }
@@ -162,6 +169,7 @@
       return;
     }
     sending = true;
+    planFailed = false;
     briefError = null;
     try {
       const got = await invoke<AskAnswer>("brief_send", { event: id, page: read, calls: plan.calls.map((c) => c.id) });
@@ -230,6 +238,9 @@
     <button type="button" onclick={sendBrief} aria-disabled={sending}>
       {S.briefSend()}
     </button>
+    {#if sending}
+      <p class="detail" role="status">{S.askAsking()}</p>
+    {/if}
   {/if}
 {/if}
 {#if answer !== null}

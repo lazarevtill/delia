@@ -14,8 +14,7 @@ export function fromShell(saved: string | null): string {
 // The keys that move a closed list's choice at once in WebView2, firing `change` at each.
 const MOVES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
-/** Whether a key on Language's closed list would pick another language at once, and make the page again at each step:
- * such a key opens the list instead, where only Enter or a click picks (WCAG 3.2.2). Alt, Ctrl and the Windows key keep
+/** Whether a key on a closed list that saves its choice at once would pick another: such a key opens the list instead, where only Enter or a click picks (WCAG 3.2.2). Alt, Ctrl and the Windows key keep
  * their own meaning. */
 export function opensList(event: {
   key: string;
@@ -28,6 +27,15 @@ export function opensList(event: {
     return false;
   }
   return MOVES.has(event.key) || [...event.key].length === 1;
+}
+
+/** `opensList` as a list's `onkeydown`, for each list whose choice acts at once: a language makes the page again, the
+ * audio's limits delete audio for good, and an engine starts taking the calls. */
+export function openOnKey(event: KeyboardEvent & { currentTarget: HTMLSelectElement }): void {
+  if (opensList(event)) {
+    event.preventDefault();
+    event.currentTarget.showPicker();
+  }
 }
 
 /** What a Settings page shows of a list: its choice, and why a change failed. */

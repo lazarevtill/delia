@@ -19,6 +19,8 @@ export type CalendarView = {
   signingIn: boolean;
   disconnecting: boolean;
   events: EventView[];
+  // R11: whether a read has ended since the calendar connected or Delia started.
+  read: boolean;
   error: string | null;
 };
 
@@ -36,6 +38,12 @@ export function todaysMeetings(events: EventView[], nowMs: number, dayEndMs: num
   return events
     .filter((e) => e.endMs > nowMs && (e.startMs < dayEndMs || e.startMs <= nowMs + aheadMs))
     .sort((a, b) => a.startMs - b.startMs);
+}
+
+/** R11: what Home says while it lists no meeting: that the last read failed, that the first is still under way, or
+ * that none are left, which only a read that got through can tell. */
+export function noMeetings(view: Pick<CalendarView, "read" | "error">): "failed" | "reading" | "none" {
+  return view.error !== null ? "failed" : view.read ? "none" : "reading";
 }
 
 /** R11: when the list of `shown` changes next by itself: a meeting starting or ending, else the day's end. */

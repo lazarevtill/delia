@@ -29,6 +29,7 @@
   import { S } from "../lib/strings.ts";
   import { startText, windowDateLocale } from "../lib/notes.ts";
   import { latestRead } from "../lib/summary.ts";
+  import { openSettingsAt } from "./Settings.svelte";
   import MeetingBrief from "../components/MeetingBrief.svelte";
 
   let {
@@ -64,8 +65,12 @@
   const days = $derived(meetingDays(meetings, new Date(now)));
   const today = $derived(startLocalOf(now).slice(0, 10));
   const recording = $derived(status.recording !== null);
-  // Note R21: in the locale of the window's other dates.
-  const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+  // Note R21: in the locale of the window's other dates; made again with `now`, as a formatter keeps the time zone it was
+  // made in when Windows changes it.
+  const time = $derived.by(() => {
+    void now;
+    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+  });
 
   // The page's lease on its meetings in the shell while it shows: a read made under one that was closed keeps none.
   let lease: Promise<number> | null = null;
@@ -225,13 +230,17 @@
   <h1>{S.pageMeetings()}</h1>
   {#if home !== null && !connected}
     <p class="detail">{S.meetingsNotConnected()}</p>
-    <button type="button" onclick={() => (location.hash = "#settings")}>{S.meetingsConnect()}</button>
+    <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.meetingsConnect()}</button>
   {:else if connected}
     {#if failed}
       <p class="detail" role="status">{S.meetingsReadFailed()}</p>
+      <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
     {/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
+    {/if}
+    {#if page === null && !failed}
+      <p class="detail" role="status">{S.calendarMeetingsReading()}</p>
     {/if}
     {#if page !== null && !failed && days.length === 0}
       <p class="detail">{S.meetingsNone(String(pastDays), String(aheadDays))}</p>
@@ -262,7 +271,13 @@
                 {/if}
               </div>
               {#each notes as note (note.id)}
-                <button type="button" title={startText(note.startLocal, new Date(now))} onclick={() => onopen(note.id)}>
+                {@const start = startText(note.startLocal, new Date(now))}
+                <button
+                  type="button"
+                  title={start}
+                  aria-label={`${S.islandOpen()}: ${meeting.title}, ${start}`}
+                  onclick={() => onopen(note.id)}
+                >
                   {S.islandOpen()}
                 </button>
               {/each}
@@ -318,13 +333,14 @@
   }
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--delia-surface);
   }
   .text {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
   }
   .when {

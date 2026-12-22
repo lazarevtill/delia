@@ -1,7 +1,12 @@
+<script lang="ts" module>
+  // A template typed and not saved, kept while the window lives, as leaving Settings unmakes the page.
+  let draft: { id: string | null; name: string; instructions: string } | null = null;
+</script>
+
 <script lang="ts">
   // Settings > Templates (docs/specs/summary.md R19, R20): the built-in templates, the user's own with Edit and Delete,
   // Add template, and the default template the note's picker starts at.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
@@ -11,9 +16,11 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   /** The form: a new template (`null` id) or the user's template being edited; closed when `undefined`. */
-  let editing = $state<string | null | undefined>(undefined);
-  let name = $state("");
-  let instructions = $state("");
+  let editing = $state<string | null | undefined>(draft === null ? undefined : draft.id);
+  let name = $state(draft?.name ?? "");
+  let instructions = $state(draft?.instructions ?? "");
+  let nameField = $state<HTMLInputElement | null>(null);
+  let addButton = $state<HTMLButtonElement | null>(null);
   /** The template whose Delete waits for its confirmation. */
   let deleting = $state<string | null>(null);
 
@@ -52,8 +59,9 @@
   }
 
   // While an action runs nothing else opens, so what was typed in the form being saved stays its own.
+  // One form at a time: opening another would drop what is typed in this one.
   function open(id: string | null) {
-    if (busy) {
+    if (busy || editing !== undefined) {
       return;
     }
     const mine = view?.templates.find((t) => t.id === id);
@@ -62,6 +70,12 @@
     instructions = mine?.instructions ?? "";
     deleting = null;
     error = null;
+    void tick().then(() => nameField?.focus());
+  }
+
+  function close() {
+    editing = undefined;
+    void tick().then(() => addButton?.focus());
   }
 
   async function save() {
@@ -74,7 +88,7 @@
       }
     });
     if (done) {
-      editing = undefined;
+      close();
     }
   }
 
@@ -90,6 +104,7 @@
       if (editing === id) {
         editing = undefined;
       }
+      void tick().then(() => (addButton ?? nameField)?.focus());
     }
   }
 
@@ -104,6 +119,7 @@
     const stop = listen("templates-changed", () => void load());
     void stop.then(() => load());
     return () => {
+      draft = editing === undefined ? null : { id: editing, name, instructions };
       void stop.then((unlisten) => unlisten());
     };
   });
@@ -137,8 +153,8 @@
             <button type="button" onclick={() => remove(t.id)} aria-disabled={busy}>{S.summaryTemplatesDelete()}</button>
             <button type="button" onclick={() => (deleting = null)}>{S.summaryTemplatesCancel()}</button>
           {:else}
-            <button type="button" onclick={() => open(t.id)} aria-disabled={busy}>{S.summaryTemplatesEdit()}</button>
-            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy}>
+            <button type="button" onclick={() => open(t.id)} aria-disabled={busy || editing !== undefined} aria-label={`${S.summaryTemplatesEdit()} ${t.name}`}>{S.summaryTemplatesEdit()}</button>
+            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy} aria-label={`${S.summaryTemplatesDelete()} ${t.name}`}>
               {S.summaryTemplatesDelete()}
             </button>
           {/if}
@@ -149,7 +165,7 @@
       <p class="detail">{S.summaryTemplatesNone()}</p>
     {/if}
     {#if editing === undefined}
-      <button type="button" onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
+      <button type="button" bind:this={addButton} onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
     {:else}
       <form
         class="form"
@@ -160,7 +176,7 @@
       >
         <label class="field">
           {S.summaryTemplatesName()}
-          <input type="text" bind:value={name} readonly={busy} autocomplete="off" />
+          <input type="text" bind:this={nameField} bind:value={name} readonly={busy} autocomplete="off" />
         </label>
         <label class="field">
           {S.summaryTemplatesInstructions()}
@@ -169,7 +185,7 @@
         <p class="detail" id="template-hint">{S.summaryTemplatesHint()}</p>
         <div class="row">
           <button type="submit" aria-disabled={busy}>{S.summaryTemplatesSave()}</button>
-          <button type="button" onclick={() => (editing = undefined)}>{S.summaryTemplatesCancel()}</button>
+          <button type="button" onclick={close}>{S.summaryTemplatesCancel()}</button>
         </div>
       </form>
     {/if}

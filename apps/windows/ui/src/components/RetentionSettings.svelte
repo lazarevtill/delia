@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import config from "../../../../../shared/config/retention.json" with { type: "json" };
+  import { openOnKey } from "../lib/appearance.ts";
   import { S } from "../lib/strings.ts";
 
   type RetentionView = { budgetGb: number | null; unlimited: boolean; keepDays: number | null; defaultBytes: number };
@@ -103,7 +104,12 @@
   {@const days = current.keepDays === null ? "" : String(current.keepDays)}
   <label class="field">
     {S.settingsRetentionBudget()}
-    <select value={budget} onchange={(event) => change(event.currentTarget, "budget")} aria-disabled={busy}>
+    <select
+      value={budget}
+      onkeydown={openOnKey}
+      onchange={(event) => change(event.currentTarget, "budget")}
+      aria-disabled={busy}
+    >
       <option value="">
         {S.settingsRetentionDefault(S.settingsRetentionGb(String(Math.round(current.defaultBytes / GIB))))}
       </option>
@@ -115,7 +121,12 @@
   </label>
   <label class="field">
     {S.settingsRetentionDays()}
-    <select value={days} onchange={(event) => change(event.currentTarget, "days")} aria-disabled={busy}>
+    <select
+      value={days}
+      onkeydown={openOnKey}
+      onchange={(event) => change(event.currentTarget, "days")}
+      aria-disabled={busy}
+    >
       <option value="">{S.settingsRetentionNever()}</option>
       {#each config.keepDaysChoices as count (count)}
         <option value={String(count)}>{S.settingsRetentionDaysCount(String(count))}</option>
