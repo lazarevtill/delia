@@ -4291,6 +4291,14 @@
         "windows"
       ]
     },
+    "summary.checking": {
+      "en": "Checking… This can take a few minutes while the AI loads.",
+      "ru": "Проверяю… Пока ИИ загружается, это может занять несколько минут.",
+      "es": "Comprobando… Puede tardar unos minutos mientras la IA se carga.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.check-mac": {
       "en": "Test",
       "ru": "Проверить работу",
@@ -4833,9 +4841,9 @@
       ]
     },
     "calendar.error.link-redirect": {
-      "en": "The calendar link sent Delia on to another site, which Delia does not follow.",
-      "ru": "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.",
-      "es": "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.",
+      "en": "The calendar link leads to another address, often a sign-in page, which Delia does not open. Click Remove link, then paste the calendar's private address in iCal format.",
+      "ru": "Ссылка на календарь ведёт на другой адрес, часто на страницу входа, а его Delia не открывает. Удалите ссылку и вставьте закрытый адрес календаря в формате iCal.",
+      "es": "El enlace del calendario lleva a otra dirección, a menudo una página de inicio de sesión, que Delia no abre. Quita el enlace y pega la dirección privada del calendario en formato iCal.",
       "platforms": [
         "windows"
       ]
@@ -5061,6 +5069,14 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "calendar.meetings-reading": {
+      "en": "Reading your calendar…",
+      "ru": "Читаю ваш календарь…",
+      "es": "Leyendo tu calendario…",
+      "platforms": [
+        "windows"
       ]
     },
     "calendar.meetings-none": {

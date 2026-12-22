@@ -1,0 +1,146 @@
+{
+  "rules": [
+    "R10"
+  ],
+  "cases": [
+    {
+      "name": "two alike voices are one person, under the name that sorts first",
+      "min_similarity": 0.85,
+      "turns": [
+        {
+          "speaker": "B",
+          "start": 0,
+          "end": 10,
+          "print": [
+            1,
+            0
+          ]
+        },
+        {
+          "speaker": "A",
+          "start": 10,
+          "end": 20,
+          "print": [
+            0.99,
+            0.141
+          ]
+        },
+        {
+          "speaker": "C",
+          "start": 20,
+          "end": 30,
+          "print": [
+            0,
+            1
+          ]
+        }
+      ],
+      "expected": [
+        "A",
+        "A",
+        "C"
+      ]
+    },
+    {
+      "name": "the most alike pair goes first, and the person's centroid is taken again before the next",
+      "min_similarity": 0.85,
+      "turns": [
+        {
+          "speaker": "A",
+          "start": 0,
+          "end": 10,
+          "print": [
+            1,
+            0
+          ]
+        },
+        {
+          "speaker": "B",
+          "start": 10,
+          "end": 20,
+          "print": [
+            0.9,
+            0.436
+          ]
+        },
+        {
+          "speaker": "C",
+          "start": 20,
+          "end": 30,
+          "print": [
+            0.6,
+            0.8
+          ]
+        }
+      ],
+      "expected": [
+        "A",
+        "A",
+        "C"
+      ]
+    },
+    {
+      "name": "voices less alike than the similarity stay apart",
+      "min_similarity": 0.85,
+      "turns": [
+        {
+          "speaker": "A",
+          "start": 0,
+          "end": 10,
+          "print": [
+            1,
+            0
+          ]
+        },
+        {
+          "speaker": "B",
+          "start": 10,
+          "end": 20,
+          "print": [
+            0.8,
+            0.6
+          ]
+        }
+      ],
+      "expected": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "a voice with no print is never merged",
+      "min_similarity": 0.85,
+      "turns": [
+        {
+          "speaker": "A",
+          "start": 0,
+          "end": 10,
+          "print": [
+            1,
+            0
+          ]
+        },
+        {
+          "speaker": "B",
+          "start": 10,
+          "end": 11,
+          "print": null
+        },
+        {
+          "speaker": "C",
+          "start": 11,
+          "end": 20,
+          "print": [
+            1,
+            0
+          ]
+        }
+      ],
+      "expected": [
+        "A",
+        "B",
+        "A"
+      ]
+    }
+  ]
+}

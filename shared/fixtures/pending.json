@@ -27,6 +27,12 @@
   "shortcuts": [
     "mac"
   ],
+  "summary-halves": [
+    "mac"
+  ],
+  "voice-merge": [
+    "mac"
+  ],
   "voices": [
     "windows",
     "linux"

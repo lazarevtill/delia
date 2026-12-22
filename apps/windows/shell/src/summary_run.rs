@@ -13,7 +13,8 @@ use crate::templates;
 use delia_core::log::log;
 use delia_core::note::{Note, NoteStatus};
 use delia_core::summary::{
-    Input, Labels, Line, Plan, PlanError, Prompt, from_parts, language_of, plan, tick,
+    Input, Labels, Line, Plan, PlanError, Prompt, from_parts, halves, language_of, part_request,
+    plan, tick,
 };
 use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::NoteStore;
@@ -770,16 +771,35 @@ fn run(
         plan(&prompt, &input, instructions, max_chars, CONFIG.part_share).map_err(plan_words)?;
     let request = match planned {
         Plan::Single(request) => request,
-        Plan::Parts(parts) => {
+        Plan::Parts(mut parts) => {
             let mut answers = Vec::with_capacity(parts.len());
-            for part in &parts {
+            while answers.len() < parts.len() {
+                let i = answers.len();
+                let part = part_request(&prompt, &input, &parts[i], i + 1, parts.len());
+                // Right before it is sent, so nothing goes once the run was cancelled.
                 if cancel.load(Ordering::SeqCst) {
                     return Err(("cancelled", String::new()));
                 }
-                answers.push(asked(
-                    cancel,
-                    summary::ask(engine, key, &part.system, &part.user),
-                )?);
+                match asked(cancel, summary::ask(engine, key, &part.system, &part.user)) {
+                    // R3: notes the engine cut at its length limit are read again in two halves.
+                    Err(("cut", words)) => {
+                        let (first, rest) = halves(&parts[i]).ok_or(("cut", words))?;
+                        parts.splice(i..=i, [first, rest]);
+                    }
+                    answer => answers.push(answer?),
+                }
+                // R14: a Cancel while the part was asked wins over what its notes came to.
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(("cancelled", String::new()));
+                }
+                // R3: notes already longer than the last request may be can only end too long.
+                let notes: usize = answers
+                    .iter()
+                    .map(|a: &String| a.trim().chars().count())
+                    .sum();
+                if notes > max_chars {
+                    return Err(plan_words(PlanError::TooLong));
+                }
             }
             from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
         }
@@ -1065,6 +1085,21 @@ mod tests {
     /// A fake engine on 127.0.0.1 that answers every request with the text `answer` and reports each request's system
     /// and user text, joined by a blank line.
     fn engine_answering(answer: &'static str) -> (String, mpsc::Receiver<String>) {
+        engine_cutting(answer, usize::MAX)
+    }
+
+    /// `engine_answering`, stopping at its length limit (`finish_reason` `length`) for a request whose user text is
+    /// longer than `longest` characters, as a small model's notes on a long part run past what it writes.
+    fn engine_cutting(answer: &'static str, longest: usize) -> (String, mpsc::Receiver<String>) {
+        engine_with(answer, longest, || {})
+    }
+
+    /// `engine_cutting`, with `before` called once a request came and before its answer goes.
+    fn engine_with(
+        answer: &'static str,
+        longest: usize,
+        before: impl Fn() + Send + 'static,
+    ) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -1088,7 +1123,13 @@ mod tests {
                 let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
                 let text = |i: usize| body["messages"][i]["content"].as_str().unwrap().to_string();
                 let _ = tx.send(format!("{}\n\n{}", text(0), text(1)));
-                let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
+                before();
+                let finish = if text(1).chars().count() > longest {
+                    "length"
+                } else {
+                    "stop"
+                };
+                let reply = serde_json::json!({"choices": [{"message": {"content": answer}, "finish_reason": finish}]})
                     .to_string();
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1215,6 +1256,120 @@ mod tests {
                 .unwrap()
                 .contains("Notes on the transcript, part by part")
         );
+    }
+
+    // spec: summary R3 R14
+    #[test]
+    fn a_part_whose_notes_the_engine_cut_is_read_again_in_two_halves() {
+        // Parts of the custom engine's 19,200 characters; the fake cuts any request longer than 12,000.
+        let (url, sent) = engine_cutting("notes", 12_000);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let long = note(300, &"word ".repeat(19));
+        let text = run(
+            &local(&url),
+            None,
+            &long,
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text, Ok("notes".to_string()));
+        let sent: Vec<String> = sent.try_iter().collect();
+        let (last, parts) = sent.split_last().unwrap();
+        // What the fake saw is the system text, a blank line and the user's text, which starts at its title.
+        let user = |p: &String| p[p.find("Title: ").unwrap()..].chars().count();
+        let answered: Vec<&String> = parts.iter().filter(|p| user(p) <= 12_000).collect();
+        assert!(
+            answered.len() > 2,
+            "the cut parts were read again in halves"
+        );
+        for i in 0..300 {
+            let line = format!("Me ({}:{:02}): ", i / 60, i % 60);
+            assert_eq!(
+                answered.iter().filter(|p| p.contains(&line)).count(),
+                1,
+                "each line is in one answered part: {line}"
+            );
+        }
+        let n = answered.len();
+        assert!(last.contains(&format!("Part {n} of {n}:")), "{last}");
+        assert!(!last.contains(&format!("Part {} of", n + 1)), "{last}");
+    }
+
+    // spec: summary R3
+    #[test]
+    fn a_run_whose_notes_are_already_too_long_for_the_last_request_sends_no_more_parts() {
+        // Four parts of the custom engine's 19,200 characters, each answered with 13,000: two make more than its 24,000.
+        let answer: &'static str = Box::leak("n".repeat(13_000).into_boxed_str());
+        let (url, sent) = engine_answering(answer);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(700, &"word ".repeat(19)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("tooLong"));
+        assert_eq!(
+            sent.try_iter().count(),
+            2,
+            "no part after the notes passed the limit"
+        );
+    }
+
+    // spec: summary R3 R14
+    #[test]
+    fn a_cancel_while_a_part_is_asked_wins_over_notes_that_got_too_long() {
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let answer: &'static str = Box::leak("n".repeat(25_000).into_boxed_str());
+        let (url, _sent) = engine_with(answer, usize::MAX, {
+            let cancel = std::sync::Arc::clone(&cancel);
+            move || cancel.store(true, std::sync::atomic::Ordering::SeqCst)
+        });
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(700, &"word ".repeat(19)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &cancel,
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
+    }
+
+    // spec: summary R3 R6
+    #[test]
+    fn a_part_of_one_line_whose_notes_the_engine_cut_ends_the_run_as_cut() {
+        let (url, _sent) = engine_cutting("notes", 12_000);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(1, &"word ".repeat(6_000)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("cut"));
     }
 
     // spec: summary R14

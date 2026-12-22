@@ -2519,6 +2519,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_checking() -> String {
+        let en = "Checking… This can take a few minutes while the AI loads.";
+        let ru = "Проверяю… Пока ИИ загружается, это может занять несколько минут.";
+        let es = "Comprobando… Puede tardar unos minutos mientras la IA se carga.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_check_ok(a0: &str) -> String {
         let en = "The engine answered: {0}";
         let ru = "Сервис ответил: {0}";
@@ -2828,9 +2835,9 @@ pub mod s {
     }
 
     pub fn calendar_error_link_redirect() -> String {
-        let en = "The calendar link sent Delia on to another site, which Delia does not follow.";
-        let ru = "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.";
-        let es = "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.";
+        let en = "The calendar link leads to another address, often a sign-in page, which Delia does not open. Click Remove link, then paste the calendar's private address in iCal format.";
+        let ru = "Ссылка на календарь ведёт на другой адрес, часто на страницу входа, а его Delia не открывает. Удалите ссылку и вставьте закрытый адрес календаря в формате iCal.";
+        let es = "El enlace del calendario lleva a otra dirección, a menudo una página de inicio de sesión, que Delia no abre. Quita el enlace y pega la dirección privada del calendario en formato iCal.";
         pick(en, ru, es).to_string()
     }
 
@@ -3020,6 +3027,13 @@ pub mod s {
         let en = "Today's meetings";
         let ru = "Встречи сегодня";
         let es = "Reuniones de hoy";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn calendar_meetings_reading() -> String {
+        let en = "Reading your calendar…";
+        let ru = "Читаю ваш календарь…";
+        let es = "Leyendo tu calendario…";
         pick(en, ru, es).to_string()
     }
 

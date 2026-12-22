@@ -207,7 +207,12 @@
   onMount(() => {
     const onHistory = () => {
       const url = new URL(location.href);
+      const before = page;
       page = pageOf(url);
+      if (page !== before) {
+        // Every page shares one scroller: the next one opens at its top, before it scrolls to a place of its own.
+        document.querySelector("main")?.scrollTo({ top: 0 });
+      }
       if (page !== "notes") {
         collection = "";
       }

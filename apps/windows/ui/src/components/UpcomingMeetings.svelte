@@ -8,11 +8,12 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import calendarConfig from "../../../../../shared/config/calendar.json" with { type: "json" };
-  import { type CalendarView, nextChange, nextMidnight, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
+  import { type CalendarView, nextChange, nextMidnight, noMeetings, overlapsOf, todaysMeetings } from "../lib/calendar.ts";
   import type { StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { windowDateLocale } from "../lib/notes.ts";
   import { latestRead } from "../lib/summary.ts";
+  import { openSettingsAt } from "../pages/Settings.svelte";
   import MeetingBrief from "./MeetingBrief.svelte";
 
   let {
@@ -27,13 +28,17 @@
   const ahead = calendarConfig.headsUpMinutes * 60_000;
   const meetings = $derived(view?.connected ? todaysMeetings(view.events, now, nextMidnight(now), ahead) : []);
   const recording = $derived(status.recording !== null);
-  // Note R21: in the locale of the window's other dates.
-  const time = new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+  // Note R21: in the locale of the window's other dates; made again with `now`, as a formatter keeps the time zone it was
+  // made in when Windows changes it.
+  const time = $derived.by(() => {
+    void now;
+    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+  });
 
   // A change's read and the first read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<CalendarView>("calendar_get"));
 
-  // Settings › Calendar says why a read failed; Home only lists what it has.
+  // Settings › Calendar says why a read failed; Home lists what it has, and with nothing to list says so.
   async function load() {
     try {
       const answer = await read();
@@ -102,7 +107,13 @@
   <section class="meetings" aria-labelledby="meetings-heading">
     <h2 id="meetings-heading">{S.calendarMeetings()}</h2>
     {#if meetings.length === 0}
-      <p class="detail">{S.calendarMeetingsNone()}</p>
+      {@const why = noMeetings(view)}
+      <p class="detail" role="status">
+        {why === "failed" ? S.meetingsReadFailed() : why === "reading" ? S.calendarMeetingsReading() : S.calendarMeetingsNone()}
+      </p>
+      {#if why === "failed"}
+        <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
+      {/if}
     {:else}
       <ul>
         {#each meetings as meeting (meeting.id)}

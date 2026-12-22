@@ -14,10 +14,16 @@
   let done = $state<string | null>(null);
   let busy = $state(false);
 
-  async function load() {
+  // The address typed and the format picked are not saved yet: Test would answer for the ones saved before.
+  const unsaved = $derived(view !== null && (url.trim() !== "" || format !== view.format));
+
+  // `keepFormat` after a refused action: the format picked stays with the address typed, to be saved together.
+  async function load(keepFormat = false) {
     try {
       view = await invoke<WebhookView>("webhook_get");
-      format = view.format;
+      if (!keepFormat) {
+        format = view.format;
+      }
     } catch (e) {
       error = String(e);
     }
@@ -31,13 +37,15 @@
     busy = true;
     error = null;
     done = null;
+    let refused = false;
     try {
       await action();
       done = success;
     } catch (e) {
       error = String(e);
+      refused = true;
     } finally {
-      await load();
+      await load(refused);
       busy = false;
     }
   }
@@ -75,8 +83,12 @@
     {#if view.host !== null}
       <button
         type="button"
-        onclick={() => act(() => invoke("webhook_test"), S.settingsWebhookTested())}
-        aria-disabled={busy}
+        onclick={() => {
+          if (!unsaved) {
+            void act(() => invoke("webhook_test"), S.settingsWebhookTested());
+          }
+        }}
+        aria-disabled={busy || unsaved}
       >
         {S.settingsWebhookTest()}
       </button>
