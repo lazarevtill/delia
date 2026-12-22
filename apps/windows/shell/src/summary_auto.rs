@@ -706,18 +706,23 @@ pub(crate) fn name_note<H: Host>(
     let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
     // Right before it is sent: a Cancel or a change of Settings meanwhile, and for an automatic run a call that
     // started, also while the summary was being saved, when no Cancel is taken, stops it.
-    let stopped = match naming {
-        Naming::Auto => !still_writes(host, engine) || host.call(),
-        Naming::Summary | Naming::Click => !still_chosen(host, engine),
+    let stopped = || {
+        cancel.load(Ordering::SeqCst)
+            || match naming {
+                Naming::Auto => !still_writes(host, engine) || host.call(),
+                Naming::Summary | Naming::Click => !still_chosen(host, engine),
+            }
     };
-    if cancel.load(Ordering::SeqCst) || stopped {
+    if stopped() {
         return Err(("cancelled", String::new()));
     }
-    let title = summary::ask_within(engine, key, &system, summary, config.request_seconds)
-        .and_then(|answer| {
-            clean_title(&answer, &labels, config.max_chars)
-                .ok_or(("noTitle", s::summary_error_no_title()))
-        })?;
+    let answer = summary::ask_within(engine, key, &system, summary, config.request_seconds);
+    // The same once it answered, before why it failed: a Cancel ends the program on this PC, and so its request.
+    if stopped() {
+        return Err(("cancelled", String::new()));
+    }
+    let title = clean_title(&answer?, &labels, config.max_chars)
+        .ok_or(("noTitle", s::summary_error_no_title()))?;
     if !summary_run::may_commit(id) {
         return Err(("cancelled", String::new()));
     }

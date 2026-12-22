@@ -11,6 +11,8 @@
   import { TEMPLATES, type TemplatesView, latestRead, templateName } from "../lib/summary.ts";
 
   let view = $state<CollectionsView>(NO_COLLECTIONS);
+  // Whether a read got through: only then does an empty list mean there are none.
+  let loaded = $state(false);
   let own = $state<TemplatesView["templates"]>([]);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -48,6 +50,7 @@
         ]),
       );
       view = answer;
+      loaded = true;
     } catch (e) {
       error = String(e);
     }
@@ -149,7 +152,7 @@
 {#if view.newer}
   <p class="error" role="alert">{S.collectionsErrorNewer()}</p>
 {:else}
-  {#if view.collections.length === 0}
+  {#if loaded && view.collections.length === 0}
     <p class="detail">{S.settingsCollectionsNone()}</p>
   {/if}
   {#each view.collections as collection (collection.id)}

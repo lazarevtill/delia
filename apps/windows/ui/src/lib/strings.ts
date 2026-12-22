@@ -2188,6 +2188,12 @@ export const S = {
     const es = "Comprobar";
     return pick(en, ru, es);
   },
+  summaryChecking(): string {
+    const en = "Checking… This can take a few minutes while the AI loads.";
+    const ru = "Проверяю… Пока ИИ загружается, это может занять несколько минут.";
+    const es = "Comprobando… Puede tardar unos minutos mientras la IA se carga.";
+    return pick(en, ru, es);
+  },
   summaryCheckOk(a0: string): string {
     const en = "The engine answered: {0}";
     const ru = "Сервис ответил: {0}";
@@ -2456,9 +2462,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   calendarErrorLinkRedirect(): string {
-    const en = "The calendar link sent Delia on to another site, which Delia does not follow.";
-    const ru = "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.";
-    const es = "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.";
+    const en = "The calendar link leads to another address, often a sign-in page, which Delia does not open. Click Remove link, then paste the calendar's private address in iCal format.";
+    const ru = "Ссылка на календарь ведёт на другой адрес, часто на страницу входа, а его Delia не открывает. Удалите ссылку и вставьте закрытый адрес календаря в формате iCal.";
+    const es = "El enlace del calendario lleva a otra dirección, a menudo una página de inicio de sesión, que Delia no abre. Quita el enlace y pega la dirección privada del calendario en formato iCal.";
     return pick(en, ru, es);
   },
   calendarErrorLinkInvalid(): string {
@@ -2624,6 +2630,12 @@ export const S = {
     const es = "Reuniones de hoy";
     return pick(en, ru, es);
   },
+  calendarMeetingsReading(): string {
+    const en = "Reading your calendar…";
+    const ru = "Читаю ваш календарь…";
+    const es = "Leyendo tu calendario…";
+    return pick(en, ru, es);
+  },
   calendarMeetingsNone(): string {
     const en = "No more meetings today.";
     const ru = "Сегодня встреч больше нет.";
@@ -2684,10 +2696,34 @@ export const S = {
     const es = "Grabada";
     return pick(en, ru, es);
   },
+  meetingsEarlier(): string {
+    const en = "Show earlier calls";
+    const ru = "Показать более ранние звонки";
+    const es = "Mostrar llamadas anteriores";
+    return pick(en, ru, es);
+  },
+  meetingsNoCalls(): string {
+    const en = "No calls recorded in the last month.";
+    const ru = "За последний месяц записанных звонков нет.";
+    const es = "No hay llamadas grabadas en el último mes.";
+    return pick(en, ru, es);
+  },
+  meetingsPeople(): string {
+    const en = "Edit people";
+    const ru = "Изменить участников";
+    const es = "Editar personas";
+    return pick(en, ru, es);
+  },
+  meetingsPeopleLabel(a0: string): string {
+    const en = "Edit the people of {0}";
+    const ru = "Изменить участников: {0}";
+    const es = "Editar las personas de {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   meetingsNotConnected(): string {
-    const en = "Your meetings show here once you connect your calendar in Settings.";
-    const ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
-    const es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+    const en = "Connect your calendar to see coming meetings here too.";
+    const ru = "Подключите календарь, чтобы видеть здесь и предстоящие встречи.";
+    const es = "Conecta tu calendario para ver aquí también las próximas reuniones.";
     return pick(en, ru, es);
   },
   meetingsReadFailed(): string {

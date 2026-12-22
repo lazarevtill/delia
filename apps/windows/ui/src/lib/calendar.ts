@@ -19,6 +19,8 @@ export type CalendarView = {
   signingIn: boolean;
   disconnecting: boolean;
   events: EventView[];
+  // R11: whether a read has ended since the calendar connected or Delia started.
+  read: boolean;
   error: string | null;
 };
 
@@ -36,6 +38,12 @@ export function todaysMeetings(events: EventView[], nowMs: number, dayEndMs: num
   return events
     .filter((e) => e.endMs > nowMs && (e.startMs < dayEndMs || e.startMs <= nowMs + aheadMs))
     .sort((a, b) => a.startMs - b.startMs);
+}
+
+/** R11: what Home says while it lists no meeting: that the last read failed, that the first is still under way, or
+ * that none are left, which only a read that got through can tell. */
+export function noMeetings(view: Pick<CalendarView, "read" | "error">): "failed" | "reading" | "none" {
+  return view.error !== null ? "failed" : view.read ? "none" : "reading";
 }
 
 /** R11: when the list of `shown` changes next by itself: a meeting starting or ending, else the day's end. */
@@ -108,11 +116,11 @@ export function startLocalOf(ms: number): string {
 
 /** R16: the page's meetings under the Notes list's day headers (note R7), each under the local day it starts on, the
  * latest day first, each day's meetings earliest first. */
-export function meetingDays(
-  events: readonly EventView[],
+export function meetingDays<T extends EventView>(
+  events: readonly T[],
   now: Date,
   lang?: string,
-): { key: string; label: string; day: string; meetings: EventView[] }[] {
+): { key: string; label: string; day: string; meetings: T[] }[] {
   const rows = events
     .map((event) => ({ startLocal: startLocalOf(event.startMs), event }))
     .sort(
@@ -152,4 +160,42 @@ export function recordedNotes<T extends { id: string; status: string }>(
     const event = events[note.id];
     return note.status !== "draft" && event?.id === meeting.id && event.startMs === meeting.startMs;
   });
+}
+
+/** A listed note, as the page's own calls need it. */
+type Call = { id: string; title: string; startMs: number; endMs: number | null; status: string };
+
+/** Whether `note` is a call that took place: neither a draft nor one still recording. */
+function took(note: Call): note is Call & { endMs: number } {
+  return note.status !== "draft" && note.status !== "recording" && note.endMs !== null;
+}
+
+/** R16: a row of the page: a meeting of the calendar, or a call no listed meeting has, its note in `call`. */
+export type Row<T = unknown> = EventView & { call?: T };
+
+/** R16: the calls that started at `fromMs` or later and that no meeting of `meetings` has, each as a row with its own
+ * people, so a call shows with no calendar connected, and one recorded outside it, or from a meeting moved since. */
+export function ownCalls<T extends Call>(
+  notes: readonly T[],
+  events: Readonly<Record<string, NoteEvent>>,
+  meetings: readonly EventView[],
+  people: Readonly<Record<string, string[]>>,
+  fromMs: number,
+): (Row<T> & { call: T })[] {
+  const listed = new Set(meetings.map((meeting) => `${meeting.startMs} ${meeting.id}`));
+  return notes.flatMap((note) => {
+    const event = events[note.id];
+    if (!took(note) || note.startMs < fromMs || (event && listed.has(`${event.startMs} ${event.id}`))) {
+      return [];
+    }
+    const { startMs, endMs, title } = note;
+    return [{ id: `note/${note.id}`, title, startMs, endMs, conference: false, attendees: people[note.id] ?? [], agenda: "", call: note }];
+  });
+}
+
+/** R16: where the page's calls start once Show earlier calls is clicked: `days` whole local days before the newest call
+ * older than `fromMs`; null with none older. */
+export function earlierCalls(notes: readonly Call[], fromMs: number, days: number): number | null {
+  const older = notes.filter((note) => took(note) && note.startMs < fromMs).map((note) => note.startMs);
+  return older.length === 0 ? null : pageRange(older.reduce((a, b) => Math.max(a, b)), days, 0).fromMs;
 }

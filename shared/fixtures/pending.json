@@ -30,6 +30,12 @@
   "speaker-merge": [
     "mac"
   ],
+  "summary-halves": [
+    "mac"
+  ],
+  "voice-merge": [
+    "mac"
+  ],
   "voices": [
     "windows",
     "linux"

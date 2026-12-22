@@ -27,7 +27,8 @@ use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_SETTINGCHANGE,
+    PBT_APMRESUMEAUTOMATIC, RegisterWindowMessageW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE,
 };
 #[cfg(windows)]
 use windows_sys::core::w;
@@ -648,6 +649,11 @@ unsafe extern "system" fn on_message(
     if message == WM_HOTKEY && wparam == crate::shortcuts::HOTKEY_ID as WPARAM {
         // SAFETY: `data` is the AppHandle `follow_system` leaked for this window.
         crate::shortcuts::pressed(unsafe { &*(data as *const AppHandle) });
+    }
+    // Calendar R9: a wait does not count the time the PC slept, so the calendar is read again as it wakes.
+    if message == WM_POWERBROADCAST && wparam == PBT_APMRESUMEAUTOMATIC as WPARAM {
+        // SAFETY: `data` is the AppHandle `follow_system` leaked for this window.
+        crate::calendar::start(unsafe { &*(data as *const AppHandle) });
     }
     let taskbar = message == taskbar_created();
     if taskbar || matches!(message, WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED) {
