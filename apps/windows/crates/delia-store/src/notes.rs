@@ -6,6 +6,7 @@ use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
 use crate::stop_file::StopFile;
 use crate::summary_file::{Loaded, SummaryFile};
+use crate::title_file::TitleFile;
 use crate::{DataDir, write_atomic};
 use delia_core::note::{Note, NoteHeader, SourceKind};
 use std::cmp::Reverse;
@@ -226,6 +227,17 @@ impl NoteStore {
 
     /// Note R25: writes the note's stop file whole, refused as the summary file's save is.
     pub fn save_stop(&self, id: &str, file: &StopFile) -> io::Result<()> {
+        self.save_side(id, file)
+    }
+
+    /// Summary R27: the title Delia last wrote for the note, for a reader that changes nothing: none when the file is
+    /// missing, is one this version cannot read or one a newer version wrote; nothing is set aside.
+    pub fn read_title(&self, id: &str) -> io::Result<Option<TitleFile>> {
+        self.read_side(id)
+    }
+
+    /// Summary R27: writes the note's title file whole, refused as the summary file's save is.
+    pub fn save_title(&self, id: &str, file: &TitleFile) -> io::Result<()> {
         self.save_side(id, file)
     }
 

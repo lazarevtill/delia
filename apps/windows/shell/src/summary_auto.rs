@@ -15,6 +15,7 @@ use delia_core::summary::{clean_title, own_title};
 use delia_net::summary::{auto_on, base_url};
 use delia_store::settings::{Settings, save_settings};
 use delia_store::summary_file::Loaded;
+use delia_store::title_file::TitleFile;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -592,7 +593,10 @@ pub(crate) fn ended<H: Host>(
         }
         Ended::Saved(summary) => {
             summary_run::reopen(id);
-            title(host, id, engine, key, &summary, cancel);
+            match name_note(host, id, engine, key, &summary, cancel, Naming::Auto) {
+                Ok(()) | Err(("cancelled", _)) => {}
+                Err((code, _)) => log("an automatic title was not written", &[("code", &code)]),
+            }
         }
         Ended::Failed(..) | Ended::Cancelled | Ended::Again => {}
     }
@@ -622,6 +626,15 @@ pub(crate) fn still_writes<H: Host>(host: &H, engine: &Engine) -> bool {
         })
 }
 
+/// R27: whether the engine a clicked run took is still the one Settings names, at the same address and with the same
+/// AI.
+pub(crate) fn still_chosen<H: Host>(host: &H, engine: &Engine) -> bool {
+    let settings = host.notes_state().settings.lock().unwrap().clone();
+    settings.summary_engine.as_deref() == Some(engine.preset_id())
+        && summary::engine(&settings, engine.preset_id())
+            .is_ok_and(|now| now.base() == engine.base() && now.model() == engine.model())
+}
+
 /// R27: whether `title` is one Delia gave a note of `start_local`: the catalog's default title or a meeting app's, in
 /// each language, with the apps detection knows.
 fn own(title: &str, start_local: &str) -> bool {
@@ -636,28 +649,48 @@ fn own(title: &str, start_local: &str) -> bool {
     )
 }
 
-/// R27: a short request with the saved summary only, whose cleaned answer becomes the note's title while the note still
-/// has the title Delia gave it and no calendar event; a failure changes nothing and pauses nothing. A Cancel, the switch
-/// turned off or the engine changed stops it, before the request or before the title is saved.
-fn title<H: Host>(
+/// R27: what asks for a title: an automatic run's summary, a summary written on a click, or Name the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Naming {
+    Auto,
+    Summary,
+    Click,
+}
+
+/// R27: a short request with the saved summary only, whose cleaned answer becomes the note's title while the title is
+/// still the one it had before the request; after a summary, only while that title is Delia's, one she gave the note
+/// or the last one she wrote, kept in `title.json`, and no calendar event names the call, for Name the call whatever it
+/// is. The title saved is kept as Delia's. A Cancel, or a change of the engine in Settings, and for an automatic run the
+/// switch turned off or a call, stops it before the request or before the title is saved (`cancelled`). A failure
+/// changes nothing and pauses nothing; it comes back as its code and words.
+pub(crate) fn name_note<H: Host>(
     host: &H,
     id: &str,
     engine: &Engine,
     key: Option<&Saved>,
     summary: &str,
     cancel: &AtomicBool,
-) {
+    naming: Naming,
+) -> Result<(), (&'static str, String)> {
     let state = host.notes_state();
     let Some(note) = state.notes.get(id) else {
-        return;
+        return Err(("gone", s::notes_error_gone()));
     };
-    if !own(&note.title, &note.start_local) {
-        return;
-    }
-    match state.notes.store().load_meeting(id) {
-        Ok(Loaded::None) => {}
-        Ok(Loaded::File(meeting)) if meeting.event.is_none() => {}
-        _ => return,
+    let store = state.notes.store();
+    if naming != Naming::Click {
+        let wrote = store
+            .read_title(id)
+            .ok()
+            .flatten()
+            .is_some_and(|written| written.title == note.title);
+        if !wrote && !own(&note.title, &note.start_local) {
+            return Ok(());
+        }
+        match store.load_meeting(id) {
+            Ok(Loaded::None) => {}
+            Ok(Loaded::File(meeting)) if meeting.event.is_none() => {}
+            _ => return Ok(()),
+        }
     }
     let config = &CONFIG.title;
     let language = match note.language {
@@ -671,22 +704,39 @@ fn title<H: Host>(
         .map_or("English", String::as_str);
     let system = config.system.replace("{0}", name);
     let labels: Vec<&str> = config.labels.iter().map(String::as_str).collect();
-    // Right before it is sent: a Cancel or a change of Settings meanwhile, or a call that started, also while the
-    // summary was being saved, when no Cancel is taken, stops it.
-    if cancel.load(Ordering::SeqCst) || !still_writes(host, engine) || host.call() {
-        return;
+    // Right before it is sent: a Cancel or a change of Settings meanwhile, and for an automatic run a call that
+    // started, also while the summary was being saved, when no Cancel is taken, stops it.
+    let stopped = || {
+        cancel.load(Ordering::SeqCst)
+            || match naming {
+                Naming::Auto => !still_writes(host, engine) || host.call(),
+                Naming::Summary | Naming::Click => !still_chosen(host, engine),
+            }
+    };
+    if stopped() {
+        return Err(("cancelled", String::new()));
     }
-    let titled = summary::ask_within(engine, key, &system, summary, config.request_seconds)
-        .map_err(|(code, _)| code)
-        .and_then(|answer| clean_title(&answer, &labels, config.max_chars).ok_or("noTitle"));
-    if titled.is_ok() && !summary_run::may_commit(id) {
-        return;
+    let answer = summary::ask_within(engine, key, &system, summary, config.request_seconds);
+    // The same once it answered, before why it failed: a Cancel ends the program on this PC, and so its request.
+    if stopped() {
+        return Err(("cancelled", String::new()));
     }
-    match titled.map(|title| state.notes.rename_if(id, &note.title, title)) {
-        Ok(Ok(_)) => {}
-        Ok(Err(_)) => log("an automatic title could not be saved", &[]),
-        Err(code) => log("an automatic title was not written", &[("code", &code)]),
+    let title = clean_title(&answer?, &labels, config.max_chars)
+        .ok_or(("noTitle", s::summary_error_no_title()))?;
+    if !summary_run::may_commit(id) {
+        return Err(("cancelled", String::new()));
     }
+    state
+        .notes
+        .rename_if(id, &note.title, title.clone())
+        .map_err(|_| ("saveFailed", s::note_change_failed()))?;
+    // Delia's while it is still the note's title; one the user typed meanwhile stays theirs.
+    if state.notes.get(id).is_some_and(|now| now.title == title) {
+        store
+            .save_title(id, &TitleFile { title })
+            .map_err(|_| ("saveFailed", s::note_change_failed()))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

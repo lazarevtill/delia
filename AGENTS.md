@@ -68,7 +68,7 @@ On the Mac, run the shared Python commands below as `python3`. GitHub Actions ru
 Delia fails, even if it works, when any of these happens:
 - **Data leaves the computer** beyond this list:
   - the summary request, only to the AI provider the user chose, on a click or, for a ready note, automatically for the engine the user chose while its automatic summaries switch is on (on the Mac, Apple's model sends nothing): transcript, the user's notes, title, attendees and agenda, and for a follow-up the note's summary
-  - the title request after an automatic summary, only to that provider: the saved summary only
+  - the title request after a summary or on a click of Name the call, only to that provider: the saved summary only
   - the engine check, only to that provider: one fixed line with no call content
   - a question across calls, only to that provider: the question and, of the calls the page names before the click, their titles, starts, lengths, people, agendas, notes, summaries and, for a call without one, its transcript
   - a question about one call, only to that provider: the question and that call's title, start, length, people, agenda, notes, summary and transcript

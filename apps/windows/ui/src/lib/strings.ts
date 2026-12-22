@@ -1172,6 +1172,12 @@ export const S = {
     const es = "Una versión más reciente de Delia escribió el resumen de esta nota; esta versión lo deja como está.";
     return pick(en, ru, es);
   },
+  summaryErrorNoTitle(): string {
+    const en = "The engine wrote no title, so the call keeps its name.";
+    const ru = "Движок не написал название, поэтому у звонка осталось прежнее.";
+    const es = "El motor no escribió un título, así que la llamada conserva su nombre.";
+    return pick(en, ru, es);
+  },
   summaryErrorNothing(): string {
     const en = "This note has no transcript or notes to summarize.";
     const ru = "В этой заметке нет ни расшифровки, ни заметок для резюме.";
@@ -1734,6 +1740,18 @@ export const S = {
     const en = "Copy transcript";
     const ru = "Копировать расшифровку";
     const es = "Copiar transcripción";
+    return pick(en, ru, es);
+  },
+  noteTitleWrite(): string {
+    const en = "Name the call";
+    const ru = "Назвать звонок";
+    const es = "Nombrar la llamada";
+    return pick(en, ru, es);
+  },
+  noteTitleWriteTip(): string {
+    const en = "Writes the call's name from its summary";
+    const ru = "Пишет название звонка по его резюме";
+    const es = "Escribe el nombre de la llamada a partir de su resumen";
     return pick(en, ru, es);
   },
   noteShare(): string {

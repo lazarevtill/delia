@@ -1385,6 +1385,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_no_title() -> String {
+        let en = "The engine wrote no title, so the call keeps its name.";
+        let ru = "Движок не написал название, поэтому у звонка осталось прежнее.";
+        let es = "El motor no escribió un título, así que la llamada conserva su nombre.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_nothing() -> String {
         let en = "This note has no transcript or notes to summarize.";
         let ru = "В этой заметке нет ни расшифровки, ни заметок для резюме.";
@@ -2040,6 +2047,20 @@ pub mod s {
         let en = "Copy transcript";
         let ru = "Копировать расшифровку";
         let es = "Copiar transcripción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_title_write() -> String {
+        let en = "Name the call";
+        let ru = "Назвать звонок";
+        let es = "Nombrar la llamada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_title_write_tip() -> String {
+        let en = "Writes the call's name from its summary";
+        let ru = "Пишет название звонка по его резюме";
+        let es = "Escribe el nombre de la llamada a partir de su resumen";
         pick(en, ru, es).to_string()
     }
 
