@@ -199,3 +199,34 @@ export function earlierCalls(notes: readonly Call[], fromMs: number, days: numbe
   const older = notes.filter((note) => took(note) && note.startMs < fromMs).map((note) => note.startMs);
   return older.length === 0 ? null : pageRange(older.reduce((a, b) => Math.max(a, b)), days, 0).fromMs;
 }
+
+/** R16: the calendar view's month, `YYYY-MM`, from the start of its first local day to the end of its last. */
+export function monthRange(month: string): { fromMs: number; toMs: number } {
+  const [year, at] = month.split("-").map(Number);
+  return { fromMs: new Date(year, at - 1, 1).getTime(), toMs: new Date(year, at, 1).getTime() };
+}
+
+/** R16: the month `by` months after `month`, before it when negative. */
+export function stepMonth(month: string, by: number): string {
+  const [year, at] = month.split("-").map(Number);
+  return startLocalOf(new Date(year, at - 1 + by, 1).getTime()).slice(0, 7);
+}
+
+/** R16: the day a week starts on in the region of `lang`, 1 for Monday to 7 for Sunday. */
+export function weekStart(lang: string): number {
+  // TypeScript's own types do not have it yet; older engines give it as a property, or not at all.
+  type WeekInfo = { firstDay: number };
+  const locale = new Intl.Locale(lang) as Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
+  return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+}
+
+/** R16: the days of `month` as `YYYY-MM-DD`, and how many days of its first week, which starts on `firstDay`
+ * (`weekStart`), come before its first day. */
+export function monthDays(month: string, firstDay: number): { lead: number; days: string[] } {
+  const [year, at] = month.split("-").map(Number);
+  const length = new Date(year, at, 0).getDate();
+  return {
+    lead: (new Date(year, at - 1, 1).getDay() - firstDay + 7) % 7,
+    days: Array.from({ length }, (_, i) => `${month}-${two(i + 1)}`),
+  };
+}

@@ -1,0 +1,106 @@
+{
+  "rules": [
+    "R16"
+  ],
+  "cases": [
+    {
+      "name": "a month that ends the year, its week starting on Monday",
+      "month": "2026-12",
+      "firstDay": 1,
+      "previous": "2026-11",
+      "next": "2027-01",
+      "from": "2026-12-01 00:00",
+      "to": "2027-01-01 00:00",
+      "lead": 1,
+      "days": 31
+    },
+    {
+      "name": "the same month, its week starting on Sunday",
+      "month": "2026-12",
+      "firstDay": 7,
+      "previous": "2026-11",
+      "next": "2027-01",
+      "from": "2026-12-01 00:00",
+      "to": "2027-01-01 00:00",
+      "lead": 2,
+      "days": 31
+    },
+    {
+      "name": "the same month, its week starting on Saturday",
+      "month": "2026-12",
+      "firstDay": 6,
+      "previous": "2026-11",
+      "next": "2027-01",
+      "from": "2026-12-01 00:00",
+      "to": "2027-01-01 00:00",
+      "lead": 3,
+      "days": 31
+    },
+    {
+      "name": "a month that starts the year",
+      "month": "2026-01",
+      "firstDay": 1,
+      "previous": "2025-12",
+      "next": "2026-02",
+      "from": "2026-01-01 00:00",
+      "to": "2026-02-01 00:00",
+      "lead": 3,
+      "days": 31
+    },
+    {
+      "name": "a month that starts on its week's first day has none before it",
+      "month": "2026-11",
+      "firstDay": 7,
+      "previous": "2026-10",
+      "next": "2026-12",
+      "from": "2026-11-01 00:00",
+      "to": "2026-12-01 00:00",
+      "lead": 0,
+      "days": 30
+    },
+    {
+      "name": "a leap year's February",
+      "month": "2028-02",
+      "firstDay": 1,
+      "previous": "2028-01",
+      "next": "2028-03",
+      "from": "2028-02-01 00:00",
+      "to": "2028-03-01 00:00",
+      "lead": 1,
+      "days": 29
+    },
+    {
+      "name": "another year's February",
+      "month": "2026-02",
+      "firstDay": 1,
+      "previous": "2026-01",
+      "next": "2026-03",
+      "from": "2026-02-01 00:00",
+      "to": "2026-03-01 00:00",
+      "lead": 6,
+      "days": 28
+    }
+  ],
+  "weekStart": [
+    {
+      "locale": "ru-RU",
+      "firstDay": 1
+    },
+    {
+      "locale": "es-ES",
+      "firstDay": 1
+    },
+    {
+      "locale": "en-GB",
+      "firstDay": 1
+    },
+    {
+      "locale": "en-US",
+      "firstDay": 7
+    },
+    {
+      "locale": "es-MX",
+      "firstDay": 7
+    }
+  ]
+}

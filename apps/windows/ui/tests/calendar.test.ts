@@ -10,6 +10,8 @@ import {
   type PageView,
   keptRead,
   meetingDays,
+  monthDays,
+  monthRange,
   nextChange,
   nextMidnight,
   openDay,
@@ -18,10 +20,13 @@ import {
   homeLists,
   recordedNotes,
   startLocalOf,
+  stepMonth,
   todaysMeetings,
+  weekStart,
 } from "../src/lib/calendar.ts";
 import { S } from "../src/lib/strings.ts";
 import fixture from "../../../../shared/fixtures/calendar/home.json" with { type: "json" };
+import months from "../../../../shared/fixtures/calendar-month/month.json" with { type: "json" };
 import overlap from "../../../../shared/fixtures/calendar-overlap/home.json" with { type: "json" };
 
 function events(rows: { id: string; startMs: number; endMs: number }[]): EventView[] {
@@ -222,4 +227,23 @@ test("a call of its own is a row unless a listed meeting has it, and calls befor
   assert.equal(earlier, new Date(2026, 8, 1).getTime());
   assert.deepEqual(ownCalls(notes, recorded, [], {}, earlier ?? 0).at(-1)?.call.id, "old");
   assert.equal(earlierCalls(notes, earlier ?? 0, 30), null, "none is left");
+});
+
+// spec: calendar R16
+test("the calendar view's month, its own whole local days, and the months beside it", () => {
+  for (const c of months.cases) {
+    const { fromMs, toMs } = monthRange(c.month);
+    assert.deepEqual([startLocalOf(fromMs), startLocalOf(toMs)], [c.from, c.to], c.name);
+    assert.deepEqual([stepMonth(c.month, -1), stepMonth(c.month, 1)], [c.previous, c.next], c.name);
+    const { lead, days } = monthDays(c.month, c.firstDay);
+    assert.deepEqual([lead, days.length], [c.lead, c.days], c.name);
+    assert.deepEqual([days[0], days.at(-1)], [`${c.month}-01`, `${c.month}-${c.days}`], c.name);
+  }
+});
+
+// spec: calendar R16
+test("a week starts on its region's first day", () => {
+  for (const c of months.weekStart) {
+    assert.equal(weekStart(c.locale), c.firstDay, c.locale);
+  }
 });

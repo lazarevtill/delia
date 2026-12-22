@@ -6,7 +6,8 @@
   // Record while Home lists it; a past one with no note has no button. The page reads its days when it shows, at each
   // read of Home's (`calendar-changed`), when the window comes back on screen and when the day changes; never on a
   // timer. Its meetings stay in the shell only while it shows.
-  import { onMount, tick } from "svelte";
+  // Calendar shows the same rows by month instead: each day with its meetings, and the picked day's rows under it.
+  import { onMount, tick, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import calendarConfig from "../../../../../shared/config/calendar.json" with { type: "json" };
@@ -20,6 +21,8 @@
     homeLists,
     keptRead,
     meetingDays,
+    monthDays,
+    monthRange,
     nextChange,
     nextMidnight,
     openDay,
@@ -27,12 +30,15 @@
     pageRange,
     recordedNotes,
     startLocalOf,
+    stepMonth,
     todaysMeetings,
+    weekStart,
   } from "../lib/calendar.ts";
   import type { NoteListItem, StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
   import { lengthText, minutes, startText, windowDateLocale } from "../lib/notes.ts";
   import { latestRead } from "../lib/summary.ts";
+  import { asCalendar, withCalendar } from "../lib/view.ts";
   import { openSettingsAt } from "./Settings.svelte";
   import MeetingBrief from "../components/MeetingBrief.svelte";
   import People from "../components/People.svelte";
@@ -47,7 +53,7 @@
     onopen: (id: string) => void;
   } = $props();
 
-  const { pastDays, aheadDays } = calendarConfig;
+  const { pastDays, aheadDays, dayRows } = calendarConfig;
   // Home's own read: whether a calendar is connected, and the meetings Home lists, which alone offer Record (R11). A
   // failed read keeps the last one's connection, with no Record until a read lands.
   let home = $state<CalendarView | null>(null);
@@ -66,6 +72,10 @@
   let pending = $state(false);
   let error = $state<string | null>(null);
   let briefing = $state<string | null>(null);
+  // The calendar view: whether it shows, its month, and the day whose rows are under it.
+  let calendar = $state(asCalendar(new URL(location.href)));
+  let month = $state(startLocalOf(Date.now()).slice(0, 7));
+  let picked = $state<string | null>(startLocalOf(Date.now()).slice(0, 10));
 
   const connected = $derived(home?.connected === true);
   // A heads-up's meetings are listed on Home also when they start after midnight (R12).
@@ -74,7 +84,16 @@
     connected && home !== null && !homeFailed ? todaysMeetings(home.events, now, nextMidnight(now), ahead) : [],
   );
   const meetings = $derived(connected ? (page?.events ?? []) : []);
-  const callsFrom = $derived(earlier ?? pageRange(now, pastDays, aheadDays).fromMs);
+  // The days read: the month of the calendar view, else the list's. As one text, `now` alone never changes them.
+  // Made again with `now` in either view, as Windows may have changed its time zone.
+  const range = $derived.by(() => {
+    void now;
+    return calendar ? monthRange(month) : pageRange(now, pastDays, aheadDays);
+  });
+  const fromMs = $derived(range.fromMs);
+  const toMs = $derived(range.toMs);
+  const read = $derived(`${fromMs} ${toMs}`);
+  const callsFrom = $derived(calendar ? fromMs : (earlier ?? fromMs));
   const calls = $derived(eventsRead ? ownCalls(list.notes, events, meetings, people, callsFrom) : []);
   const days = $derived(meetingDays<Row<NoteListItem>>([...meetings, ...calls], new Date(now)));
   const older = $derived(earlierCalls(list.notes, callsFrom, pastDays));
@@ -88,6 +107,47 @@
     void now;
     return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
   });
+
+  const firstDay = $derived(weekStart(windowDateLocale()));
+  const weeks = $derived(monthDays(month, firstDay));
+  const byDay = $derived(new Map(days.map((day) => [day.day, day])));
+  // Named by the day's date alone, so no time zone moves it.
+  const dateText = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(windowDateLocale(), { ...options, timeZone: "UTC" });
+  const monthName = $derived(dateText({ month: "long", year: "numeric" }).format(new Date(`${month}-01`)));
+  // 1 January 2024 is a Monday, day 1 as the week's days are counted.
+  const weekdays = $derived(
+    Array.from({ length: 7 }, (_, i) =>
+      dateText({ weekday: "short" }).format(Date.UTC(2024, 0, firstDay + i)),
+    ),
+  );
+  const fullDate = $derived(dateText({ dateStyle: "full" }));
+  const dayName = (day: string) => fullDate.format(new Date(day));
+
+  // Another month's meetings are not these days', so they go until its read lands.
+  function show(next: { calendar?: boolean; month?: string; picked?: string | null }) {
+    const from = `${calendar} ${month}`;
+    calendar = next.calendar ?? calendar;
+    month = next.month ?? month;
+    picked = next.picked === undefined ? picked : next.picked;
+    editing = null;
+    briefing = null;
+    if (from !== `${calendar} ${month}`) {
+      page = null;
+    }
+  }
+
+  function showAs(asked: boolean) {
+    if (asked !== calendar) {
+      show({ calendar: asked });
+      history.replaceState(null, "", withCalendar(new URL(location.href), asked));
+    }
+  }
+
+  function pick(day: string) {
+    show({ picked: day });
+    void tick().then(() => document.getElementById("meetings-picked")?.scrollIntoView({ block: "nearest" }));
+  }
 
   // The page's lease on its meetings in the shell while it shows: a read made under one that was closed keeps none.
   let lease: Promise<number> | null = null;
@@ -103,9 +163,7 @@
   }
 
   const readHome = latestRead(() => invoke<CalendarView>("calendar_get"));
-  const readPage = keptRead(async () =>
-    invoke<PageView>("calendar_page", { lease: await leased(), ...pageRange(Date.now(), pastDays, aheadDays) }),
-  );
+  const readPage = keptRead(async () => invoke<PageView>("calendar_page", { lease: await leased(), fromMs, toMs }));
   const readEvents = latestRead(() => invoke<Record<string, NoteEvent>>("notes_events"));
   const readPeople = latestRead(() => invoke<Record<string, string[]>>("notes_attendees"));
 
@@ -114,7 +172,17 @@
   }
 
   // Home's read first, then the page's days, as R16 has it; a failed read of the page says so until one lands.
+  let loads = 0;
   async function load() {
+    loads += 1;
+    try {
+      await loadOnce();
+    } finally {
+      loads -= 1;
+    }
+  }
+
+  async function loadOnce() {
     if (!onScreen()) {
       return;
     }
@@ -132,14 +200,21 @@
     if (!connected || !mounted || !onScreen()) {
       return;
     }
+    const asked = read;
     try {
       const answer = await readPage();
+      now = Date.now();
+      if (asked !== read) {
+        return await loadOnce(); // the days changed meanwhile: these are not theirs
+      }
       if (answer !== null) {
         page = answer;
         failed = answer.connected && answer.events === null;
-        now = Date.now();
       }
     } catch {
+      if (asked !== read) {
+        return await loadOnce();
+      }
       failed = true;
     }
   }
@@ -170,10 +245,14 @@
     void loadEvents();
   });
 
-  // The page's days move with the day: a new day reads them again.
+  // The page's days move with the day, the view and its month: each change reads them again, once a read under way,
+  // which then reads the new days itself, has ended.
   $effect(() => {
     void today;
-    void load();
+    void read;
+    if (loads === 0) {
+      void untrack(load);
+    }
   });
 
   // The rows change by themselves when a meeting starts or ends, and at midnight: one timer to the nearest such moment.
@@ -193,7 +272,7 @@
   // The page opens at the first day not after today, and again whenever its list emptied and came back.
   let opened = false;
   $effect(() => {
-    if (days.length === 0) {
+    if (calendar || days.length === 0) {
       opened = false;
       return;
     }
@@ -246,8 +325,103 @@
   });
 </script>
 
+{#snippet rows(meetings: Row<NoteListItem>[])}
+  <ul>
+    {#each meetings as meeting (meeting.id)}
+      {@const notes = meeting.call ? [meeting.call] : recordedNotes(meeting, events, list.notes)}
+      <!-- Once one note has it, the people are that call's, as edited; else the calendar's. -->
+      {@const names = (notes.length === 1 ? people[notes[0].id] : undefined) ?? meeting.attendees}
+      <li>
+        <div class="text">
+          <div class="when">
+            {S.calendarMeetingTime(time.format(meeting.startMs), time.format(meeting.endMs))}
+            {#if meeting.startMs <= now && now < meeting.endMs}
+              <span class="now">{S.calendarMeetingNow()}</span>
+            {/if}
+            {#if meeting.conference}
+              <span class="detail">{S.calendarMeetingCall()}</span>
+            {/if}
+            {#if meeting.call}
+              <span class="detail">{lengthText(minutes(meeting.startMs, meeting.endMs))}</span>
+            {:else if notes.length > 0}
+              <span class="detail">{S.meetingsRecorded()}</span>
+            {/if}
+          </div>
+          <div class="title">{meeting.title}</div>
+          {#if names.length > 0}
+            <div class="detail people" title={names.join(", ")}>{names.join(", ")}</div>
+          {/if}
+        </div>
+        {#each notes as note (note.id)}
+          {@const start = startText(note.startLocal, new Date(now))}
+          <button
+            type="button"
+            title={start}
+            aria-label={`${S.islandOpen()}: ${meeting.title}, ${start}`}
+            onclick={() => onopen(note.id)}
+          >
+            {S.islandOpen()}
+          </button>
+        {/each}
+        {#if notes.length > 0}
+          <button
+            type="button"
+            onclick={() => (editing = editing === meeting.id ? null : meeting.id)}
+            aria-expanded={editing === meeting.id}
+            aria-label={S.meetingsPeopleLabel(meeting.title)}
+          >
+            {S.meetingsPeople()}
+          </button>
+        {/if}
+        {#if !meeting.call && meeting.endMs > now}
+          <button
+            type="button"
+            onclick={() => (briefing = briefing === meeting.id ? null : meeting.id)}
+            aria-expanded={briefing === meeting.id}
+            aria-label={S.briefLabel(meeting.title)}
+          >
+            {S.briefButton()}
+          </button>
+        {/if}
+        {#if homeLists(homeListed, meeting)}
+          <button
+            type="button"
+            onclick={() => record(meeting)}
+            aria-disabled={pending || recording}
+            aria-label={S.calendarMeetingRecord(meeting.title)}
+          >
+            {S.recordStart()}
+          </button>
+        {/if}
+      </li>
+      {#if editing === meeting.id}
+        <!-- People R3: each note's own people. -->
+        {#each notes as note (note.id)}
+          <li class="brief">
+            {#if notes.length > 1}
+              <p class="detail">{startText(note.startLocal, new Date(now))}</p>
+            {/if}
+            <People id={note.id} />
+          </li>
+        {/each}
+      {/if}
+      {#if briefing === meeting.id}
+        <li class="brief" aria-label={S.briefLabel(meeting.title)}>
+          <MeetingBrief {meeting} read={page?.read ?? 0} onclose={() => (briefing = null)} />
+        </li>
+      {/if}
+    {/each}
+  </ul>
+{/snippet}
+
 <div class="meetings">
-  <h1>{S.pageMeetings()}</h1>
+  <div class="heading">
+    <h1>{S.pageMeetings()}</h1>
+    <div class="views" role="group" aria-label={S.pageMeetings()}>
+      <button type="button" aria-pressed={!calendar} onclick={() => showAs(false)}>{S.meetingsViewList()}</button>
+      <button type="button" aria-pressed={calendar} onclick={() => showAs(true)}>{S.calendarHeading()}</button>
+    </div>
+  </div>
   {#if home !== null && !connected}
     <div class="connect">
       <span class="detail">{S.meetingsNotConnected()}</span>
@@ -264,104 +438,94 @@
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}
-  {#if connected && page === null && !failed}
+  {#if !calendar && connected && page === null && !failed}
     <p class="detail" role="status">{S.calendarMeetingsReading()}</p>
   {/if}
-  {#if settled && !failed && !homeFailed && days.length === 0}
+  {#if !calendar && settled && !failed && !homeFailed && days.length === 0}
     <p class="detail">{connected ? S.meetingsNone(String(pastDays), String(aheadDays)) : S.meetingsNoCalls()}</p>
   {/if}
-  {#each days as day (day.key)}
-    <section class="day" aria-labelledby="meetings-day-{day.day}">
-      <h2 class="header" id="meetings-day-{day.day}">{day.label}</h2>
-      <ul>
-        {#each day.meetings as meeting (meeting.id)}
-          {@const notes = meeting.call ? [meeting.call] : recordedNotes(meeting, events, list.notes)}
-          <!-- Once one note has it, the people are that call's, as edited; else the calendar's. -->
-          {@const names = (notes.length === 1 ? people[notes[0].id] : undefined) ?? meeting.attendees}
-          <li>
-            <div class="text">
-              <div class="when">
-                {S.calendarMeetingTime(time.format(meeting.startMs), time.format(meeting.endMs))}
-                {#if meeting.startMs <= now && now < meeting.endMs}
-                  <span class="now">{S.calendarMeetingNow()}</span>
-                {/if}
-                {#if meeting.conference}
-                  <span class="detail">{S.calendarMeetingCall()}</span>
-                {/if}
-                {#if meeting.call}
-                  <span class="detail">{lengthText(minutes(meeting.startMs, meeting.endMs))}</span>
-                {:else if notes.length > 0}
-                  <span class="detail">{S.meetingsRecorded()}</span>
-                {/if}
-              </div>
-              <div class="title">{meeting.title}</div>
-              {#if names.length > 0}
-                <div class="detail people" title={names.join(", ")}>{names.join(", ")}</div>
-              {/if}
-            </div>
-            {#each notes as note (note.id)}
-              {@const start = startText(note.startLocal, new Date(now))}
-              <button
-                type="button"
-                title={start}
-                aria-label={`${S.islandOpen()}: ${meeting.title}, ${start}`}
-                onclick={() => onopen(note.id)}
-              >
-                {S.islandOpen()}
-              </button>
-            {/each}
-            {#if notes.length > 0}
-              <button
-                type="button"
-                onclick={() => (editing = editing === meeting.id ? null : meeting.id)}
-                aria-expanded={editing === meeting.id}
-                aria-label={S.meetingsPeopleLabel(meeting.title)}
-              >
-                {S.meetingsPeople()}
-              </button>
-            {/if}
-            {#if !meeting.call && meeting.endMs > now}
-              <button
-                type="button"
-                onclick={() => (briefing = briefing === meeting.id ? null : meeting.id)}
-                aria-expanded={briefing === meeting.id}
-                aria-label={S.briefLabel(meeting.title)}
-              >
-                {S.briefButton()}
-              </button>
-            {/if}
-            {#if homeLists(homeListed, meeting)}
-              <button
-                type="button"
-                onclick={() => record(meeting)}
-                aria-disabled={pending || recording}
-                aria-label={S.calendarMeetingRecord(meeting.title)}
-              >
-                {S.recordStart()}
-              </button>
-            {/if}
-          </li>
-          {#if editing === meeting.id}
-            <!-- People R3: each note's own people. -->
-            {#each notes as note (note.id)}
-              <li class="brief">
-                {#if notes.length > 1}
-                  <p class="detail">{startText(note.startLocal, new Date(now))}</p>
-                {/if}
-                <People id={note.id} />
-              </li>
-            {/each}
+  {#if calendar}
+    <div class="month">
+      <h2 aria-live="polite">{monthName}</h2>
+      {#if connected && page === null && !failed}
+        <span class="detail" role="status">{S.calendarMeetingsReading()}</span>
+      {/if}
+      <span class="steps">
+        <button
+          type="button"
+          aria-label={S.meetingsMonthPrevious()}
+          title={S.meetingsMonthPrevious()}
+          onclick={() => show({ month: stepMonth(month, -1), picked: null })}
+        >
+          <span class="icon" aria-hidden="true">&#xE76B;</span>
+        </button>
+        <button type="button" onclick={() => show({ month: today.slice(0, 7), picked: today })}>
+          {S.notesDayToday()}
+        </button>
+        <button
+          type="button"
+          aria-label={S.meetingsMonthNext()}
+          title={S.meetingsMonthNext()}
+          onclick={() => show({ month: stepMonth(month, 1), picked: null })}
+        >
+          <span class="icon" aria-hidden="true">&#xE76C;</span>
+        </button>
+      </span>
+    </div>
+    <div class="grid">
+      <!-- Each day's own name has its weekday. -->
+      {#each weekdays as weekday, i (i)}
+        <span class="weekday" aria-hidden="true">{weekday}</span>
+      {/each}
+      {#each weeks.days as day, i (day)}
+        {@const held = byDay.get(day)?.meetings ?? []}
+        <button
+          type="button"
+          class="cell"
+          class:today={day === today}
+          style:grid-column-start={i === 0 ? weeks.lead + 1 : null}
+          aria-pressed={day === picked}
+          aria-current={day === today ? "date" : undefined}
+          aria-label={[dayName(day), ...held.map((m) => `${time.format(m.startMs)} ${m.title}`)].join(", ")}
+          onclick={() => pick(day)}
+        >
+          <span class="number">{i + 1}</span>
+          {#each held.slice(0, held.length > dayRows ? dayRows - 1 : dayRows) as meeting (meeting.id)}
+            <span
+              class="entry"
+              class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
+              title={`${time.format(meeting.startMs)} ${meeting.title}`}>{meeting.title}</span
+            >
+          {/each}
+          {#if held.length > dayRows}
+            <span class="more">+{held.length - dayRows + 1}</span>
           {/if}
-          {#if briefing === meeting.id}
-            <li class="brief" aria-label={S.briefLabel(meeting.title)}>
-              <MeetingBrief {meeting} read={page?.read ?? 0} onclose={() => (briefing = null)} />
-            </li>
+          {#if held.length > 0}
+            <span class="count">{held.length}</span>
           {/if}
-        {/each}
-      </ul>
-    </section>
-  {/each}
-  {#if older !== null && settled}
+        </button>
+      {/each}
+    </div>
+    {#if picked !== null}
+      {@const held = byDay.get(picked)?.meetings ?? []}
+      <section id="meetings-picked" aria-labelledby="meetings-picked-day">
+        <h2 class="header" id="meetings-picked-day">{dayName(picked)}</h2>
+        {#if held.length > 0}
+          {@render rows(held)}
+        {:else if settled && !failed && !homeFailed}
+          <p class="detail">{S.meetingsDayNone()}</p>
+        {/if}
+      </section>
+    {/if}
+  {:else}
+    {#each days as day (day.key)}
+      <section class="day" aria-labelledby="meetings-day-{day.day}">
+        <h2 class="header" id="meetings-day-{day.day}">{day.label}</h2>
+        {@render rows(day.meetings)}
+      </section>
+    {/each}
+  {/if}
+  {#if !calendar && older !== null && settled}
     <button type="button" class="earlier" onclick={() => (earlier = older)}>{S.meetingsEarlier()}</button>
   {/if}
 </div>
@@ -369,6 +533,125 @@
 <style>
   .meetings {
     max-width: 860px;
+  }
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-bottom: 20px;
+  }
+  .heading h1 {
+    margin: 0;
+  }
+  .views,
+  .steps {
+    display: flex;
+    gap: 4px;
+  }
+  .views [aria-pressed="true"] {
+    border-color: var(--accent-strong);
+    font-weight: 600;
+  }
+  .month {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 16px 0 8px;
+  }
+  .month h2 {
+    margin: 0;
+  }
+  /* The month's name as its locale writes it, with a capital as a heading has. */
+  .month h2::first-letter {
+    text-transform: uppercase;
+  }
+  .steps {
+    margin-left: auto;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    container-type: inline-size;
+  }
+  .weekday {
+    color: var(--delia-muted);
+    font: 12px/16px var(--font-text);
+    text-align: center;
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 92px;
+    padding: 4px;
+    text-align: left;
+  }
+  .cell[aria-pressed="true"] {
+    border-color: var(--accent-strong);
+  }
+  /* A contrast theme draws every button's edge in one colour. */
+  @media (forced-colors: active) {
+    .views [aria-pressed="true"],
+    .cell[aria-pressed="true"] {
+      border-color: Highlight;
+    }
+  }
+  .number,
+  .count {
+    font: 12px/20px var(--font-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .number {
+    align-self: flex-start;
+    min-width: 20px;
+    border-radius: 10px;
+    text-align: center;
+  }
+  .today .number {
+    background: var(--delia-coral);
+    color: var(--text-on-accent);
+    font-weight: 600;
+  }
+  .entry {
+    padding-left: 4px;
+    overflow: hidden;
+    border-left: 2px solid var(--stroke-strong);
+    font: 12px/16px var(--font-text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entry.recorded {
+    border-left-color: var(--delia-coral);
+  }
+  .more {
+    padding-left: 6px;
+    color: var(--delia-muted);
+    font: 12px/16px var(--font-text);
+  }
+  .count {
+    display: none;
+  }
+  /* Too narrow for titles: each day says how many it has. */
+  @container (max-width: 559px) {
+    .cell {
+      align-items: center;
+      min-height: 52px;
+    }
+    .number {
+      align-self: center;
+    }
+    .entry,
+    .more {
+      display: none;
+    }
+    .count {
+      display: block;
+      color: var(--delia-muted);
+    }
   }
   .connect {
     display: flex;

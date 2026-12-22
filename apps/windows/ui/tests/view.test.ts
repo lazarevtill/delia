@@ -2,7 +2,7 @@
 // (docs/platforms/windows.md).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { followingShown, noteOf, pageOf, sidebar, withList, withNote } from "../src/lib/view.ts";
+import { asCalendar, followingShown, noteOf, pageOf, sidebar, withCalendar, withList, withNote } from "../src/lib/view.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 function step(id: string, state: StepState): StepView {
@@ -68,4 +68,15 @@ test("the URL says when Notes shows its list alone", () => {
   assert.equal(noteOf(list), "17");
   assert.equal(pageOf(list), "notes");
   assert.equal(new URL(withList(list, false)).href, shown.href);
+});
+
+// spec: calendar R16
+test("Meetings' calendar view stays in the URL beside the selected note, so a window made again opens in it", () => {
+  const list = new URL("http://tauri.localhost/index.html?note=1762070400000#meetings");
+  assert.equal(asCalendar(list), false);
+  const calendar = new URL(withCalendar(list, true));
+  assert.equal(asCalendar(calendar), true);
+  assert.equal(noteOf(calendar), "1762070400000");
+  assert.equal(pageOf(calendar), "meetings");
+  assert.equal(withCalendar(calendar, false), list.href);
 });

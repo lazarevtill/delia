@@ -46,6 +46,22 @@ export function withList(url: URL, list: boolean): string {
   return next.href;
 }
 
+/** Whether the URL shows Meetings as a calendar, not as its list (calendar R16). */
+export function asCalendar(url: URL): boolean {
+  return url.searchParams.has("calendar");
+}
+
+/** `url` with Meetings as a calendar or as its list (`calendar=1`), for `history.replaceState`. */
+export function withCalendar(url: URL, calendar: boolean): string {
+  const next = new URL(url);
+  if (calendar) {
+    next.searchParams.set("calendar", "1");
+  } else {
+    next.searchParams.delete("calendar");
+  }
+  return next.href;
+}
+
 /** After Back or Forward: `url` with the note still shown, for `history.replaceState`, or null when it names that note
  * already or none is shown. History changes the page, not the shown note, and a window made again opens at the URL. */
 export function followingShown(url: URL, shown: string | null): string | null {

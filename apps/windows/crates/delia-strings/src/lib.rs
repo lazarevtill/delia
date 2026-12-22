@@ -3163,6 +3163,34 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn meetings_view_list() -> String {
+        let en = "List";
+        let ru = "Список";
+        let es = "Lista";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_month_previous() -> String {
+        let en = "Previous month";
+        let ru = "Предыдущий месяц";
+        let es = "Mes anterior";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_month_next() -> String {
+        let en = "Next month";
+        let ru = "Следующий месяц";
+        let es = "Mes siguiente";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_day_none() -> String {
+        let en = "No meetings on this day.";
+        let ru = "В этот день встреч нет.";
+        let es = "No hay reuniones este día.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn meetings_no_calls() -> String {
         let en = "No calls recorded in the last month.";
         let ru = "За последний месяц записанных звонков нет.";
