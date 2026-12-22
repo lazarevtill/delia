@@ -8,7 +8,7 @@
   import { clock, jumpToLive, liveLines, speakerName } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import { clipRange, heardIn, player } from "../lib/player.ts";
-  import { commentDrafts, draftKey, dropSaved, markOf, type MarksView } from "../lib/marks.ts";
+  import { commentDrafts, draftKey, dropSaved, markOf, takenOff, type MarksView } from "../lib/marks.ts";
   import { saveEdit } from "../lib/edits.ts";
   import { currentIndex, follow, matches, ranges, step, type Match } from "../lib/find.ts";
   import { WINDOW } from "../lib/shortcuts.ts";
@@ -229,15 +229,17 @@
     const note = detail.id;
     const key = draftKey(note, line);
     if (starred) {
-      const comment = markOf(shownMarks, line)?.comment;
-      if (comment && !commentDrafts.has(key)) {
-        commentDrafts.set(key, comment);
+      // What is typed and not saved is newer than the mark's own comment.
+      const comment = commentDrafts.get(key) ?? markOf(shownMarks, line)?.comment;
+      if (comment) {
+        takenOff.set(key, comment);
       }
       void onmark(line, false, null);
     } else {
-      const comment = commentDrafts.get(key) ?? null;
+      const comment = takenOff.get(key) ?? commentDrafts.get(key) ?? null;
       void onmark(line, true, comment).then((saved) => {
         if (saved) {
+          takenOff.delete(key);
           dropSaved(note, line, comment);
         }
       });
