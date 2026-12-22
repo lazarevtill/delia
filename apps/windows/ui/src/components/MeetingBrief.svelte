@@ -245,7 +245,7 @@
     <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
   </div>
 {/if}
-{#if planError}
+{#if planError && answer === null}
   <p class="error" role="alert">{planError}</p>
 {/if}
 {#if briefError}

@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  // R13: the check under way and how the last one ended, also for a page opened again meanwhile.
+  const check = $state<{ running: boolean; answer: string | null; error: string | null }>({
+    running: false,
+    answer: null,
+    error: null,
+  });
+</script>
+
 <script lang="ts">
   // Settings > Summaries (docs/specs/summary.md R12, R13, R25, R26): the engine summaries go to, its address and model,
   // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
@@ -22,10 +31,7 @@
   let model = $state("");
   let key = $state("");
   let error = $state<string | null>(null);
-  let answer = $state<string | null>(null);
   let busy = $state(false);
-  // R13: a check can take minutes, as a server or this PC loads its model, so the page says it goes on.
-  let checking = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
   // R25: the switch's sentence names the host of the address shown, which the switch saves first.
@@ -64,7 +70,8 @@
     }
     busy = true;
     error = null;
-    answer = null;
+    check.answer = null;
+    check.error = null;
     let refused = false;
     try {
       await action();
@@ -134,14 +141,20 @@
     void act(() => invoke("summary_auto_set", { id: engine.id, on, ...shown })).then(showSaved);
   }
 
-  function check(engine: EngineView) {
+  function runCheck(engine: EngineView) {
+    if (check.running || busy) {
+      return;
+    }
     void act(async () => {
-      checking = true;
+      check.running = true;
       try {
         await saveShown(engine);
-        answer = await invoke<string>("summary_check", { id: engine.id });
+        check.answer = await invoke<string>("summary_check", { id: engine.id });
+      } catch (e) {
+        check.error = String(e);
+        throw e; // so an address typed and refused stays
       } finally {
-        checking = false;
+        check.running = false;
       }
     });
   }
@@ -212,7 +225,7 @@
           <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
         {/if}
       {/if}
-      <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
+      <button type="button" onclick={() => runCheck(engine)} aria-disabled={busy || check.running}>{S.summaryCheck()}</button>
     </div>
     <label>
       <input
@@ -230,14 +243,15 @@
     {/if}
   {/if}
 {/if}
-{#if checking}
+<!-- R13: a check can take minutes, as a server or this PC loads its model. -->
+{#if check.running}
   <p class="detail" role="status">{S.summaryChecking()}</p>
 {/if}
-{#if answer !== null}
-  <p class="detail" role="status">{S.summaryCheckOk(answer)}</p>
+{#if check.answer !== null}
+  <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
 {/if}
-{#if error}
-  <p class="error" role="alert">{error}</p>
+{#if check.error ?? error}
+  <p class="error" role="alert">{check.error ?? error}</p>
 {/if}
 
 <style>

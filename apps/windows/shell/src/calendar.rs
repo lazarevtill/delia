@@ -1052,7 +1052,7 @@ fn read_while_connected(app: &AppHandle) {
         };
         if let Some((epoch, link)) = due {
             // A read can take a minute, as one after the PC slept: a heads-up already due does not wait for it.
-            offer_due(app, ahead);
+            offer_due(app, now_ms(), ahead);
             // One read at a time with the Meetings page's (R16), whose token and answer this one then takes.
             let _one = one_read();
             let (access, kept) = {
@@ -1081,10 +1081,11 @@ fn read_while_connected(app: &AppHandle) {
             next_read = Instant::now() + every;
             changed(app);
         }
-        offer_due(app, ahead);
+        // One moment for both, so a heads-up that falls due between them is neither missed nor left to the next read.
+        let now = now_ms();
+        offer_due(app, now, ahead);
         let wait = {
             let inner = state.lock();
-            let now = now_ms();
             let until_read = next_read.saturating_duration_since(Instant::now());
             next_heads_up(&inner.events, now, ahead, &inner.warned).map_or(until_read, |at| {
                 until_read.min(Duration::from_millis((at - now).max(0) as u64))
@@ -1101,8 +1102,8 @@ fn read_while_connected(app: &AppHandle) {
 }
 
 /// R12: the heads-up due now, if any, only while nothing records; it is spent either way.
-fn offer_due(app: &AppHandle, ahead: i64) {
-    let offer = due_heads_up(&mut app.state::<CalendarState>().lock(), now_ms(), ahead);
+fn offer_due(app: &AppHandle, now: i64, ahead: i64) {
+    let offer = due_heads_up(&mut app.state::<CalendarState>().lock(), now, ahead);
     if let Some(offer) = offer
         && app.state::<NotesState>().notes.status().recording.is_none()
     {

@@ -1,6 +1,8 @@
 <script lang="ts" module>
-  // A template typed and not saved, kept while the window lives, as leaving Settings unmakes the page.
-  let draft: { id: string | null; name: string; instructions: string } | null = null;
+  import { keptForm, sameForm } from "../lib/draft.ts";
+
+  type Form = { id: string | null; name: string; instructions: string };
+  const draft = keptForm<Form>();
 </script>
 
 <script lang="ts">
@@ -16,9 +18,10 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   /** The form: a new template (`null` id) or the user's template being edited; closed when `undefined`. */
-  let editing = $state<string | null | undefined>(draft === null ? undefined : draft.id);
-  let name = $state(draft?.name ?? "");
-  let instructions = $state(draft?.instructions ?? "");
+  const restored = draft.take();
+  let editing = $state<string | null | undefined>(restored === null ? undefined : restored.id);
+  let name = $state(restored?.name ?? "");
+  let instructions = $state(restored?.instructions ?? "");
   let nameField = $state<HTMLInputElement | null>(null);
   let addButton = $state<HTMLButtonElement | null>(null);
   /** The template whose Delete waits for its confirmation. */
@@ -31,6 +34,11 @@
       const answer = await read();
       if (answer !== null) {
         view = answer;
+        // The template being edited is gone, as its Delete ended after the page that asked was left.
+        const id = editing;
+        if (typeof id === "string" && !answer.newer && !answer.templates.some((t) => t.id === id)) {
+          editing = undefined;
+        }
       }
     } catch (e) {
       error = String(e);
@@ -78,21 +86,18 @@
     void tick().then(() => addButton?.focus());
   }
 
-  let gone = false;
-
   async function save() {
-    const id = editing;
+    const id = editing ?? null;
+    const written: Form = { id, name, instructions };
     const done = await act(async () => {
-      if (id === null || id === undefined) {
-        await invoke<string>("summary_template_add", { name, instructions });
+      if (id === null) {
+        await invoke<string>("summary_template_add", { name: written.name, instructions: written.instructions });
       } else {
-        await invoke("summary_template_edit", { id, name, instructions });
+        await invoke("summary_template_edit", written);
       }
     });
-    if (done && gone) {
-      draft = null; // the page was left while it saved, and the form it left as a draft is saved now
-    } else if (done) {
-      close();
+    if (done) {
+      draft.saved(written);
     }
   }
 
@@ -120,11 +125,17 @@
   }
 
   onMount(() => {
+    // A form that holds just what a save wrote, asked for here or on a page left since, is done.
+    const leave = draft.shownOn((written) => {
+      if (editing !== undefined && sameForm({ id: editing, name, instructions }, written)) {
+        close();
+      }
+    });
     const stop = listen("templates-changed", () => void load());
     void stop.then(() => load());
     return () => {
-      gone = true;
-      draft = editing === undefined ? null : { id: editing, name, instructions };
+      leave();
+      draft.keep(editing === undefined ? null : { id: editing, name, instructions });
       void stop.then((unlisten) => unlisten());
     };
   });
