@@ -3107,10 +3107,38 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn meetings_earlier() -> String {
+        let en = "Show earlier calls";
+        let ru = "Показать более ранние звонки";
+        let es = "Mostrar llamadas anteriores";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_no_calls() -> String {
+        let en = "No calls recorded in the last month.";
+        let ru = "За последний месяц записанных звонков нет.";
+        let es = "No hay llamadas grabadas en el último mes.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_people() -> String {
+        let en = "Edit people";
+        let ru = "Изменить участников";
+        let es = "Editar personas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_people_label(a0: &str) -> String {
+        let en = "Edit the people of {0}";
+        let ru = "Изменить участников: {0}";
+        let es = "Editar las personas de {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn meetings_not_connected() -> String {
-        let en = "Your meetings show here once you connect your calendar in Settings.";
-        let ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
-        let es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+        let en = "Connect your calendar to see coming meetings here too.";
+        let ru = "Подключите календарь, чтобы видеть здесь и предстоящие встречи.";
+        let es = "Conecta tu calendario para ver aquí también las próximas reuniones.";
         pick(en, ru, es).to_string()
     }
 
