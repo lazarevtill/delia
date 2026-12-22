@@ -63,6 +63,9 @@
     shown?.focus();
   }
 
+  /** How many changes were asked for here: only the newest one's failure brings back what was typed. */
+  let asked = 0;
+
   /** Opens the field on `text`, what a refused save brought back, else on the speaker's name. */
   async function begin(text: string | null = null) {
     // The note and speaker as they are now: a list kept across a switch of note may hand this field to another note.
@@ -78,10 +81,11 @@
       const name = nameToSave(last, { ...at, name: startsFrom(field, speaker.name) });
       if (name !== null) {
         const value = name === "" ? automaticName(at) : name;
+        const mine = ++asked;
         void saveEdit(id, field, value, () => invoke("notes_rename_speaker", { id, speaker: at.id, name })).then(
           (saved) => {
             // What was typed comes back to its line, without taking the focus, unless the page shows another by now.
-            if (!saved && !destroyed && editable && editing === null && note === id && speaker.id === at.id) {
+            if (!saved && mine === asked && !destroyed && editable && editing === null && note === id && speaker.id === at.id) {
               void begin(last);
             }
           },

@@ -31,6 +31,8 @@
   let editing: { end: () => void; cancel: () => void } | null = null;
 
   let destroyed = false;
+  /** How many changes were asked for here: only the newest one's failure brings back what was typed. */
+  let asked = 0;
 
   /** Opens the field on `text`, what a refused save brought back, else on the line's words. */
   async function begin(text: string | null = null) {
@@ -46,11 +48,12 @@
       // Read again at the end: a change it started from that failed meanwhile is no change of it.
       const text = lineTextToSave(last, startsFrom(key, line.text));
       if (text !== null) {
+        const mine = ++asked;
         void saveEdit(id, key, text, () =>
           invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }),
         ).then((saved) => {
           // What was typed comes back to its line, without taking the focus, unless the page shows another by now.
-          if (!saved && !destroyed && editable && editing === null && note === id && line.id === at.id) {
+          if (!saved && mine === asked && !destroyed && editable && editing === null && note === id && line.id === at.id) {
             void begin(last);
           }
         });
