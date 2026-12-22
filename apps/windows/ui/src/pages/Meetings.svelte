@@ -110,6 +110,11 @@
 
   const firstDay = $derived(weekStart(windowDateLocale()));
   const weeks = $derived(monthDays(month, firstDay));
+  const weekCount = $derived(Math.ceil((weeks.lead + weeks.days.length) / 7));
+  // A day shows as many lines as its height has room for, `dayRows` at least: under the weekdays' 16 px and the 4 px
+  // before each week, 30 px of a day are its edge, padding and number, and each line takes 18.
+  let gridHeight = $state(0);
+  const lines = $derived(Math.max(dayRows, Math.floor(((gridHeight - 16) / weekCount - 4 - 30) / 18)));
   const byDay = $derived(new Map(days.map((day) => [day.day, day])));
   // Named by the day's date alone, so no time zone moves it.
   const dateText = (options: Intl.DateTimeFormatOptions) =>
@@ -146,7 +151,11 @@
 
   function pick(day: string) {
     show({ picked: day });
-    void tick().then(() => document.getElementById("meetings-picked")?.scrollIntoView({ block: "nearest" }));
+    void tick().then(() => {
+      const rows = document.getElementById("meetings-picked");
+      rows?.scrollTo({ top: 0 });
+      rows?.scrollIntoView({ block: "nearest" });
+    });
   }
 
   // The page's lease on its meetings in the shell while it shows: a read made under one that was closed keeps none.
@@ -414,7 +423,7 @@
   </ul>
 {/snippet}
 
-<div class="meetings">
+<div class="meetings" class:calendar>
   <div class="heading">
     <h1>{S.pageMeetings()}</h1>
     <div class="views" role="group" aria-label={S.pageMeetings()}>
@@ -428,12 +437,16 @@
       <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.meetingsConnect()}</button>
     </div>
   {:else if home === null && homeFailed}
-    <p class="detail" role="status">{S.meetingsReadFailed()}</p>
-    <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
+    <div class="connect">
+      <span class="detail" role="status">{S.meetingsReadFailed()}</span>
+      <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
+    </div>
   {/if}
   {#if connected && failed}
-    <p class="detail" role="status">{S.meetingsReadFailed()}</p>
-    <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
+    <div class="connect">
+      <span class="detail" role="status">{S.meetingsReadFailed()}</span>
+      <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
+    </div>
   {/if}
   {#if error}
     <p class="error" role="alert">{error}</p>
@@ -472,51 +485,54 @@
         </button>
       </span>
     </div>
-    <div class="grid">
-      <!-- Each day's own name has its weekday. -->
-      {#each weekdays as weekday, i (i)}
-        <span class="weekday" aria-hidden="true">{weekday}</span>
-      {/each}
-      {#each weeks.days as day, i (day)}
-        {@const held = byDay.get(day)?.meetings ?? []}
-        <button
-          type="button"
-          class="cell"
-          class:today={day === today}
-          style:grid-column-start={i === 0 ? weeks.lead + 1 : null}
-          aria-pressed={day === picked}
-          aria-current={day === today ? "date" : undefined}
-          aria-label={[dayName(day), ...held.map((m) => `${time.format(m.startMs)} ${m.title}`)].join(", ")}
-          onclick={() => pick(day)}
-        >
-          <span class="number">{i + 1}</span>
-          {#each held.slice(0, held.length > dayRows ? dayRows - 1 : dayRows) as meeting (meeting.id)}
-            <span
-              class="entry"
-              class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
-              title={`${time.format(meeting.startMs)} ${meeting.title}`}>{meeting.title}</span
-            >
-          {/each}
-          {#if held.length > dayRows}
-            <span class="more">+{held.length - dayRows + 1}</span>
-          {/if}
+    <div class="split" style:--weeks={weekCount}>
+      <div class="grid" bind:clientHeight={gridHeight}>
+        <!-- Each day's own name has its weekday. -->
+        {#each weekdays as weekday, i (i)}
+          <span class="weekday" aria-hidden="true">{weekday}</span>
+        {/each}
+        {#each weeks.days as day, i (day)}
+          {@const held = byDay.get(day)?.meetings ?? []}
+          <button
+            type="button"
+            class="cell"
+            class:today={day === today}
+            style:grid-column-start={i === 0 ? weeks.lead + 1 : null}
+            aria-pressed={day === picked}
+            aria-current={day === today ? "date" : undefined}
+            aria-label={[dayName(day), ...held.map((m) => `${time.format(m.startMs)} ${m.title}`)].join(", ")}
+            onclick={() => pick(day)}
+          >
+            <span class="number">{i + 1}</span>
+            {#each held.slice(0, held.length > lines ? lines - 1 : lines) as meeting (meeting.id)}
+              <span
+                class="entry"
+                class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
+                title={`${time.format(meeting.startMs)} ${meeting.title}`}
+                ><span class="at">{time.format(meeting.startMs)}</span> {meeting.title}</span
+              >
+            {/each}
+            {#if held.length > lines}
+              <span class="more">+{held.length - lines + 1}</span>
+            {/if}
+            {#if held.length > 0}
+              <span class="count">{held.length}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+      {#if picked !== null}
+        {@const held = byDay.get(picked)?.meetings ?? []}
+        <section id="meetings-picked" aria-labelledby="meetings-picked-day">
+          <h2 class="header" id="meetings-picked-day">{dayName(picked)}</h2>
           {#if held.length > 0}
-            <span class="count">{held.length}</span>
+            {@render rows(held)}
+          {:else if settled && !failed && !homeFailed}
+            <p class="detail">{S.meetingsDayNone()}</p>
           {/if}
-        </button>
-      {/each}
+        </section>
+      {/if}
     </div>
-    {#if picked !== null}
-      {@const held = byDay.get(picked)?.meetings ?? []}
-      <section id="meetings-picked" aria-labelledby="meetings-picked-day">
-        <h2 class="header" id="meetings-picked-day">{dayName(picked)}</h2>
-        {#if held.length > 0}
-          {@render rows(held)}
-        {:else if settled && !failed && !homeFailed}
-          <p class="detail">{S.meetingsDayNone()}</p>
-        {/if}
-      </section>
-    {/if}
   {:else}
     {#each days as day (day.key)}
       <section class="day" aria-labelledby="meetings-day-{day.day}">
@@ -533,6 +549,10 @@
 <style>
   .meetings {
     max-width: 860px;
+  }
+  /* The month takes the page's whole width. */
+  .meetings.calendar {
+    max-width: none;
   }
   .heading {
     display: flex;
@@ -574,6 +594,8 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-rows: 16px;
+    grid-auto-rows: minmax(min-content, 1fr);
     gap: 4px;
     container-type: inline-size;
   }
@@ -588,6 +610,7 @@
     gap: 2px;
     min-height: 92px;
     padding: 4px;
+    overflow: hidden;
     text-align: left;
   }
   .cell[aria-pressed="true"] {
@@ -632,8 +655,17 @@
     color: var(--delia-muted);
     font: 12px/16px var(--font-text);
   }
-  .count {
+  .count,
+  .at {
     display: none;
+  }
+  /* Room for the start beside the title. */
+  @container (min-width: 1200px) {
+    .at {
+      display: inline;
+      color: var(--delia-muted);
+      font-variant-numeric: tabular-nums;
+    }
   }
   /* Too narrow for titles: each day says how many it has. */
   @container (max-width: 559px) {
@@ -651,6 +683,42 @@
     .count {
       display: block;
       color: var(--delia-muted);
+    }
+  }
+  /* A wide window: the month down to the window's foot, at least as high as its days need, and the picked day's rows
+     beside it, scrolling on their own. */
+  @media (min-width: 1400px) {
+    .meetings.calendar {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+    .split {
+      display: grid;
+      flex: 1 0 calc(var(--weeks) * 96px + 16px);
+      grid-template-columns: minmax(0, 1fr) clamp(340px, 24%, 480px);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 24px;
+      min-height: 0;
+    }
+    .grid {
+      grid-auto-rows: minmax(0, 1fr);
+    }
+    /* 3 px around the rows, so the scrolling never clips their focus ring. */
+    #meetings-picked {
+      margin: -3px;
+      padding: 3px;
+      overflow-y: auto;
+    }
+    #meetings-picked .header {
+      margin-top: 0;
+    }
+    /* A row's buttons together under its text, whatever their language makes of their width. */
+    #meetings-picked li {
+      row-gap: 8px;
+    }
+    #meetings-picked .text {
+      flex-basis: 100%;
     }
   }
   .connect {

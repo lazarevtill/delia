@@ -81,6 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| (this pull request) | Calendar R16 (Windows): the Meetings calendar takes the page's whole width and, from 1400 px, its height, the picked day's rows then beside it; `dayRows` is now the fewest lines a day shows | The same when the Mac has the calendar. |
 | #288 | Calendar R16 (Windows), asked by the owner: Meetings has List and Calendar, a month whose picked day's rows show under it, kept in the window's URL; a new fixture area `shared/fixtures/calendar-month/`, pending for the Mac; new Windows strings `meetings.view-list`, `meetings.month-previous`, `meetings.month-next` and `meetings.day-none` | The same on the Mac's Meetings page, replaying `calendar-month/month.json`. |
 | #287 | Note R19 (Windows), for the owner: Same person as… and Merge in a speaker's field give all its lines to another speaker, with Undo; a new fixture area `shared/fixtures/speaker-merge/`, pending for the Mac; new Windows strings `note.speaker.merge`, `note.speaker.merged`, `note.speaker.same`, `note.speaker.undo` | The same in Rename speaker, replaying `speaker-merge/merge.json`. |
 | #286 | Windows' note page edge cases: ask R3, marks R2 and note R19, R20 gain `On Windows` sentences; new Windows strings `ask.planning`, `ask.too-long-call` and `ask.call-too-long`; `ask.call-none` and `ask.error.running` (Windows) say one thing each | Nothing. |
