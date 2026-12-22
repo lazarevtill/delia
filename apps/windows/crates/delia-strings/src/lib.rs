@@ -1378,6 +1378,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_error_engine_changed() -> String {
+        let en = "The AI engine changed meanwhile, so nothing was sent. Check where it goes and click again.";
+        let ru = "Движок ИИ успел смениться, поэтому ничего не отправлено. Проверьте, куда уйдёт запрос, и нажмите ещё раз.";
+        let es = "El motor de IA cambió mientras tanto, así que no se envió nada. Revisa adónde va y vuelve a hacer clic.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_error_newer() -> String {
         let en = "A newer Delia wrote this note's summary; this one leaves it as it is.";
         let ru = "Резюме этой заметки записала более новая Delia; эта его не трогает.";
@@ -3241,16 +3248,16 @@ pub mod s {
     }
 
     pub fn brief_sends(a0: &str, a1: &str) -> String {
-        let en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
-        let ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
-        let es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
+        let en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}:";
+        let ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}:";
+        let es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}:";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn brief_on_this_pc(a0: &str) -> String {
-        let en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
-        let ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
-        let es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+        let en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere:";
+        let ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится:";
+        let es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio:";
         fill(pick(en, ru, es), &[a0])
     }
 

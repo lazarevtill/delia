@@ -39,6 +39,8 @@
 
   let question = $state("");
   let host = $state<string | null>(null);
+  // Where the request goes, sent back with the click, so an engine chosen meanwhile gets nothing.
+  let endpoint = $state<string | null>(null);
   // Summary R29, R30: On this PC named as staying on this PC, and its download's progress while it runs for it.
   let line = $state<ReturnType<typeof whereLine>>("choose");
   let local = $state<LocalView | null>(null);
@@ -71,7 +73,8 @@
       }
       const [engines, download] = got;
       const engine = engines.engines.find((e) => e.id === engines.chosen);
-      host = hostOf(engine?.endpoint ?? null);
+      endpoint = engine?.endpoint ?? null;
+      host = hostOf(endpoint);
       local = download;
       line = whereLine(engine, download);
       if (line === "progress" || line === "missing" || line === "choose") {
@@ -149,8 +152,8 @@
     }
     asking = true;
     sendError = null;
-    // What the click names is what goes, whichever call or plan the page shows once the saves end.
-    const asked = { question, calls: plan.calls.map((c) => c.id), only };
+    // What the click names is what goes, and only there, whichever call, plan or engine there is once the saves end.
+    const asked = { question, calls: plan.calls.map((c) => c.id), only, endpoint };
     try {
       // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
       // changes (note R18 to R20) go first.
