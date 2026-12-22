@@ -27,6 +27,9 @@
   "shortcuts": [
     "mac"
   ],
+  "summary-halves": [
+    "mac"
+  ],
   "voices": [
     "windows",
     "linux"
