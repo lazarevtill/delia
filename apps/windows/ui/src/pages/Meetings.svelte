@@ -52,9 +52,7 @@
     onopen: (id: string) => void;
   } = $props();
 
-  const { pastDays, aheadDays } = calendarConfig;
-  // How many lines of meetings a day of the calendar view has room for, the last one saying how many more there are.
-  const SHOWN = 3;
+  const { pastDays, aheadDays, dayRows } = calendarConfig;
   // Home's own read: whether a calendar is connected, and the meetings Home lists, which alone offer Record (R11). A
   // failed read keeps the last one's connection, with no Record until a read lands.
   let home = $state<CalendarView | null>(null);
@@ -85,10 +83,11 @@
     connected && home !== null && !homeFailed ? todaysMeetings(home.events, now, nextMidnight(now), ahead) : [],
   );
   const meetings = $derived(connected ? (page?.events ?? []) : []);
-  // The days read: the month of the calendar view, else the list's. Two numbers, so `now` alone changes neither.
+  // The days read: the month of the calendar view, else the list's. As one text, `now` alone never changes them.
   const range = $derived(calendar ? monthRange(month) : pageRange(now, pastDays, aheadDays));
   const fromMs = $derived(range.fromMs);
   const toMs = $derived(range.toMs);
+  const read = $derived(`${fromMs} ${toMs}`);
   const callsFrom = $derived(calendar ? fromMs : (earlier ?? fromMs));
   const calls = $derived(eventsRead ? ownCalls(list.notes, events, meetings, people, callsFrom) : []);
   const days = $derived(meetingDays<Row<NoteListItem>>([...meetings, ...calls], new Date(now)));
@@ -195,10 +194,10 @@
     if (!connected || !mounted || !onScreen()) {
       return;
     }
-    const asked = fromMs;
+    const asked = read;
     try {
       const answer = await readPage();
-      if (asked !== fromMs) {
+      if (asked !== read) {
         return await loadOnce(); // the days changed meanwhile: these are not theirs
       }
       if (answer !== null) {
@@ -207,7 +206,7 @@
         now = Date.now();
       }
     } catch {
-      if (asked !== fromMs) {
+      if (asked !== read) {
         return await loadOnce();
       }
       failed = true;
@@ -244,7 +243,7 @@
   // which then reads the new days itself, has ended.
   $effect(() => {
     void today;
-    void fromMs;
+    void read;
     if (loads === 0) {
       void untrack(load);
     }
@@ -485,15 +484,15 @@
           onclick={() => pick(day)}
         >
           <span class="number">{i + 1}</span>
-          {#each held.slice(0, held.length > SHOWN ? SHOWN - 1 : SHOWN) as meeting (meeting.id)}
+          {#each held.slice(0, held.length > dayRows ? dayRows - 1 : dayRows) as meeting (meeting.id)}
             <span
               class="entry"
               class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
               title={`${time.format(meeting.startMs)} ${meeting.title}`}>{meeting.title}</span
             >
           {/each}
-          {#if held.length > SHOWN}
-            <span class="more">+{held.length - SHOWN + 1}</span>
+          {#if held.length > dayRows}
+            <span class="more">+{held.length - dayRows + 1}</span>
           {/if}
           {#if held.length > 0}
             <span class="count">{held.length}</span>
