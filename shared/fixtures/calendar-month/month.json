@@ -80,5 +80,27 @@
       "lead": 6,
       "days": 28
     }
+  ],
+  "weekStart": [
+    {
+      "locale": "ru-RU",
+      "firstDay": 1
+    },
+    {
+      "locale": "es-ES",
+      "firstDay": 1
+    },
+    {
+      "locale": "en-GB",
+      "firstDay": 1
+    },
+    {
+      "locale": "en-US",
+      "firstDay": 7
+    },
+    {
+      "locale": "es-MX",
+      "firstDay": 7
+    }
   ]
 }

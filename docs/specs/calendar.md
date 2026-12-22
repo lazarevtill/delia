@@ -87,7 +87,7 @@ The Mac reads `leadMinutes`, `overrunMinutes`, `headsUpMinutes`, `windowHours`, 
 
 `shared/fixtures/calendar-month/`, replayed by the Windows tests, pending for the Mac:
 
-- `month.json` (R16): `cases` (`month`, the `firstDay` of its week, 1 for Monday to 7 for Sunday, the months `previous` and `next`, its days' bounds `from` and `to` in local time, how many days of its first week come before it, `lead`, and how many `days` it has), worked out with Python's own `datetime`.
+- `month.json` (R16): `cases` (`month`, the `firstDay` of its week, 1 for Monday to 7 for Sunday, the months `previous` and `next`, its days' bounds `from` and `to` in local time, how many days of its first week come before it, `lead`, and how many `days` it has), worked out with Python's own `datetime`, and `weekStart` cases (a `locale` and the `firstDay` of its region's week, as the Unicode CLDR has it).
 
 `shared/fixtures/calendar-link/`, replayed by the Windows tests; it is listed for the Mac in `shared/fixtures/pending.json`, as the Mac reads macOS Calendar and takes no link (R13):
 

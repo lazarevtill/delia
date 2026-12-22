@@ -243,5 +243,7 @@ test("the calendar view's month, its own whole local days, and the months beside
 
 // spec: calendar R16
 test("a week starts on its region's first day", () => {
-  assert.deepEqual(["ru-RU", "en-US", "es-ES"].map(weekStart), [1, 7, 1]);
+  for (const c of months.weekStart) {
+    assert.equal(weekStart(c.locale), c.firstDay, c.locale);
+  }
 });

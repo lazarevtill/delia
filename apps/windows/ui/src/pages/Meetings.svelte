@@ -203,13 +203,13 @@
     const asked = read;
     try {
       const answer = await readPage();
+      now = Date.now();
       if (asked !== read) {
         return await loadOnce(); // the days changed meanwhile: these are not theirs
       }
       if (answer !== null) {
         page = answer;
         failed = answer.connected && answer.events === null;
-        now = Date.now();
       }
     } catch {
       if (asked !== read) {
