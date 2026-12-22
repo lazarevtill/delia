@@ -20,6 +20,7 @@
     line,
     speaker,
     speakers,
+    ready,
     editable,
   }: {
     note: string;
@@ -28,6 +29,9 @@
     speaker: { id: string; name: string; isMe: boolean };
     /** The note's speakers, whom this one can turn out to be. */
     speakers: { id: string; name: string; isMe: boolean }[];
+    /** Whether the note is ready: a run that writes its transcript again makes it not. */
+    ready: boolean;
+    /** Also false while Re-transcribe asks, which Cancel ends. */
     editable: boolean;
   } = $props();
 
@@ -154,7 +158,7 @@
 
   $effect(() => {
     // A new transcript has no Undo of a merge in the old one.
-    if (merged !== null && (merged.note !== note || !editable)) {
+    if (merged !== null && (merged.note !== note || !ready)) {
       merged = null;
     }
   });
