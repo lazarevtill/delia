@@ -85,7 +85,11 @@
   );
   const meetings = $derived(connected ? (page?.events ?? []) : []);
   // The days read: the month of the calendar view, else the list's. As one text, `now` alone never changes them.
-  const range = $derived(calendar ? monthRange(month) : pageRange(now, pastDays, aheadDays));
+  // Made again with `now` in either view, as Windows may have changed its time zone.
+  const range = $derived.by(() => {
+    void now;
+    return calendar ? monthRange(month) : pageRange(now, pastDays, aheadDays);
+  });
   const fromMs = $derived(range.fromMs);
   const toMs = $derived(range.toMs);
   const read = $derived(`${fromMs} ${toMs}`);
@@ -107,18 +111,18 @@
   const firstDay = $derived(weekStart(windowDateLocale()));
   const weeks = $derived(monthDays(month, firstDay));
   const byDay = $derived(new Map(days.map((day) => [day.day, day])));
-  const monthName = $derived(
-    new Intl.DateTimeFormat(windowDateLocale(), { month: "long", year: "numeric" }).format(monthRange(month).fromMs),
-  );
+  // Named by the day's date alone, so no time zone moves it.
+  const dateText = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(windowDateLocale(), { ...options, timeZone: "UTC" });
+  const monthName = $derived(dateText({ month: "long", year: "numeric" }).format(new Date(`${month}-01`)));
   // 1 January 2024 is a Monday, day 1 as the week's days are counted.
   const weekdays = $derived(
     Array.from({ length: 7 }, (_, i) =>
-      new Intl.DateTimeFormat(windowDateLocale(), { weekday: "short" }).format(new Date(2024, 0, firstDay + i)),
+      dateText({ weekday: "short" }).format(Date.UTC(2024, 0, firstDay + i)),
     ),
   );
-  const fullDate = $derived(new Intl.DateTimeFormat(windowDateLocale(), { dateStyle: "full" }));
-  // Midday, which every local day has.
-  const dayName = (day: string) => fullDate.format(new Date(`${day}T12:00`));
+  const fullDate = $derived(dateText({ dateStyle: "full" }));
+  const dayName = (day: string) => fullDate.format(new Date(day));
 
   // Another month's meetings are not these days', so they go until its read lands.
   function show(next: { calendar?: boolean; month?: string; picked?: string | null }) {
