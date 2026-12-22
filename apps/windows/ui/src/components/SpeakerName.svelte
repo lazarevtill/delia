@@ -1,3 +1,10 @@
+<script module lang="ts">
+  /** The page's last merge, for its Undo on the line it was asked from, until the page goes on to another note. */
+  let merged = $state.raw<{ note: string; line: string; gone: string; from: string; into: string; speaker: string } | null>(
+    null,
+  );
+</script>
+
 <script lang="ts">
   // A speaker's name on a transcript line (docs/specs/note.md R19). In a ready note it is a button, Rename speaker as its
   // tooltip, that opens a field filled with the name in its place, with a line saying the name stays in this note and
@@ -33,8 +40,7 @@
   let naming = $state<HTMLSpanElement | null>(null);
   /** Who this speaker turned out to be, picked and not merged yet. */
   let same = $state("");
-  /** The merge just made from this line, for its Undo, until the page goes on to another note. */
-  let merged = $state<{ note: string; from: string; into: string; speaker: string } | null>(null);
+  let undoing = false;
   let undo = $state<HTMLButtonElement | null>(null);
 
   // R19: every line of this speaker goes to the one picked. What was typed as the name is dropped: the other's stays.
@@ -43,24 +49,33 @@
     if (into === undefined) {
       return;
     }
-    const [id, from] = [note, { ...speaker }];
+    const [id, at, from] = [note, line, { ...speaker }];
     editing?.cancel();
     editing = null;
     typed = null;
     same = "";
     if (await saveEdit(id, `merge/${id}`, into.id, () => invoke("notes_merge_speakers", { id, from: from.id, into: into.id }))) {
-      merged = { note: id, from: from.name, into: into.name, speaker: into.id };
+      merged = { note: id, line: at, gone: from.id, from: from.name, into: into.name, speaker: into.id };
       await tick();
       undo?.focus();
     }
   }
 
   async function takeBack() {
-    const id = note;
-    merged = null;
-    await saveEdit(id, `merge/${id}`, "", () => invoke("notes_unmerge_speakers", { id }));
-    await tick();
-    shown?.focus();
+    const last = merged;
+    if (last === null || undoing) {
+      return;
+    }
+    undoing = true;
+    const { note: id, gone: from } = last;
+    const saved = await saveEdit(id, `merge/${id}`, "", () => invoke("notes_unmerge_speakers", { id, from }));
+    undoing = false;
+    // One that failed keeps its Undo, and a merge made meanwhile its own.
+    if (saved && merged === last) {
+      merged = null;
+      await tick();
+      shown?.focus();
+    }
   }
 
   /** How many changes were asked for here: only the newest one's failure brings back what was typed. */
@@ -137,8 +152,18 @@
     }
   });
 
+  $effect(() => {
+    // A new transcript has no Undo of a merge in the old one.
+    if (merged !== null && (merged.note !== note || !editable)) {
+      merged = null;
+    }
+  });
+
   onDestroy(() => {
     destroyed = true;
+    if (merged?.note === note && merged.line === line) {
+      merged = null;
+    }
     editing?.end();
   });
 </script>
@@ -149,7 +174,7 @@
   <button bind:this={shown} type="button" class="speaker link" title={S.noteSpeakerRename()} onclick={() => begin()}
     >{speaker.name}</button
   >
-  {#if merged !== null && merged.note === note && merged.speaker === speaker.id}
+  {#if merged !== null && merged.note === note && merged.line === line && merged.speaker === speaker.id}
     <span class="detail" role="status">{S.noteSpeakerMerged(merged.from, merged.into)}</span>
     <button type="button" bind:this={undo} onclick={takeBack}>{S.noteSpeakerUndo()}</button>
   {/if}

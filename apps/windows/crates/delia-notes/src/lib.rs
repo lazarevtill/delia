@@ -48,6 +48,9 @@ pub struct Labels {
     pub person: String,
     pub others: String,
     pub call: Vec<String>,
+    /// Note R19: `me`, `person` and `others` in each language, as a saved note keeps the names of the language Delia
+    /// showed then.
+    pub names: Vec<[String; 3]>,
 }
 
 /// What the recorder reports while it runs: the note, the elapsed time on its timeline, which counts a pause (R36),
@@ -829,18 +832,32 @@ fn restore(note: &mut Note, draft: &Note, given: &str) -> bool {
 /// Note R19: the name Delia gives a speaker by itself: Me, Others for the computer's sound of the live transcript (R34),
 /// or Person and the number of its id, as `p2` is Person 2 (R21, R33); a speaker of any other id is named by it.
 fn automatic_name(speaker: &Speaker, labels: &Labels) -> String {
+    name_from(speaker, &labels.me, &labels.person, &labels.others)
+}
+
+/// Note R19: whether Delia gave the speaker its name, in any of its languages.
+fn named_by_delia(speaker: &Speaker, labels: &Labels) -> bool {
+    speaker.name == automatic_name(speaker, labels)
+        || labels
+            .names
+            .iter()
+            .any(|[me, person, others]| speaker.name == name_from(speaker, me, person, others))
+}
+
+/// The name of `automatic_name` in the language of `me`, `person` and `others`.
+fn name_from(speaker: &Speaker, me: &str, person: &str, others: &str) -> String {
     if speaker.is_me {
-        return labels.me.clone();
+        return me.to_string();
     }
     if speaker.id == "others" {
-        return labels.others.clone();
+        return others.to_string();
     }
     match speaker
         .id
         .strip_prefix('p')
         .and_then(|n| n.parse::<u32>().ok())
     {
-        Some(number) => labels.person.replace("{0}", &number.to_string()),
+        Some(number) => person.replace("{0}", &number.to_string()),
         None => speaker.id.clone(),
     }
 }
@@ -1991,12 +2008,12 @@ impl Notes {
     }
 
     /// Note R19: `from` and `into` are one person: `from`'s lines are `into`'s, and Undo is kept until the note's next
-    /// merge or the quit.
+    /// merge, its next transcript or the quit.
     pub fn merge_speakers(&self, id: &str, from: &str, into: &str) -> Result<(), ActionError> {
         let labels = self.inner.labels();
         let mut undo = None;
         self.edit_transcript(id, |note| {
-            let merged = merge(note, from, into, |s| s.name == automatic_name(s, &labels))?;
+            let merged = merge(note, from, into, |s| named_by_delia(s, &labels))?;
             let name = note.speakers.iter().find(|s| s.id == into)?.name.clone();
             undo = Some((merged, name));
             Some(true)
@@ -2007,9 +2024,16 @@ impl Notes {
         Ok(())
     }
 
-    /// Note R19: takes back the note's last merge.
-    pub fn unmerge_speakers(&self, id: &str) -> Result<(), ActionError> {
-        let Some((merged, name)) = self.inner.merged.lock().unwrap().remove(id) else {
+    /// Note R19: takes back the note's last merge, when it was of `from`: an earlier one's Undo takes back nothing.
+    pub fn unmerge_speakers(&self, id: &str, from: &str) -> Result<(), ActionError> {
+        let last = {
+            let mut all = self.inner.merged.lock().unwrap();
+            match all.get(id) {
+                Some((merged, _)) if merged.gone() == from => all.remove(id),
+                _ => None,
+            }
+        };
+        let Some((merged, name)) = last else {
             return Err(ActionError::Changed);
         };
         let done = self.edit_transcript(id, |note| {
@@ -2475,6 +2499,7 @@ mod tests {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         };
         let line = |id: &str, speaker: &str, start_ms: u64| Line {
             id: id.into(),
@@ -2538,6 +2563,7 @@ mod tests {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         };
         let notes = Notes::open(
             NoteStore::at(root.join("notes")).unwrap(),
@@ -2651,6 +2677,7 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
                 call: vec!["Call · {0}".into(), "Llamada · {0}".into()],
+                names: vec![],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -3349,6 +3376,7 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
                 call: vec!["Call · {0}".into()],
+                names: vec![],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -3395,6 +3423,7 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
                 call: vec!["Call · {0}".into()],
+                names: vec![],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -3680,6 +3709,7 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
                 call: vec!["Call · {0}".into()],
+                names: vec![],
             },
             Opening {
                 retention_bytes: u64::MAX,
@@ -3732,6 +3762,7 @@ mod tests {
                 person: "Person {0}".into(),
                 others: "Others".into(),
                 call: vec!["Call · {0}".into()],
+                names: vec![],
             },
             Opening {
                 retention_bytes: u64::MAX,

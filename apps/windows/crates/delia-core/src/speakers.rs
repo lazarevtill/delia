@@ -14,6 +14,13 @@ pub struct Merged {
     lines: Vec<(String, u64)>,
 }
 
+impl Merged {
+    /// The id of the speaker that went.
+    pub fn gone(&self) -> &str {
+        &self.from.1.id
+    }
+}
+
 /// R19: gives every line of `from` to `into` and takes `from` off the note. `into` keeps its name, unless `automatic`
 /// says Delia gave it and not `from`'s, and its voice print, unless it has none; Me keeps both as they are. `None`,
 /// changing nothing, when `from` is Me, is `into`, or either is not there.

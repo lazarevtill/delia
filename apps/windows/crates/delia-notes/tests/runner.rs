@@ -227,6 +227,7 @@ fn open_with_budget(store: NoteStore, engines: Arc<FakeEngines>, retention_bytes
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         retention_bytes,
         Arc::new(|_| ()),
@@ -246,6 +247,7 @@ fn open_hearing_needs(store: NoteStore, engines: Arc<FakeEngines>) -> (Notes, Ar
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -1206,9 +1208,9 @@ fn a_ready_notes_speaker_names_and_words_change_alone_and_mark_it_edited() {
     notes.merge_speakers(&id, "p2", "me").unwrap();
     let merged = notes.get(&id).unwrap();
     assert!(merged.lines.iter().all(|l| l.speaker == "me") && merged.speakers.len() == 1);
-    notes.unmerge_speakers(&id).unwrap();
+    notes.unmerge_speakers(&id, "p2").unwrap();
     assert_eq!(notes.get(&id).unwrap(), before);
-    assert_eq!(notes.unmerge_speakers(&id), Err(ActionError::Changed));
+    assert_eq!(notes.unmerge_speakers(&id, "p2"), Err(ActionError::Changed));
     assert_eq!(
         notes.merge_speakers(&id, "me", "p2"),
         Err(ActionError::Changed)
@@ -1259,6 +1261,7 @@ fn a_new_language_names_a_speaker_saved_empty_from_then_on() {
         person: "Persona {0}".into(),
         others: "Otros".into(),
         call: vec!["Llamada · {0}".into()],
+        names: vec![],
     });
     notes.rename_speaker(&id, "p2", String::new()).unwrap();
     notes.rename_speaker(&id, "me", " ".into()).unwrap();
@@ -1316,6 +1319,78 @@ fn a_transcript_takes_no_change_while_a_run_of_it_waits_or_runs_and_its_title_do
     assert_eq!(done.title, "Still renamed");
     assert!(!done.edited);
     assert!(done.lines.iter().all(|l| l.text != "x"), "{:?}", done.lines);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R19
+#[test]
+fn undo_takes_back_only_the_notes_last_merge() {
+    let (root, store) = temp_store("merge-twice");
+    let id = store.create(1000).unwrap();
+    let mut ready = ready_call(&id);
+    let mut third = ready.speakers[1].clone();
+    (third.id, third.name) = ("p3".into(), "Person 3".into());
+    ready.speakers.push(third);
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    notes.merge_speakers(&id, "p2", "me").unwrap();
+    let first = notes.get(&id).unwrap();
+    notes.merge_speakers(&id, "p3", "me").unwrap();
+    assert_eq!(
+        notes.unmerge_speakers(&id, "p2"),
+        Err(ActionError::Changed),
+        "an earlier merge's Undo"
+    );
+    notes.unmerge_speakers(&id, "p3").unwrap();
+    assert_eq!(notes.get(&id).unwrap(), first);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R19
+#[test]
+fn a_new_transcript_ends_the_undo_of_a_merge() {
+    let (root, store) = temp_store("merge-retranscribe");
+    let id = store.create(1000).unwrap();
+    store.save(&ready_call(&id)).unwrap();
+    write_wav(&store.audio_path(&id, SourceKind::Microphone), 2.0, 0.1);
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    notes.merge_speakers(&id, "p2", "me").unwrap();
+    notes.retranscribe(&id).unwrap();
+    assert!(notes.wait_idle(IDLE));
+    let done = notes.get(&id).unwrap();
+    assert_eq!(done.status, NoteStatus::Ready);
+    assert!(done.speakers.iter().all(|s| s.id != "p2"), "a new p2");
+    assert_eq!(notes.unmerge_speakers(&id, "p2"), Err(ActionError::Changed));
+    assert_eq!(notes.get(&id).unwrap(), done);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: note R19, setup R24
+#[test]
+fn a_merge_knows_the_names_delia_gave_in_another_language() {
+    let (root, store) = temp_store("merge-language");
+    let id = store.create(1000).unwrap();
+    let mut ready = ready_call(&id);
+    let mut third = ready.speakers[1].clone();
+    (third.id, third.name) = ("p3".into(), "Ana".into());
+    ready.speakers.push(third);
+    store.save(&ready).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    notes.set_labels(Labels {
+        me: "Yo".into(),
+        person: "Persona {0}".into(),
+        others: "Otros".into(),
+        call: vec!["Llamada · {0}".into()],
+        names: vec![
+            ["Me".into(), "Person {0}".into(), "Others".into()],
+            ["Yo".into(), "Persona {0}".into(), "Otros".into()],
+        ],
+    });
+    notes.merge_speakers(&id, "p3", "p2").unwrap();
+    assert_eq!(notes.get(&id).unwrap().speakers[1].name, "Ana");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1685,6 +1760,7 @@ fn a_copy_owed_holds_its_notes_audio_from_every_sweep_until_it_is_released() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         Opening {
             retention_bytes: 1,
@@ -1772,6 +1848,7 @@ fn a_sweep_after_a_run_tells_the_app_which_note_lost_its_audio() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         budget,
         Arc::new(move |event| {
@@ -1811,6 +1888,7 @@ fn the_ready_note_is_on_disk_before_its_audio_is_swept() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         1, // one byte: the note's audio goes as soon as the note is ready
         Arc::new(move |event| {
@@ -2111,6 +2189,7 @@ fn a_note_saved_ready_is_heard_once_as_ready() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -2217,6 +2296,7 @@ fn a_note_saved_ready_is_written_by_the_users_vocabulary() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         Opening {
             retention_bytes: u64::MAX,
@@ -2260,6 +2340,7 @@ fn a_call_pauses_the_transcription_before_its_next_chunk_and_it_goes_on_where_it
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         Arc::new(move |event| {
@@ -2365,6 +2446,7 @@ fn a_call_pauses_the_voices_before_their_next_part_and_they_go_on_once_it_ends()
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         Arc::new(move |event| {

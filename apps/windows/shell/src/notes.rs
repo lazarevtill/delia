@@ -123,6 +123,14 @@ pub(crate) fn labels() -> Labels {
         person: s::notes_speaker_person("{0}"),
         others: s::notes_speaker_others(),
         call: s::each(|| s::notes_title_default("{0}")).into(),
+        names: s::each(|| {
+            [
+                s::notes_speaker_me(),
+                s::notes_speaker_person("{0}"),
+                s::notes_speaker_others(),
+            ]
+        })
+        .into(),
     }
 }
 
@@ -440,16 +448,19 @@ pub async fn notes_merge_speakers(
     .map_err(join_error)?
 }
 
-/// Note R19: Undo of the note's last merge.
+/// Note R19: Undo of the note's last merge, of speaker `from`.
 #[tauri::command]
 pub async fn notes_unmerge_speakers(
     state: State<'_, NotesState>,
     id: String,
+    from: String,
 ) -> Result<(), String> {
     let notes = Arc::clone(&state.notes);
-    tauri::async_runtime::spawn_blocking(move || notes.unmerge_speakers(&id).map_err(action_error))
-        .await
-        .map_err(join_error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        notes.unmerge_speakers(&id, &from).map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// Note R20: the words of a ready note's line, the one with that id and start; blank words keep the old ones.
