@@ -1,7 +1,14 @@
+<script lang="ts" module>
+  import { keptForm, sameForm } from "../lib/draft.ts";
+
+  type Form = { id: string | null; name: string; instructions: string };
+  const draft = keptForm<Form>();
+</script>
+
 <script lang="ts">
   // Settings > Templates (docs/specs/summary.md R19, R20): the built-in templates, the user's own with Edit and Delete,
   // Add template, and the default template the note's picker starts at.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { S } from "../lib/strings.ts";
@@ -11,9 +18,12 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   /** The form: a new template (`null` id) or the user's template being edited; closed when `undefined`. */
-  let editing = $state<string | null | undefined>(undefined);
-  let name = $state("");
-  let instructions = $state("");
+  const restored = draft.take();
+  let editing = $state<string | null | undefined>(restored === null ? undefined : restored.id);
+  let name = $state(restored?.name ?? "");
+  let instructions = $state(restored?.instructions ?? "");
+  let nameField = $state<HTMLInputElement | null>(null);
+  let addButton = $state<HTMLButtonElement | null>(null);
   /** The template whose Delete waits for its confirmation. */
   let deleting = $state<string | null>(null);
 
@@ -24,6 +34,11 @@
       const answer = await read();
       if (answer !== null) {
         view = answer;
+        // The template being edited is gone, as its Delete ended after the page that asked was left.
+        const id = editing;
+        if (typeof id === "string" && !answer.newer && !answer.templates.some((t) => t.id === id)) {
+          editing = undefined;
+        }
       }
     } catch (e) {
       error = String(e);
@@ -52,8 +67,9 @@
   }
 
   // While an action runs nothing else opens, so what was typed in the form being saved stays its own.
+  // One form at a time: opening another would drop what is typed in this one.
   function open(id: string | null) {
-    if (busy) {
+    if (busy || editing !== undefined) {
       return;
     }
     const mine = view?.templates.find((t) => t.id === id);
@@ -62,19 +78,26 @@
     instructions = mine?.instructions ?? "";
     deleting = null;
     error = null;
+    void tick().then(() => nameField?.focus());
+  }
+
+  function close() {
+    editing = undefined;
+    void tick().then(() => addButton?.focus());
   }
 
   async function save() {
-    const id = editing;
+    const id = editing ?? null;
+    const written: Form = { id, name, instructions };
     const done = await act(async () => {
-      if (id === null || id === undefined) {
-        await invoke<string>("summary_template_add", { name, instructions });
+      if (id === null) {
+        await invoke<string>("summary_template_add", { name: written.name, instructions: written.instructions });
       } else {
-        await invoke("summary_template_edit", { id, name, instructions });
+        await invoke("summary_template_edit", written);
       }
     });
     if (done) {
-      editing = undefined;
+      draft.saved(written);
     }
   }
 
@@ -90,6 +113,7 @@
       if (editing === id) {
         editing = undefined;
       }
+      void tick().then(() => (addButton ?? nameField)?.focus());
     }
   }
 
@@ -101,9 +125,17 @@
   }
 
   onMount(() => {
+    // A form that holds just what a save wrote, asked for here or on a page left since, is done.
+    const leave = draft.shownOn((written) => {
+      if (editing !== undefined && sameForm({ id: editing, name, instructions }, written)) {
+        close();
+      }
+    });
     const stop = listen("templates-changed", () => void load());
     void stop.then(() => load());
     return () => {
+      leave();
+      draft.keep(editing === undefined ? null : { id: editing, name, instructions });
       void stop.then((unlisten) => unlisten());
     };
   });
@@ -137,8 +169,8 @@
             <button type="button" onclick={() => remove(t.id)} aria-disabled={busy}>{S.summaryTemplatesDelete()}</button>
             <button type="button" onclick={() => (deleting = null)}>{S.summaryTemplatesCancel()}</button>
           {:else}
-            <button type="button" onclick={() => open(t.id)} aria-disabled={busy}>{S.summaryTemplatesEdit()}</button>
-            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy}>
+            <button type="button" onclick={() => open(t.id)} aria-disabled={busy || editing !== undefined} aria-label={`${S.summaryTemplatesEdit()} ${t.name}`}>{S.summaryTemplatesEdit()}</button>
+            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy} aria-label={`${S.summaryTemplatesDelete()} ${t.name}`}>
               {S.summaryTemplatesDelete()}
             </button>
           {/if}
@@ -149,7 +181,7 @@
       <p class="detail">{S.summaryTemplatesNone()}</p>
     {/if}
     {#if editing === undefined}
-      <button type="button" onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
+      <button type="button" bind:this={addButton} onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
     {:else}
       <form
         class="form"
@@ -160,7 +192,7 @@
       >
         <label class="field">
           {S.summaryTemplatesName()}
-          <input type="text" bind:value={name} readonly={busy} autocomplete="off" />
+          <input type="text" bind:this={nameField} bind:value={name} readonly={busy} autocomplete="off" />
         </label>
         <label class="field">
           {S.summaryTemplatesInstructions()}
@@ -169,7 +201,7 @@
         <p class="detail" id="template-hint">{S.summaryTemplatesHint()}</p>
         <div class="row">
           <button type="submit" aria-disabled={busy}>{S.summaryTemplatesSave()}</button>
-          <button type="button" onclick={() => (editing = undefined)}>{S.summaryTemplatesCancel()}</button>
+          <button type="button" onclick={close}>{S.summaryTemplatesCancel()}</button>
         </div>
       </form>
     {/if}

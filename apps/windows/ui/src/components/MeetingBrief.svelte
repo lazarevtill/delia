@@ -43,6 +43,8 @@
   const line = $derived(whereLine(engine, local));
   let answer = $state<AskAnswer | null>(null);
   let briefError = $state<string | null>(null);
+  // Why the plan cannot be read, kept apart, so a plan read again never hides a refused Send.
+  let planError = $state<string | null>(null);
   let sending = $state(false);
   let copied = $state(false);
 
@@ -80,16 +82,17 @@
       const where = whereLine(engine, local);
       if (where === "progress" || where === "missing") {
         plan = null;
-        briefError = null;
+        planError = null;
         return;
       }
       const next = await invoke<AskPlan>("brief_plan", { event: id, page: read });
       if (open && turn === reads) {
         plan = next;
+        planError = null;
       }
     } catch (e) {
       if (open && turn === reads) {
-        briefError = String(e);
+        planError = String(e);
       }
     }
   }
@@ -230,6 +233,9 @@
     <button type="button" onclick={sendBrief} aria-disabled={sending}>
       {S.briefSend()}
     </button>
+    {#if sending}
+      <p class="detail" role="status">{S.askAsking()}</p>
+    {/if}
   {/if}
 {/if}
 {#if answer !== null}
@@ -238,6 +244,9 @@
     <p class="detail">{S.askFrom(answer.calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", "))}</p>
     <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
   </div>
+{/if}
+{#if planError && answer === null}
+  <p class="error" role="alert">{planError}</p>
 {/if}
 {#if briefError}
   <p class="error" role="alert">{briefError}</p>

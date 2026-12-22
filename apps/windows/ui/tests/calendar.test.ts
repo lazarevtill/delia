@@ -2,7 +2,7 @@
 // and shared/fixtures/calendar-overlap/home.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
+import { noMeetings,
   type EventView,
   type PageView,
   keptRead,
@@ -174,4 +174,11 @@ test("the page shows each read the shell kept, in its order, and a read it did n
   assert.equal(await fifth, null);
   answers[5]({ connected: true, events: null, read: 0 });
   assert.deepEqual(await sixth, { connected: true, events: null, read: 0 });
+});
+
+// spec: calendar R11
+test("a day with no meeting listed says none are left only when a read got through", () => {
+  assert.equal(noMeetings({ read: false, error: null }), "reading");
+  assert.equal(noMeetings({ read: true, error: "The link did not answer." }), "failed");
+  assert.equal(noMeetings({ read: true, error: null }), "none");
 });
