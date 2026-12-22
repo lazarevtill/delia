@@ -660,6 +660,14 @@ fn run(
                     }
                     answer => answers.push(answer?),
                 }
+                // R3: notes already longer than the last request may be can only end too long.
+                let notes: usize = answers
+                    .iter()
+                    .map(|a: &String| a.trim().chars().count())
+                    .sum();
+                if notes > max_chars {
+                    return Err(plan_words(PlanError::TooLong));
+                }
             }
             from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
         }
@@ -1148,6 +1156,33 @@ mod tests {
         let n = answered.len();
         assert!(last.contains(&format!("Part {n} of {n}:")), "{last}");
         assert!(!last.contains(&format!("Part {} of", n + 1)), "{last}");
+    }
+
+    // spec: summary R3
+    #[test]
+    fn a_run_whose_notes_are_already_too_long_for_the_last_request_sends_no_more_parts() {
+        // Four parts of the custom engine's 19,200 characters, each answered with 13,000: two make more than its 24,000.
+        let answer: &'static str = Box::leak("n".repeat(13_000).into_boxed_str());
+        let (url, sent) = engine_answering(answer);
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(700, &"word ".repeat(19)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("tooLong"));
+        assert_eq!(
+            sent.try_iter().count(),
+            2,
+            "no part after the notes passed the limit"
+        );
     }
 
     // spec: summary R3 R6

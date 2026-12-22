@@ -520,28 +520,7 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
 
 #[cfg(test)]
 mod tests {
-    use super::{halves, script_grammar, script_range};
-
-    // spec: summary R3
-    #[test]
-    fn a_part_whose_notes_were_cut_is_read_again_as_two_halves_of_its_lines() {
-        let lines = |texts: &[&str]| texts.iter().map(|t| t.to_string()).collect::<Vec<_>>();
-        // 4 + 1 + 4 + 1 + 4 + 1 + 4 = 19 characters: the first half holds at most 9.
-        assert_eq!(
-            halves(&lines(&["aaaa", "bbbb", "cccc", "dddd"])),
-            Some((lines(&["aaaa", "bbbb"]), lines(&["cccc", "dddd"])))
-        );
-        assert_eq!(
-            halves(&lines(&["a very long first line", "b", "c"])),
-            Some((lines(&["a very long first line"]), lines(&["b", "c"]))),
-            "each half keeps at least one line, and no line is cut"
-        );
-        assert_eq!(
-            halves(&lines(&["b", "c", "a very long last line"])),
-            Some((lines(&["b", "c"]), lines(&["a very long last line"])))
-        );
-        assert_eq!(halves(&lines(&["only"])), None, "one line cannot be halved");
-    }
+    use super::{script_grammar, script_range};
 
     // spec: summary R28
     #[test]
