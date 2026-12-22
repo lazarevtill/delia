@@ -5200,10 +5200,42 @@
         "windows"
       ]
     },
+    "meetings.earlier": {
+      "en": "Show earlier calls",
+      "ru": "Показать более ранние звонки",
+      "es": "Mostrar llamadas anteriores",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.no-calls": {
+      "en": "No calls recorded in the last month.",
+      "ru": "За последний месяц записанных звонков нет.",
+      "es": "No hay llamadas grabadas en el último mes.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.people": {
+      "en": "Edit people",
+      "ru": "Изменить участников",
+      "es": "Editar personas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.people-label": {
+      "en": "Edit the people of {0}",
+      "ru": "Изменить участников: {0}",
+      "es": "Editar las personas de {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "meetings.not-connected": {
-      "en": "Your meetings show here once you connect your calendar in Settings.",
-      "ru": "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.",
-      "es": "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.",
+      "en": "Connect your calendar to see coming meetings here too.",
+      "ru": "Подключите календарь, чтобы видеть здесь и предстоящие встречи.",
+      "es": "Conecta tu calendario para ver aquí también las próximas reuniones.",
       "platforms": [
         "windows"
       ]

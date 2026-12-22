@@ -2636,10 +2636,34 @@ export const S = {
     const es = "Grabada";
     return pick(en, ru, es);
   },
+  meetingsEarlier(): string {
+    const en = "Show earlier calls";
+    const ru = "Показать более ранние звонки";
+    const es = "Mostrar llamadas anteriores";
+    return pick(en, ru, es);
+  },
+  meetingsNoCalls(): string {
+    const en = "No calls recorded in the last month.";
+    const ru = "За последний месяц записанных звонков нет.";
+    const es = "No hay llamadas grabadas en el último mes.";
+    return pick(en, ru, es);
+  },
+  meetingsPeople(): string {
+    const en = "Edit people";
+    const ru = "Изменить участников";
+    const es = "Editar personas";
+    return pick(en, ru, es);
+  },
+  meetingsPeopleLabel(a0: string): string {
+    const en = "Edit the people of {0}";
+    const ru = "Изменить участников: {0}";
+    const es = "Editar las personas de {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   meetingsNotConnected(): string {
-    const en = "Your meetings show here once you connect your calendar in Settings.";
-    const ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
-    const es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+    const en = "Connect your calendar to see coming meetings here too.";
+    const ru = "Подключите календарь, чтобы видеть здесь и предстоящие встречи.";
+    const es = "Conecta tu calendario para ver aquí también las próximas reuniones.";
     return pick(en, ru, es);
   },
   meetingsReadFailed(): string {
