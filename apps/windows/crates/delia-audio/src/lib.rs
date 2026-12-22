@@ -5,15 +5,21 @@
 
 mod capture;
 mod device;
+#[cfg_attr(target_os = "linux", path = "linux/import.rs")]
 mod import;
+#[cfg(target_os = "linux")]
+mod linux;
 mod live;
+#[cfg_attr(target_os = "linux", path = "linux/m4a.rs")]
 pub mod m4a;
 pub mod mix;
 mod probe;
 mod resample;
 mod ring;
+#[cfg_attr(target_os = "linux", path = "linux/sessions.rs")]
 mod sessions;
 mod track;
+#[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
 mod wav;
 

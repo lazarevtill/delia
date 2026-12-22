@@ -1,0 +1,206 @@
+{
+  "rules": [
+    "R7"
+  ],
+  "cases": [
+    {
+      "name": "one print is its own centroid",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            30791,
+            11207
+          ]
+        }
+      ],
+      "expected": [
+        0.939693,
+        0.34202
+      ]
+    },
+    {
+      "name": "prints at 0 and 90 degrees weigh the same",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            32767,
+            0
+          ]
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "model": "m1",
+          "q15": [
+            0,
+            32767
+          ]
+        }
+      ],
+      "expected": [
+        0.707107,
+        0.707107
+      ]
+    },
+    {
+      "name": "a print of another model is left out",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            32767,
+            0
+          ]
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "model": "m0",
+          "q15": [
+            0,
+            32767
+          ]
+        }
+      ],
+      "expected": [
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "name": "only prints of another model give none",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m0",
+          "q15": [
+            32767,
+            0
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a zero mean gives none",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            32767,
+            0
+          ]
+        },
+        {
+          "note": "n2",
+          "speaker": "p3",
+          "startMs": 2000,
+          "model": "m1",
+          "q15": [
+            -32767,
+            0
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "prints that cancel as whole numbers give none",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            32269,
+            5690
+          ]
+        },
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 2000,
+          "model": "m1",
+          "q15": [
+            30791,
+            11207
+          ]
+        },
+        {
+          "note": "n3",
+          "speaker": "p2",
+          "startMs": 3000,
+          "model": "m1",
+          "q15": [
+            -32269,
+            -5690
+          ]
+        },
+        {
+          "note": "n4",
+          "speaker": "p2",
+          "startMs": 4000,
+          "model": "m1",
+          "q15": [
+            -30791,
+            -11207
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "prints of different sizes give none",
+      "model": "m1",
+      "prints": [
+        {
+          "note": "n1",
+          "speaker": "p2",
+          "startMs": 1000,
+          "model": "m1",
+          "q15": [
+            32767,
+            0
+          ]
+        },
+        {
+          "note": "n2",
+          "speaker": "p2",
+          "startMs": 2000,
+          "model": "m1",
+          "q15": [
+            32767,
+            0,
+            0
+          ]
+        }
+      ],
+      "expected": null
+    }
+  ]
+}

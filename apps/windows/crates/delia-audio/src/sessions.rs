@@ -6,10 +6,13 @@
 //! reports made is kept by the watch until it expires, as an enumeration may miss it once the notification's
 //! reference is released (`IAudioSessionEnumerator`'s remarks).
 
+use delia_core::detection::same_name;
 use delia_core::log::log;
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use windows::Win32::Foundation::{CloseHandle, PROPERTYKEY};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
     AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive,
     AudioSessionStateExpired, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
@@ -21,8 +24,12 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CO_MTA_USAGE_COOKIE, CoCreateInstance, CoDecrementMTAUsage, CoIncrementMTAUsage,
 };
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::core::{BOOL, GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement};
 
@@ -127,6 +134,8 @@ impl SessionWatch {
         let own = std::process::id();
         let mut seen: Vec<IUnknown> = Vec::new();
         let mut names = Vec::new();
+        // Read once, and only when a WebView2 process holds the microphone.
+        let parents = OnceCell::new();
         for session in found {
             // A session listed and reported made is one object: COM gives it one IUnknown.
             let Ok(identity) = session.cast::<IUnknown>() else {
@@ -158,7 +167,9 @@ impl SessionWatch {
                 else {
                     continue;
                 };
-                if let Some(name) = process_name(pid)
+                let parent = |pid| parents.get_or_init(parents_now).get(&pid).copied();
+                if let Some((pid, name)) = host(pid, process_name, parent, started)
+                    && pid != own
                     && !names.contains(&name)
                 {
                     names.push(name);
@@ -202,6 +213,70 @@ impl Drop for SessionWatch {
             );
             std::mem::forget(self.devices.clone());
         }
+    }
+}
+
+/// R1: the process a capture session is named after, with its name: the session's own, but for the WebView2 runtime's
+/// `msedgewebview2`, which apps share, the program that started that WebView2, its first ancestor of another name,
+/// each started before the process below it, as Windows gives an ended process's id to a later one. `None` when a name,
+/// a parent or a start is unknown, or the ids loop.
+fn host(
+    pid: u32,
+    name_of: impl Fn(u32) -> Option<String>,
+    parent_of: impl Fn(u32) -> Option<u32>,
+    started: impl Fn(u32) -> Option<u64>,
+) -> Option<(u32, String)> {
+    let mut at = pid;
+    let mut name = name_of(at)?;
+    let mut walked = vec![at];
+    while same_name("msedgewebview2", &name) {
+        let parent = parent_of(at)?;
+        if walked.contains(&parent) || started(parent)? > started(at)? {
+            return None;
+        }
+        walked.push(parent);
+        at = parent;
+        name = name_of(at)?;
+    }
+    Some((at, name))
+}
+
+/// Each running process's parent, from one snapshot; empty when Windows gives none.
+fn parents_now() -> HashMap<u32, u32> {
+    let mut parents = HashMap::new();
+    // SAFETY: the snapshot is closed before returning; each entry is written by Windows into a struct of its own size.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return parents;
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    parents
+}
+
+/// When a process started, in 100 ns steps since 1601; `None` when Windows does not give it.
+fn started(pid: u32) -> Option<u64> {
+    // SAFETY: the handle is closed before returning; the times are written into this function's own values.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut created, mut exited, mut kernel, mut user) = Default::default();
+        let read = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(process);
+        read.ok()?;
+        let FILETIME {
+            dwLowDateTime: low,
+            dwHighDateTime: high,
+        } = created;
+        Some(u64::from(high) << 32 | u64::from(low))
     }
 }
 
@@ -326,7 +401,9 @@ impl IAudioSessionEvents_Impl for States_Impl {
 
 #[cfg(test)]
 mod tests {
-    use super::{Devices, Made, SessionWatch, States, Waker, process_name};
+    use super::{
+        Devices, Made, SessionWatch, States, Waker, host, parents_now, process_name, started,
+    };
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
@@ -503,5 +580,56 @@ mod tests {
         }
         let gone = gone.expect("the end of the child's session woke the watch");
         println!("let go {} ms after the child ended", gone.as_millis());
+    }
+
+    // spec: detection R1
+    #[test]
+    fn a_running_processs_parent_and_start_are_read() {
+        let own = std::process::id();
+        let parents = parents_now();
+        let parent = parents[&own];
+        // The test runner that started this process is still running, and started before it.
+        assert!(started(parent).unwrap() <= started(own).unwrap());
+        let found = host(own, process_name, |p| parents.get(&p).copied(), started);
+        assert_eq!(found.map(|(pid, _)| pid), Some(own));
+        assert_eq!(started(0), None);
+    }
+
+    // spec: detection R1
+    #[test]
+    fn a_webview2_session_is_named_after_the_program_that_started_its_webview2() {
+        // pid: (name, parent, started)
+        let tree = |pid: u32| match pid {
+            10 => Some(("WhatsApp.Root", 1, 100)),
+            20 => Some(("msedgewebview2", 10, 200)),
+            30 => Some(("msedgewebview2", 20, 300)),
+            40 => Some(("msedgewebview2", 50, 400)),
+            50 => Some(("explorer", 1, 900)),
+            60 => Some(("msedgewebview2", 61, 600)),
+            61 => Some(("msedgewebview2", 60, 600)),
+            70 => Some(("Zoom", 1, 700)),
+            80 => Some(("msedgewebview2", 99, 800)),
+            _ => None,
+        };
+        let find = |pid| {
+            host(
+                pid,
+                |p| tree(p).map(|(name, ..)| name.to_string()),
+                |p| tree(p).map(|(_, parent, _)| parent),
+                |p| tree(p).map(|(.., started)| started),
+            )
+        };
+        // The audio service's process, a child of WebView2's browser process, a child of the app.
+        assert_eq!(find(30), Some((10, "WhatsApp.Root".to_string())));
+        assert_eq!(
+            find(70),
+            Some((70, "Zoom".to_string())),
+            "any other process is itself"
+        );
+        // A parent started after its child has an id Windows gave again, once the WebView2's program had ended.
+        assert_eq!(find(40), None);
+        assert_eq!(find(60), None, "a loop of ids names no one");
+        assert_eq!(find(80), None, "a parent gone names no one");
+        assert_eq!(find(99), None);
     }
 }

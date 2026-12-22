@@ -239,27 +239,27 @@ extension FocusedPageTests {
             + [.request(.nothing), .request(.tooLong), .url(.invalid), .url(.scheme), .url(.userinfo), .url(.query), .url(.insecure)]
             + [.noKey, .keyHost, .keychain, .template, .running, .changed, .answerChanged, .gone, .newer, .unsaved, .notSaved, .keyInAnswer]
         for problem in problems {
-            let card = problemCard(problem, writer: S.summaryEngineAnthropic())
+            let card = problemCard(problem, engine: "anthropic")
             #expect(UIRunCheckRules.problems(card.text, plain).isEmpty, "\(problem.code): \(card.text)")
             #expect(!card.text.localizedCaseInsensitiveContains("engine"), "named as the user chose it: \(card.text)")
             #expect(!card.text.contains("the engine's own words"), "no engine's message on the note page")
-            #expect((card.button == nil) == (problem.words(S.summaryEngineAnthropic()).fix == nil))
+            #expect((card.button == nil) == (problem.words("anthropic").fix == nil))
             if let label = card.button?.label { #expect(UIRunCheckRules.problems(label, plain).isEmpty) }
         }
-        #expect(problemCard(.model(.unsupportedLanguage), writer: S.summaryEngineApple()).button?.label == S.summaryChooseWriterMac())
-        #expect(problemCard(.noKey, writer: S.summaryEngineAnthropic()).button?.label == S.summaryOpenSettingsMac())
-        #expect(problemCard(.model(.off), writer: S.summaryEngineApple()).button?.label == S.summaryAppleOpenSettings())
-        #expect(problemCard(.model(.refused), writer: S.summaryEngineApple()).text == S.summaryErrorRefusedMac(S.summaryEngineApple()))
-        let long = problemCard(.model(.instructionsTooLong), writer: S.summaryEngineApple())
+        #expect(problemCard(.model(.unsupportedLanguage), engine: "apple").button?.label == S.summaryChooseWriterMac())
+        #expect(problemCard(.noKey, engine: "anthropic").button?.label == S.summaryOpenSettingsMac())
+        #expect(problemCard(.model(.off), engine: "apple").button?.label == S.summaryAppleOpenSettings())
+        #expect(problemCard(.model(.refused), engine: "apple").text == S.summaryErrorRefusedMac(S.summaryEngineApple()))
+        let long = problemCard(.model(.instructionsTooLong), engine: "apple")
         #expect(long.text == S.summaryAppleTemplateLong() && long.button == nil, "the template picker is right above the card")
-        #expect(problemCard(.running, writer: S.summaryEngineApple()).text == S.summaryErrorRunningMac())
+        #expect(problemCard(.running, engine: "apple").text == S.summaryErrorRunningMac())
         // A server on this Mac that does not answer: check that it runs, never the internet; another, the connection.
         for network in [SummaryProblem.send(.network), .engine(.network, detail: nil)] {
-            #expect(problemCard(network, writer: S.summaryEngineOllama(), onThisMac: true).text == S.summaryErrorNetworkThisMacMac())
-            #expect(problemCard(network, writer: S.summaryEngineOpenai()).text == S.summaryErrorNetworkMac(S.summaryEngineOpenai()))
+            #expect(problemCard(network, engine: "ollama", onThisMac: true).text == S.summaryErrorNetworkThisMacMac())
+            #expect(problemCard(network, engine: "openai").text == S.summaryErrorNetworkMac(S.summaryEngineOpenai()))
         }
-        #expect(problemCard(.noKey, writer: S.summaryEngineOpenai()).text == S.summaryErrorNoKeyMac(S.summaryEngineOpenai()), "the card keeps Open Settings")
-        #expect(problemCard(.engine(.unauthorized, detail: "invalid key"), writer: S.summaryEngineAnthropic()).text
+        #expect(problemCard(.noKey, engine: "openai").text == S.summaryErrorNoKeyMac(S.summaryEngineOpenai()), "the card keeps Open Settings")
+        #expect(problemCard(.engine(.unauthorized, detail: "invalid key"), engine: "anthropic").text
                 == S.summaryErrorUnauthorizedNoteMac(S.summaryEngineAnthropic()))
         // Drawn: the card of a Russian call, and no button but its own beside Write summary.
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

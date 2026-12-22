@@ -1,10 +1,10 @@
 # Build
 
-Build and package the Windows or Mac app on its supported host. Start in `apps/windows/`.
+Build and package the Windows, Mac or Linux app. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
 
 Pick the host first. Windows needs its pinned Node and Rust toolchains, the checked sherpa-onnx archive, the llama.cpp zip and Microsoft's VC++ redistributable; Mac needs Apple Silicon, the supported macOS and Xcode setup, and its diarizer build and llama.cpp's server staged before the app build. A debug launch and a signed or bundled release exercise different paths.
 
-CI runs the Linux checks on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
+CI runs the shared repository checks and GLib security regression on Linux on every pull request and the Windows checks by hand; the Mac checks run only on the owner's Mac: [CI](ci.md).
 
 ## Both apps
 
@@ -16,6 +16,12 @@ python -m unittest discover -s tools/tests
 ```
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` first. On Mac, then run `python3 apps/mac/scripts/privacy-strings.py` before XcodeGen; it updates localized InfoPlist.strings and project.yml. [Strings](../development/strings.md) explains the generated accessors.
+
+## Linux
+
+`apps/linux/scripts/check-all.sh` checks the full Rust/Svelte workspace with native Linux adapters. `apps/linux/scripts/build.sh` builds release `delia` and `delia-mcp` for the selected x86_64 or ARM64 target, with an embedded frontend and verified sherpa-onnx/llama.cpp archives. [Linux](../platforms/linux.md#build-and-check) lists development dependencies and cache variables; [Make packages](../platforms/linux.md#make-packages) covers `.deb`, `.pkg.tar.zst`, `.rpm`, AppImage and Flatpak staging. Build native distributable binaries on Ubuntu 24.04's glibc baseline, not a newer rolling host.
+
+The Linux Dockerfile takes the immutable base from shared configuration. Flatpak additionally checks exact GNOME runtime/SDK commits; its runtime is independent of the native package's glibc baseline. The small `check-backend.sh` remains useful without GUI libraries. Package and test evidence stays in `_prive/`; neither data folders nor model weights enter an installer.
 
 ## Windows
 
@@ -172,4 +178,4 @@ The two measurement benches are executable products of `apps/mac/Packages/DeliaK
 
 ## Source reference
 
-How to build and test each app on its own host. Code: `apps/windows/`, `apps/windows/shell/build.rs`, `apps/windows/shell/build/llama_server.rs`, `shared/config/llama-server.json`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/fetch-llama-server.py`, `apps/mac/scripts/check-llama-server.py`, `shared/config/llama-server-mac.json`, `tools/delia.py`.
+How to build and test each app on its own host. Code: `apps/linux/scripts/`, `apps/windows/`, `apps/windows/shell/build.rs`, `apps/windows/shell/build/llama_server.rs`, `shared/config/llama-server.json`, `apps/mac/`, `apps/mac/scripts/build-sherpa-diarizer.py`, `apps/mac/scripts/fetch-llama-server.py`, `apps/mac/scripts/check-llama-server.py`, `shared/config/llama-server-mac.json`, `tools/delia.py`.

@@ -681,6 +681,7 @@ mod tests {
 
     // spec: mcp R1
     #[test]
+    #[cfg(windows)]
     fn a_first_save_of_the_mcp_switch_that_fails_leaves_it_off_and_the_next_launch_tries_again() {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
@@ -1224,6 +1225,7 @@ mod tests {
 
     // spec: recording R28
     #[test]
+    #[cfg(windows)]
     fn a_settings_file_another_program_holds_is_left_alone() {
         let dir = dir("locked");
         save_settings(
@@ -1259,6 +1261,32 @@ mod tests {
         assert!(!dir.root().join("settings.json.bad").exists());
         assert!(!load_settings(&dir).show_pill, "the file is still there");
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: recording R28
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_advisory_locks_do_not_hide_readable_settings() {
+        let dir = dir("advisory-lock");
+        save_settings(
+            &dir,
+            &Settings {
+                show_pill: false,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        let path = dir.root().join("settings.json");
+        let saved = std::fs::read(&path).unwrap();
+        let other = std::fs::File::open(&path).unwrap();
+        other.lock().unwrap();
+        let read = load_settings(&dir);
+        assert!(!read.unreadable);
+        assert!(!read.show_pill);
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        assert!(!dir.root().join("settings.json.bad").exists());
+        drop(other);
+        let _ = std::fs::remove_dir_all(dir.root());
     }
 
     // spec: recording R43

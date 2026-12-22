@@ -132,6 +132,7 @@ mod tests {
 
     // spec: setup R7
     #[test]
+    #[cfg(windows)]
     fn a_state_another_program_holds_for_a_moment_is_still_read() {
         use std::os::windows::fs::OpenOptionsExt;
         let tmp = TempDir::new("state-held");
@@ -158,6 +159,7 @@ mod tests {
 
     // spec: setup R7
     #[test]
+    #[cfg(windows)]
     fn a_state_held_past_the_wait_is_an_error_and_left_as_it_is() {
         use std::os::windows::fs::OpenOptionsExt;
         let tmp = TempDir::new("state-held-long");

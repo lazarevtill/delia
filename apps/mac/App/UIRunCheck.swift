@@ -115,6 +115,7 @@ struct UICheckConfig: Decodable {
         try await brief()
         try await meetings(count: count)
         try await notification()
+        try await onThisMac()
         try menu()
         try await auto() // last, so no step before it sees an automatic run
         if !unplain.isEmpty {
@@ -1105,6 +1106,96 @@ struct UICheckConfig: Decodable {
         try await until("ask-call-closed") { runtime.library.askOpen == nil && ask.answers[.call(id)] == nil }
     }
 
+    // MARK: On this Mac
+
+    /// On this Mac (summary R28 to R30) over the check launch's stand-in, which downloads nothing and starts no program: the Mac
+    /// made one that lists it, Settings › Summaries lists it first and, chosen, says nothing is sent and how far its file's
+    /// download is, at the stand-in's fixed share, with its bar; a note's Write summary waits with how far and Cancel; Ask on
+    /// Home shows that sentence in place of its field; a call says the download waits and a clicked run waits for its end; the
+    /// file landed says it can write, with Remove, and Ask names this Mac; Remove chooses Apple Intelligence again.
+    private func onThisMac() async throws {
+        step = "on-this-mac"
+        let engines = runtime.engines, local = runtime.onThisMac, work = runtime.settingsWork, runner = runtime.summaries
+        guard let held = runtime.heldOnThisMac, let model = engines.local?.model as? FakeTextModel, model.engine == SummaryEngines.delia else {
+            throw UICheckFailure.step("on-this-mac-stand-in")
+        }
+        try require(!engines.list.contains { $0.id == SummaryEngines.delia }, "on-this-mac-unlisted")
+        local.listed = true
+        try require(engines.list.first?.id == SummaryEngines.delia, "on-this-mac-first")
+        showSettings(try await settingsAction())
+        let settings = try await settingsOpened()
+        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        work.run { await engines.choose(SummaryEngines.delia) }
+        let size = local.size, done = Int64(Double(size) * held.share)
+        let downloading = S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(size))
+        try await until("on-this-mac-chosen") {
+            held.downloading && shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), downloading)
+                && read(accessibilityNodes(settings)).contains { $0.role == "AXProgressIndicator" }
+        }
+        try require(!shows(settings, S.summaryCheckNamedLocalMac()), "on-this-mac-no-test-yet")
+        try require(scrollToAccessibilityElement(settings, label: S.summaryEngineMac()), "on-this-mac-scroll")
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac.png"))
+        // A note's Write summary waits while the file downloads, saying how far, with Cancel.
+        let id = String(config.uiNotes * 1000)
+        show()
+        await runtime.library.select(id)
+        guard let w = window() else { throw UICheckFailure.step("on-this-mac-window") }
+        try await until("on-this-mac-note") { UIRunCheckRules.shows(nodes(), S.summaryWriteMac()) }
+        try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "on-this-mac-write")
+        let preparing = S.summaryLocalPreparingMac(String(done * 100 / size))
+        try await until("on-this-mac-preparing") { UIRunCheckRules.shows(nodes(), preparing) && UIRunCheckRules.shows(nodes(), S.summaryCancel()) }
+        try await images(w, "note-on-this-mac")
+        // Ask on Home shows Settings' sentence in place of its field and Ask.
+        runtime.library.selection = .page(.home)
+        try await until("on-this-mac-ask-waits") {
+            let all = nodes()
+            return UIRunCheckRules.shows(all, downloading) && !all.contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() }
+        }
+        try windowImage(w).write(to: report.appending(path: "home-ask-on-this-mac-waits.png"))
+        // A call: the download waits for its end, and the clicked run for the call's.
+        let detection = runtime.detection
+        detection.follow(true)
+        runtime.checkMicrophone?.tell?([detection.rules.apps[0].processes[0]])
+        try await until("on-this-mac-call") {
+            runtime.transcription.callOn && local.call && !held.downloading && shows(settings, S.summaryLocalCallMac(SetupController.gigabytesText(size)))
+        }
+        await runtime.library.select(id)
+        try await until("on-this-mac-call-wait") {
+            runner.running[id]?.phase == .waiting(.call) && UIRunCheckRules.shows(nodes(), S.summaryLocalCallWaitMac())
+        }
+        try await images(w, "note-on-this-mac-call")
+        detection.follow(false)
+        try await until("on-this-mac-call-ended") { !runtime.transcription.callOn && runtime.island.prompt == nil && held.downloading }
+        // The file lands: the clicked run writes, Settings says it can write, with Remove, and Ask names this Mac.
+        held.land()
+        try await until("on-this-mac-written") { runner.running[id] == nil && model.requests.count == 1 && UIRunCheckRules.shows(nodes(), S.summaryRewrite()) }
+        try await until("on-this-mac-ready") {
+            shows(settings, S.summaryLocalReadyMac(SetupController.gigabytesText(size)), S.summaryLocalRemove(), S.summaryCheckNamedLocalMac())
+        }
+        _ = scrollToAccessibilityElement(settings, label: S.summaryEngineMac())
+        // Test, through its own press, names this Mac as the place Delia writes.
+        try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedLocalMac(), after: S.summarySettingsHeadingMac()), "on-this-mac-test")
+        try await until("on-this-mac-tested") { shows(settings, S.summaryCheckOkLocalMac()) }
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac-ready.png"))
+        runtime.library.selection = .page(.home)
+        try await until("on-this-mac-ask") {
+            guard let plan = runtime.ask.plans[.calls], plan.blocked == nil, plan.target == .local else { return false }
+            return UIRunCheckRules.shows(nodes(), S.askOnThisMacMac(String(plan.ids.count)))
+        }
+        try windowImage(w).write(to: report.appending(path: "home-ask-on-this-mac.png"))
+        // Remove, through its own press: the file goes, the program ends, and Apple Intelligence is chosen.
+        await frame(settings)
+        try require(pressAccessibilityElement(settings, label: S.summaryLocalRemove(), after: S.summarySettingsHeadingMac()), "on-this-mac-remove")
+        try await until("on-this-mac-removed") {
+            engines.chosen.id == SummaryEngines.apple && !local.inPlace && held.steps.suffix(3) == ["stop", "remove", "open"] && shows(settings, S.summaryAppleStays())
+        }
+        settings.performClose(nil)
+        try await until("on-this-mac-close") { settingsWindow() == nil }
+        local.listed = false
+    }
+
     // MARK: Search
 
     /// A search set on Notes narrows the list and shows in the toolbar's field; closing the window lets the kept text go,
@@ -1127,6 +1218,7 @@ struct UICheckConfig: Decodable {
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
+        if let w = window() { try await sized(w, "notes") }
         // The person filter (search R2): the renamed note's person, in the list read as the filter opens and picked as the
         // picker's selection sets it, with no menu opened, narrows the list to that note.
         guard let id = runtime.library.rows.first(where: { $0.header.title == found })?.id else { throw UICheckFailure.step("search-person-note") }
@@ -1289,6 +1381,7 @@ struct UICheckConfig: Decodable {
         try await until("calendar-record-free") { records.allSatisfy { enabled($0) == true } }
         try accessibilityTree(w).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "home-meetings.png"))
+        try await sized(w, "home")
         // The meeting a recording took, brought to a note of the check folder: its People show the meeting's people.
         let id = String(count * 1000), taken = try runtime.calendar.events.first { $0.title == sync } ?? { throw UICheckFailure.step("calendar-event") }()
         await runtime.people.take(id, event: taken).value
@@ -1474,6 +1567,7 @@ struct UICheckConfig: Decodable {
         let reads = pageReads()
         calendar.windowOnScreen = false; calendar.windowOnScreen = true // the window comes back
         try await until("meetings-reread") { pageReads() == reads + 1 }
+        try await sized(w, "meetings", wide: true)
         try require(pressAccessibilityElement(w, label: S.islandOpen()), "meetings-open-note")
         try await until("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
         // Not asked, then refused: one sentence with its one button, which only a click presses.
@@ -1653,6 +1747,25 @@ struct UICheckConfig: Decodable {
     private func sprung(_ panel: NSWindow) async throws {
         try await Task.sleep(for: .milliseconds(2 * runtime.island.presence.island.springResponseMs))
         await frame(panel)
+    }
+    /// The check launch's own window drawn at its smallest size as `<name>-small.png` and, with `wide`, as wide as its screen
+    /// shows as `<name>-wide.png`, each once the window has that size, then set back to the frame it had.
+    private func sized(_ w: NSWindow, _ name: String, wide: Bool = false) async throws {
+        let before = w.frame
+        func draw(_ size: NSSize, _ suffix: String) async throws {
+            try await until("\(name)-\(suffix)") { w.contentView?.frame.size == size }
+            await frame(w); await frame(w)
+            try windowImage(w).write(to: report.appending(path: "\(name)-\(suffix).png"))
+        }
+        let smallest = w.contentMinSize // as the hosting view wrote it from the pages' smallest size
+        w.setContentSize(smallest)
+        try await draw(smallest, "small")
+        if wide, let screen = w.screen?.visibleFrame {
+            w.setFrame(NSRect(x: screen.minX, y: before.minY, width: screen.width, height: before.height), display: true)
+            try await draw(w.frame.size, "wide")
+        }
+        w.setFrame(before, display: true)
+        try await until("\(name)-size-back") { w.frame == before }
     }
     /// A rendered-frame barrier: the window draws what it has, then one main-queue turn passes.
     private func frame(_ target: NSWindow? = nil) async {

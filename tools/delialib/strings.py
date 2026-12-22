@@ -73,7 +73,17 @@ def _problems(catalog):
                 or len(set(platforms)) != len(platforms)
                 or any(p not in ("windows", "mac") for p in platforms)):
             errors.append(f"{key}: platforms must be a non-empty unique list of windows and mac")
-        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES) - {"platforms"})]
+        errors += [f"{key}: unknown language {lang}" for lang in sorted(set(entry) - set(LANGUAGES) - {"platforms", "linux"})]
+        if "linux" in entry:
+            override = entry["linux"]
+            if not isinstance(override, dict):
+                errors.append(f"{key}: Linux copy must map each language to its text")
+            else:
+                errors += [f"{key}: Linux copy has unknown language {lang}" for lang in sorted(set(override) - set(LANGUAGES))]
+                translated = {lang: override.get(lang) for lang in LANGUAGES}
+                errors += [f"Linux {error}" for error in _problems({"languages": LANGUAGES, "strings": {key: translated}})]
+                if isinstance(entry.get("en"), str) and isinstance(override.get("en"), str) and _holes(entry["en"]) != _holes(override["en"]):
+                    errors.append(f"{key}: Linux placeholders differ from the shared text")
         holes = {}
         for lang in LANGUAGES:
             text = entry.get(lang)
@@ -193,14 +203,10 @@ enum S {
     }
 """
 
-RUST_PRELUDE = """#[rustfmt::skip] // the generator owns the layout
+RUST_PRELUDE = """mod locale;
+
+#[rustfmt::skip] // the generator owns the layout
 pub mod s {
-    use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
-
-    /// The primary language ids of Russian and Spanish; the low 10 bits of a language id.
-    const RUSSIAN: u16 = 0x19;
-    const SPANISH: u16 = 0x0a;
-
     /// The catalog's languages, English first.
     pub const LANGUAGES: [&str; 3] = ["en", "ru", "es"];
 
@@ -209,11 +215,11 @@ pub mod s {
         static EACH: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     }
 
-    /// The language `choose` set, as its place in `LANGUAGES` plus one; 0 for Windows' own.
+    /// The language `choose` set, as its place in `LANGUAGES` plus one; 0 for the OS language.
     static CHOSEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever
-    /// Windows' own: for a rule that must know a text in every language, as Delia's own titles.
+    /// the OS language: for a rule that must know a text in every language, as Delia's own titles.
     pub fn each<T>(text: impl Fn() -> T) -> [T; 3] {
         LANGUAGES.map(|lang| {
             EACH.with(|each| each.set(Some(lang)));
@@ -224,7 +230,7 @@ pub mod s {
     }
 
     /// The language the user chose in Settings: from now on every accessor, on every thread, speaks `language` when it
-    /// is one of `LANGUAGES`, and Windows' own for none or any other.
+    /// is one of `LANGUAGES`, and the OS language for none or any other.
     pub fn choose(language: Option<&str>) {
         let place = LANGUAGES.iter().position(|lang| Some(*lang) == language);
         CHOSEN.store(place.map_or(0, |i| i + 1), std::sync::atomic::Ordering::Relaxed);
@@ -237,13 +243,7 @@ pub mod s {
         if let Some(chosen) = CHOSEN.load(std::sync::atomic::Ordering::Relaxed).checked_sub(1) {
             return LANGUAGES[chosen];
         }
-        // SAFETY: the call takes no arguments and cannot fail.
-        let id = unsafe { GetUserDefaultUILanguage() };
-        match id & 0x3ff {
-            RUSSIAN => "ru",
-            SPANISH => "es",
-            _ => "en",
-        }
+        super::locale::language()
     }
 
     fn pick(en: &'static str, ru: &'static str, es: &'static str) -> &'static str {
@@ -320,7 +320,11 @@ def _ts(items):
         params = _arguments(count, lambda i: f"a{i}: string")
         value = f"fill(pick(en, ru, es), [{_arguments(count, lambda i: f'a{i}')}])" if count else "pick(en, ru, es)"
         out += [f"  {camel(key)}({params}): string {{"]
-        out += [f"    const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
+        if "linux" in texts:
+            out += ['    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";']
+            out += [f"    const {lang} = linux ? {_lit(texts['linux'][lang])} : {_lit(texts[lang])};" for lang in LANGUAGES]
+        else:
+            out += [f"    const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
         out += [f"    return {value};", "  },"]
     return out + ["};"]
 
@@ -344,7 +348,12 @@ def _rust(items):
         params = _arguments(count, lambda i: f"a{i}: &str")
         value = f"fill(pick(en, ru, es), &[{_arguments(count, lambda i: f'a{i}')}])" if count else "pick(en, ru, es).to_string()"
         out += [f"    pub fn {snake(key)}({params}) -> String {{"]
-        out += [f"        let {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
+        if "linux" in texts:
+            out += [f'        let {lang} = if cfg!(target_os = "linux") {{ {_lit(texts["linux"][lang])} }} else {{ {_lit(texts[lang])} }};'
+                    if texts["linux"][lang] != texts[lang] else f"        let {lang} = {_lit(texts[lang])};"
+                    for lang in LANGUAGES]
+        else:
+            out += [f"        let {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
         out += [f"        {value}", "    }", ""]
     return out + RUST_TEST + ["}"]
 
@@ -352,7 +361,7 @@ def _rust(items):
 def _render(catalog):
     """Render only each platform's entries; unscoped entries retain their old byte-for-byte output."""
     def items(platform):
-        return [(key, {lang: entry[lang] for lang in LANGUAGES}, len(_holes(entry["en"])))
+        return [(key, {field: entry[field] for field in [*LANGUAGES, "linux"] if field in entry}, len(_holes(entry["en"])))
                 for key, entry in catalog["strings"].items()
                 if platform in entry.get("platforms", ["windows", "mac"])]
     outputs = ((TS, _ts(items("windows"))), (RUST, _rust(items("windows"))),

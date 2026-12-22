@@ -12,6 +12,7 @@ use crate::device::{choices, chosen_microphone, current_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
 use crate::ring::{Packet, Ring};
 use crate::{DeviceWatch, SAMPLE_RATE, Source, WavWriter, config, lock};
+use delia_core::clock::Instant;
 use delia_core::log::log;
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
@@ -19,7 +20,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct TrackStatus {
@@ -693,11 +694,12 @@ mod tests {
     use crate::ring::Ring;
     use crate::wav::temp_path;
     use crate::{SAMPLE_RATE, Source, config, read_wav};
+    use delia_core::clock::Instant;
     use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// Queues samples as the audio thread does, but waiting while the writer makes room, as no test drops audio.
     fn send(track: &Track, samples: &[f32], at: Duration) {
@@ -860,6 +862,7 @@ mod tests {
     }
 
     // spec: recording R13 R17
+    #[cfg(windows)]
     #[test]
     fn a_failed_write_loses_only_its_own_audio_and_the_timeline_holds() {
         let path = temp_path("write-fails.wav");
@@ -1598,7 +1601,16 @@ mod tests {
         }
         // Loopback delivers nothing while nothing plays: the timeline fills this gap with silence (R13).
         std::thread::sleep(Duration::from_millis(500));
+        #[cfg(windows)]
         let device = crate::current_device(Source::System).expect("a playback device");
+        #[cfg(target_os = "linux")]
+        let device = {
+            use cpal::traits::HostTrait;
+            cpal::host_from_id(cpal::HostId::PulseAudio)
+                .unwrap()
+                .default_output_device()
+                .expect("a playback device")
+        };
         let supported = device.default_output_config().expect("the playback format");
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();

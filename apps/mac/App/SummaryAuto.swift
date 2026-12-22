@@ -49,7 +49,7 @@ enum AutoWait: Equatable { case call, queue }
               case .success(let snapshot) = engines.snapshot() else { return nil }
         // shortcut: the model's state is read, not observed, so Apple Intelligence turned off during a call leaves an open page's
         // line until the call ends or the page shows again; observe the state if that ever matters.
-        if case .apple(let model) = snapshot, model.state != .ready { return nil }
+        if case .onDevice(let model) = snapshot, model.state != .ready, model.state != .call { return nil }
         if call() && snapshot.onThisMac { return .call }
         return index > 0 || (active.map { $0.id != id } ?? false) ? .queue : nil
     }
@@ -64,7 +64,7 @@ enum AutoWait: Equatable { case call, queue }
     /// The note being admitted or written, its gate, the count of moves when it was admitted, why it was stopped first, whether
     /// Apple's model writes it, and whether a stop that takes it off the queue came, also after a call's; observed, as a page's
     /// `wait` reads it.
-    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, apple: Bool, left: Bool)?
+    private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, owed: Bool, left: Bool)?
     /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
     @ObservationIgnored private var busy: Set<String> = []
     @ObservationIgnored private var opened = false
@@ -93,7 +93,7 @@ enum AutoWait: Equatable { case call, queue }
         kept = settings.value.summaryAutoWaiting
         let now = consent(), sorted = Task { true } // sorted at their ready save
         var listed = Set<String>()
-        for id in kept where now.engine == SummaryEngines.apple && listed.insert(id).inserted { entries[id] = (now, sorted, retries); waiting.append(id) }
+        for id in kept where Self.sendsNothing(now.engine) && listed.insert(id).inserted { entries[id] = (now, sorted, retries); waiting.append(id) }
         keepOwed()
     }
 
@@ -178,8 +178,8 @@ enum AutoWait: Equatable { case call, queue }
         if closed {
             guard engines.consents != consentsAtQuit else { return }
         } else {
-            if let active, active.apple, !active.left { owed.append(active.id); listed.insert(active.id) }
-            for id in waiting where entries[id]?.ticket.engine == SummaryEngines.apple && listed.insert(id).inserted { owed.append(id) }
+            if let active, active.owed, !active.left { owed.append(active.id); listed.insert(active.id) }
+            for id in waiting where Self.sendsNothing(entries[id]?.ticket.engine) && listed.insert(id).inserted { owed.append(id) }
         }
         guard owed != kept else { return }
         kept = owed
@@ -224,11 +224,11 @@ enum AutoWait: Equatable { case call, queue }
             guard let entry = entries[id], holds(entry.ticket), case .success(let snapshot) = engines.snapshot() else { drop(id); continue }
             if call() && snapshot.onThisMac { break }
             if busy.contains(id) { listen(true, busy: true); return }
-            if case .apple(let model) = snapshot {
+            if case .onDevice(let model) = snapshot {
                 switch model.state {
                 case .ready: break
                 case .unsupportedMac: pauseFor(.model(.unsupportedMac), by: snapshot.writer, moves: engines.moves); continue
-                case .off, .downloading: listen(true, busy: false); return
+                case .off, .downloading, .call: listen(true, busy: false); return
                 }
             }
             listen(false)
@@ -241,7 +241,7 @@ enum AutoWait: Equatable { case call, queue }
     /// checked again, then its run started with the engine its ticket names.
     private func admit(_ id: String, _ entry: Entry) {
         let gate = RunGate()
-        active = (id, gate, engines.moves, nil, entry.ticket.engine == SummaryEngines.apple, false)
+        active = (id, gate, engines.moves, nil, Self.sendsNothing(entry.ticket.engine), false)
         waiting.removeFirst(); entries[id] = nil
         Task {
             _ = await entry.sorted.value
@@ -276,17 +276,20 @@ enum AutoWait: Equatable { case call, queue }
         case .again:
             // A model that answered busy, off or getting ready while its state reads ready waits for a later event, never a loop.
             back(true, entry.tries)
-            if case .apple(let model)? = snapshot, model.state == .ready { busy.insert(id) }
+            if case .onDevice(let model)? = snapshot, model.state == .ready { busy.insert(id) }
         case .failed(let problem):
             if let snapshot, Self.pauses(problem), done.moves == engines.moves { pauseFor(problem, by: snapshot.writer, moves: done.moves) }
         }
         pump()
     }
-    /// Ruling 7: a failure every later run would repeat.
+    /// R24: an engine on this Mac that sends nothing, Apple's model or On this Mac, whose notes are kept across a quit.
+    static func sendsNothing(_ engine: String?) -> Bool { engine == SummaryEngines.apple || engine == SummaryEngines.delia }
+    /// Ruling 7: a failure every later run would repeat; On this Mac's program missing or damaged, or failing to start on the
+    /// processor too (R26, R28).
     static func pauses(_ problem: SummaryProblem) -> Bool {
         switch problem {
         case .engine(.unauthorized, _), .engine(.notFound, _), .engine(.insecure, _), .keyHost, .noKey, .keychain, .url, .template,
-             .model(.instructionsTooLong), .model(.unsupportedMac): true
+             .model(.instructionsTooLong), .model(.unsupportedMac), .model(.program), .model(.start): true
         default: false
         }
     }
@@ -305,7 +308,7 @@ enum AutoWait: Equatable { case call, queue }
             if let becameActive { NotificationCenter.default.removeObserver(becameActive); self.becameActive = nil }
             return
         }
-        guard listening == nil, case .success(.apple(let model)) = engines.snapshot() else { return }
+        guard listening == nil, case .success(.onDevice(let model)) = engines.snapshot() else { return }
         listening = Task { [weak self] in
             var first = true
             for await state in model.states {

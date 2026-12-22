@@ -2,6 +2,8 @@
 
 Understand what stays local, what leaves the computer, and what triggers a request. Start in `apps/windows/crates/delia-net/` and `apps/mac/Packages/DeliaKit/Sources/DeliaNet/`.
 
+Linux uses the same Rust network and consent boundaries as Windows. Credentials live in Secret Service; FFmpeg only receives local file/pipe protocols; bundled fonts make no CDN requests. Flatpak grants specific audio, network, display and keyring capabilities without home/host filesystem access. [Linux](../platforms/linux.md#flatpak-boundaries) records the sandbox and desktop limitations.
+
 Recording and speech recognition run locally. This does not make every feature offline: model downloads and Windows calendar reads use the network; selected AI engines and a configured webhook can receive content after the user acts, and the summary engine also when a note is ready, while its automatic summaries switch is on; on the Mac, Apple's on-device model, the default, sends nothing. A connected MCP client can independently send data to its own provider. Neither app checks for updates. Use the destination list below to verify the exact fields and trigger, not the name of a feature.
 
 ## Destinations

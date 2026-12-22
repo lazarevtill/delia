@@ -176,6 +176,7 @@ fn work(app: &AppHandle) {
 }
 
 /// The copies run at background priority, so Stop, the transcription and the note becoming ready never wait for one.
+#[cfg(windows)]
 fn background() {
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
@@ -361,6 +362,7 @@ fn write_copy(
 
 /// R47: moves `temp` to the first free name of `base` in `folder`, never replacing a file there. The move takes both
 /// paths in their extended-length form, as a folder's path and a title together may be longer than Windows' short paths.
+#[cfg(windows)]
 fn publish(temp: &Path, folder: &Path, base: &str) -> io::Result<PathBuf> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
@@ -474,10 +476,7 @@ pub fn audio_copy_get(state: State<NotesState>) -> CopyView {
 /// order, into it. A cancel changes nothing.
 #[tauri::command]
 pub async fn audio_copy_choose(app: AppHandle) -> Result<CopyView, String> {
-    let owner = app
-        .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map_or(0, |hwnd| hwnd.0 as isize);
+    let owner = crate::dialog_owner(&app);
     let chosen = tauri::async_runtime::spawn_blocking(move || crate::import::choose_folder(owner))
         .await
         .map_err(|e| e.to_string())??;
@@ -564,6 +563,55 @@ pub fn audio_copy_retry(app: AppHandle, state: State<NotesState>, id: String) {
     let _ = app.emit("notes-changed", &Changed { id: &id });
 }
 
+#[cfg(target_os = "linux")]
+fn background() {
+    crate::system::background();
+}
+
+#[cfg(target_os = "linux")]
+fn publish(temp: &Path, folder: &Path, base: &str) -> io::Result<PathBuf> {
+    // RENAME_NOREPLACE publishes atomically on FAT/exFAT too, where hard links do not exist.
+    // Both paths belong to the chosen folder; an existing destination is never replaced.
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let source = CString::new(temp.as_os_str().as_bytes())?;
+    for number in 1..=10_000u32 {
+        let name = if number == 1 {
+            format!("{base}.m4a")
+        } else {
+            format!("{base} {number}.m4a")
+        };
+        let destination = folder.join(name);
+        let target = CString::new(destination.as_os_str().as_bytes())?;
+        // SAFETY: both C strings remain live for this call; no pointers escape.
+        let result = unsafe {
+            libc::renameat2(
+                libc::AT_FDCWD,
+                source.as_ptr(),
+                libc::AT_FDCWD,
+                target.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        match if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        } {
+            Ok(()) => {
+                std::fs::File::open(folder)?.sync_all()?;
+                return Ok(destination);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every name is taken",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -610,8 +658,16 @@ mod tests {
         let name = copy_name(&long, "2026-12-02 10:30", "Delia");
         let title = name.strip_suffix(" 2026-12-02 10.30").unwrap();
         assert_eq!(title.len(), 200);
-        assert_eq!(folder_name("D:\\Calls\\Audio"), "Audio");
-        assert_eq!(folder_name("E:\\"), "E:\\");
+        #[cfg(windows)]
+        {
+            assert_eq!(folder_name("D:\\Calls\\Audio"), "Audio");
+            assert_eq!(folder_name("E:\\"), "E:\\");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(folder_name("/home/test/Calls/Audio"), "Audio");
+            assert_eq!(folder_name("/"), "/");
+        }
     }
 
     // spec: recording R47

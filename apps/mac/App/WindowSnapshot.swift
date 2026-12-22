@@ -71,6 +71,16 @@ struct AccessibilityNode: Equatable {
     _ = target.perform(NSSelectorFromString("accessibilityPerformPress")) // it returns a BOOL, never an object to read
     return true
 }
+/// Scrolls the window's largest scroll view so the first element labelled `label` shows, as a reader scrolls to it, for a
+/// picture; false when there is none. No event is posted.
+@MainActor func scrollToAccessibilityElement(_ window: NSWindow, label: String) -> Bool {
+    func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+    guard let element = accessibilityElement(window, label: label, after: nil) as? NSAccessibilityElementProtocol,
+          let scroll = window.contentView.map(scrolls)?.max(by: { $0.frame.height < $1.frame.height }), let document = scroll.documentView
+    else { return false }
+    document.scrollToVisible(document.convert(window.convertFromScreen(element.accessibilityFrame()), from: nil))
+    return true
+}
 /// The first element labelled `label` that `take` accepts, after the first node labelled or reading `after` when one is given.
 @MainActor private func accessibilityElement(_ window: NSWindow, label: String, role: String? = nil, after: String?,
                                              where take: (NSObject) -> Bool = { _ in true }) -> NSObject? {

@@ -375,6 +375,7 @@ fn no_words_give_a_ready_note_with_no_lines() {
 }
 
 /// The calling thread's priority, and whether it runs with EcoQoS.
+#[cfg(windows)]
 fn thread_power() -> (i32, bool) {
     use windows_sys::Win32::System::Threading::{
         GetCurrentThread, GetThreadInformation, GetThreadPriority,
@@ -406,6 +407,7 @@ fn thread_power() -> (i32, bool) {
 }
 
 // spec: recording R38
+#[cfg(windows)]
 #[test]
 fn the_run_after_stop_goes_at_low_priority() {
     use windows_sys::Win32::System::Threading::{
@@ -1883,21 +1885,33 @@ fn my_notes_that_cannot_be_saved_leave_the_note_as_it_was() {
     let notes = open(store, FakeEngines::new());
     assert!(notes.wait_idle(IDLE));
 
-    // The note file is read-only: the save cannot replace it.
+    // Windows refuses replacing a read-only file; Unix rename checks its parent folder instead.
     let file = root.join(&id).join("note.json");
     let writable = std::fs::metadata(&file).unwrap().permissions();
     let mut read_only = writable.clone();
     read_only.set_readonly(true);
     std::fs::set_permissions(&file, read_only).unwrap();
-    assert!(matches!(
-        notes.set_my_notes(&id, "lost?".into()),
-        Err(ActionError::SaveFailed(_))
-    ));
-    assert_eq!(
-        notes.get(&id).unwrap().my_notes,
-        "saved",
-        "the note keeps the saved text"
-    );
+    #[cfg(windows)]
+    {
+        assert!(matches!(
+            notes.set_my_notes(&id, "lost?".into()),
+            Err(ActionError::SaveFailed(_))
+        ));
+        assert_eq!(
+            notes.get(&id).unwrap().my_notes,
+            "saved",
+            "the note keeps the saved text"
+        );
+    }
+    #[cfg(target_os = "linux")]
+    {
+        notes.set_my_notes(&id, "updated".into()).unwrap();
+        assert_eq!(
+            on_disk(&root, &id).my_notes,
+            "updated",
+            "Unix atomically replaces the read-only inode"
+        );
+    }
     std::fs::set_permissions(&file, writable).unwrap();
 
     // R15: the note file became a folder, which can't be read: a ready note is not held, so it shows nothing and

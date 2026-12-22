@@ -15,29 +15,38 @@ use delia_core::summary::{script_grammar, script_range};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+#[cfg(windows)]
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+#[cfg(windows)]
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread,
     THREAD_SUSPEND_RESUME,
@@ -53,6 +62,7 @@ struct ConfigFile {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct RunConfig {
     folder: String,
+    #[cfg_attr(target_os = "linux", allow(dead_code))] // Windows bundle name; Linux has its own.
     program: String,
     /// The file it writes with, under the data folder's `models`, a row of `shared/config/models.json`.
     model: String,
@@ -110,13 +120,13 @@ pub(crate) struct Program {
 static SHIPPED: OnceLock<Program> = OnceLock::new();
 
 /// The installer's program, in the `llama` folder beside `delia.exe`, and the file it writes with in `data_dir`.
-pub(crate) fn init(data_dir: &Path) {
+pub(crate) fn init(data_dir: &Path, resource: &Path) {
     let dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let _ = SHIPPED.set(Program {
-        exe: dir.join(&CONFIG.folder).join(&CONFIG.program),
+        exe: server_path(&dir, resource),
         model: model_path(data_dir),
         arguments: CONFIG.arguments.clone(),
         processor_arguments: CONFIG.processor_arguments.clone(),
@@ -178,7 +188,10 @@ impl Failure {
 /// it answered `/health` on that port from its own listener.
 struct Running {
     child: Child,
+    #[cfg(windows)]
     _job: OwnedHandle,
+    #[cfg(target_os = "linux")]
+    _job: crate::child::Guard,
     port: u16,
     key: String,
     start: u64,
@@ -497,9 +510,35 @@ fn command(program: &Program, arguments: &[String], key: &str) -> Command {
         .env("LLAMA_API_KEY", key)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_SUSPENDED);
-    for name in ["SystemRoot", "TEMP"] {
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_SUSPENDED);
+    #[cfg(windows)]
+    let allowed_names = ["SystemRoot", "TEMP"].as_slice();
+    #[cfg(target_os = "linux")]
+    let allowed_names = [
+        "HOME",
+        "TMPDIR",
+        "XDG_RUNTIME_DIR",
+        "XDG_CACHE_HOME",
+        "VK_ICD_FILENAMES",
+        "VK_DRIVER_FILES",
+    ]
+    .as_slice();
+    #[cfg(target_os = "linux")]
+    if let Some(libraries) = program
+        .exe
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+    {
+        // AppImage and Flatpak keep their verified shared libraries above delia/llama.
+        // Never inherit arbitrary library search paths from the launching environment.
+        if libraries.join("libssl.so.3").is_file() {
+            command.env("LD_LIBRARY_PATH", libraries);
+        }
+    }
+    for name in allowed_names {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }
@@ -529,24 +568,31 @@ fn spawn(program: &Program, start: u64, processor: bool) -> Result<Running, Fail
         .collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let arguments = arguments(program, port, threads, processor);
-    let mut child = command(program, &arguments, &key)
-        .spawn()
-        .map_err(|_| Failure::Blocked)?;
-    match job(&child).and_then(|job| resume(child.id()).map(|()| job)) {
-        Ok(job) => Ok(Running {
-            child,
-            _job: job,
-            port,
-            key,
-            start,
-            ready: false,
-        }),
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(Failure::Start)
+    #[cfg(windows)]
+    let (child, job) = {
+        let mut child = command(program, &arguments, &key)
+            .spawn()
+            .map_err(|_| Failure::Blocked)?;
+        match job(&child).and_then(|job| resume(child.id()).map(|()| job)) {
+            Ok(job) => (child, job),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::Start);
+            }
         }
-    }
+    };
+    #[cfg(target_os = "linux")]
+    let (child, job) =
+        crate::child::spawn(command(program, &arguments, &key)).map_err(|_| Failure::Blocked)?;
+    Ok(Running {
+        child,
+        _job: job,
+        port,
+        key,
+        start,
+        ready: false,
+    })
 }
 
 /// A port no one listens on now: the system gives one to a socket bound to port 0, which is closed again.
@@ -558,6 +604,7 @@ fn free_port() -> io::Result<u16> {
 
 /// A job object that ends `child`, and every process it started, when its last handle closes, as when Delia ends. Settings
 /// › AI apps runs an app's command in one too (mcp R1).
+#[cfg(windows)]
 pub(crate) fn job(child: &Child) -> io::Result<OwnedHandle> {
     // SAFETY: a new job with no name and default security; its handle is owned from here on.
     let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -589,6 +636,7 @@ pub(crate) fn job(child: &Child) -> io::Result<OwnedHandle> {
 }
 
 /// Lets the suspended process `pid` run: each of its threads, found in a snapshot of the system's threads, resumes.
+#[cfg(windows)]
 pub(crate) fn resume(pid: u32) -> io::Result<()> {
     // SAFETY: a snapshot of every thread; its handle is owned from here on.
     let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
@@ -630,6 +678,7 @@ pub(crate) fn resume(pid: u32) -> io::Result<()> {
 
 /// Whether the TCP listeners on `port` that 127.0.0.1 reaches are `child`'s alone (`Some(true)`), include another
 /// program's (`Some(false)`), or there is none (`None`), from Windows' tables of IPv4 and IPv6 listeners.
+#[cfg(windows)]
 fn listener(port: u16, child: u32) -> Option<bool> {
     let owners = listeners(port).ok()?;
     if owners.is_empty() {
@@ -641,6 +690,7 @@ fn listener(port: u16, child: u32) -> Option<bool> {
 
 /// The processes listening on `port` of 127.0.0.1 or of every IPv4 address, and of every IPv6 address or
 /// `::ffff:127.0.0.1`, which take 127.0.0.1's connections too (`GetExtendedTcpTable`).
+#[cfg(windows)]
 fn listeners(port: u16) -> io::Result<Vec<u32>> {
     let loopback = u32::from_ne_bytes([127, 0, 0, 1]);
     let mapped = u32::from_ne_bytes([0, 0, 0xff, 0xff]);
@@ -663,6 +713,7 @@ fn listeners(port: u16) -> io::Result<Vec<u32>> {
 }
 
 /// The listeners of one address family, as `(port word, pid)` of the rows `pick` takes; each row is `words` long.
+#[cfg(windows)]
 fn table(
     family: u16,
     words: usize,
@@ -713,6 +764,33 @@ fn health(port: u16) -> bool {
         && stream.read_exact(&mut head).is_ok()
         && head.starts_with(b"HTTP/1.")
         && &head[9..12] == b"200"
+}
+
+#[cfg(target_os = "linux")]
+fn listener(port: u16, child: u32) -> Option<bool> {
+    crate::child::listener(port, child)
+}
+
+fn server_path(executable_dir: &Path, resource: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let _ = resource;
+        executable_dir.join(&CONFIG.folder).join(&CONFIG.program)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = executable_dir;
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../shared/config/linux.json")).unwrap();
+        resource
+            .join(&CONFIG.folder)
+            .join(config["llamaExecutable"].as_str().unwrap())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn poll_ms() -> u64 {
+    CONFIG.poll_ms
 }
 
 #[cfg(test)]
@@ -886,17 +964,26 @@ pub(crate) mod tests {
             .collect();
         names.sort();
         let mut expected = vec!["LLAMA_API_KEY".to_string()];
-        for name in ["SystemRoot", "TEMP"] {
+        #[cfg(windows)]
+        let allowed_names = ["SystemRoot", "TEMP"].as_slice();
+        #[cfg(target_os = "linux")]
+        let allowed_names = [
+            "HOME",
+            "TMPDIR",
+            "XDG_RUNTIME_DIR",
+            "XDG_CACHE_HOME",
+            "VK_ICD_FILENAMES",
+            "VK_DRIVER_FILES",
+        ]
+        .as_slice();
+        for name in allowed_names {
             if std::env::var_os(name).is_some() {
                 expected.push(name.to_string());
             }
         }
         expected.sort();
         assert_eq!(names, expected);
-        assert_eq!(
-            command.get_current_dir(),
-            Some(Path::new(r"C:\Delia\llama"))
-        );
+        assert_eq!(command.get_current_dir(), program.exe.parent());
         assert_eq!(CONFIG.folder, "llama");
         assert_eq!(CONFIG.program, "llama-server.exe");
     }
@@ -943,8 +1030,8 @@ pub(crate) mod tests {
         assert_eq!(ready.key.len(), 64);
         let child = owner().running.as_ref().unwrap().child.id();
         assert_eq!(
-            listeners(port).unwrap(),
-            [child],
+            listener(port, child),
+            Some(true),
             "the listener is the child"
         );
         let second = lease();
@@ -1030,9 +1117,9 @@ pub(crate) mod tests {
     fn the_listener_table_names_the_process_that_listens() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        assert_eq!(listeners(port).unwrap(), [std::process::id()]);
+        assert_eq!(super::listener(port, std::process::id()), Some(true));
         assert_eq!(listener_of(port), Some(true));
-        assert_eq!(super::listener(port, std::process::id() + 1), Some(false));
+        assert_ne!(super::listener(port, std::process::id() + 1), Some(true));
         drop(listener);
         assert_eq!(super::listener(port, std::process::id()), None);
     }

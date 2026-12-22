@@ -343,6 +343,7 @@ fn unfit_now(data: &Path) -> Option<Unfit> {
 }
 
 /// Windows on ARM runs Delia emulated, where the program would be too slow.
+#[cfg(windows)]
 fn on_arm() -> bool {
     use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_ARM64;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
@@ -353,6 +354,7 @@ fn on_arm() -> bool {
 }
 
 /// The memory installed, in bytes; when Windows does not say, as much as can be, so nothing is refused for it.
+#[cfg(windows)]
 fn memory() -> u64 {
     use windows_sys::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
     let mut kilobytes = 0u64;
@@ -367,6 +369,7 @@ fn memory() -> u64 {
 /// Windows' connection cost: a fixed or variable cost, roaming, or over its data limit is metered; none when Windows
 /// does not say, as with no connection, which waits as a metered one does, until the next launch. The speech set that
 /// replaces an installed one waits the same way (speech R12).
+#[cfg(windows)]
 pub(crate) fn metered() -> Option<bool> {
     use windows::Networking::Connectivity::NetworkInformation;
     let cost = NetworkInformation::GetInternetConnectionProfile()
@@ -381,6 +384,7 @@ pub(crate) fn metered() -> Option<bool> {
 
 /// R30: a fixed or variable cost, roaming or over its data limit is metered, an unrestricted cost is not, and an
 /// unknown one is not known: no download for it either.
+#[cfg(windows)]
 fn cost_metered(
     kind: windows::Networking::Connectivity::NetworkCostType,
     roaming: bool,
@@ -704,6 +708,51 @@ pub fn summary_local_use(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Linux ships a native server for both supported architectures.
+#[cfg(target_os = "linux")]
+fn on_arm() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn memory() -> u64 {
+    // SAFETY: sysinfo fills this plain out structure.
+    let mut info: libc::sysinfo = unsafe { std::mem::zeroed() };
+    if unsafe { libc::sysinfo(&mut info) } == 0 {
+        info.totalram.saturating_mul(u64::from(info.mem_unit))
+    } else {
+        u64::MAX
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn metered() -> Option<bool> {
+    zbus::block_on(async {
+        if crate::system::flatpak() {
+            return ashpd::desktop::network_monitor::NetworkMonitor::new()
+                .await
+                .ok()?
+                .is_metered()
+                .await
+                .ok();
+        }
+        let connection = zbus::Connection::system().await.ok()?;
+        let network = zbus::Proxy::new(
+            &connection,
+            "org.freedesktop.NetworkManager",
+            "/org/freedesktop/NetworkManager",
+            "org.freedesktop.NetworkManager",
+        )
+        .await
+        .ok()?;
+        match network.get_property::<u32>("Metered").await.ok()? {
+            1 | 3 => Some(true),
+            2 | 4 => Some(false),
+            _ => None,
+        }
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -810,7 +859,9 @@ pub(crate) mod tests {
 
     // spec: summary R30
     #[test]
+    #[cfg(windows)]
     fn a_cost_windows_does_not_know_is_no_unmetered_connection() {
+        use super::cost_metered;
         use windows::Networking::Connectivity::NetworkCostType;
         assert_eq!(
             cost_metered(NetworkCostType::Unrestricted, false, false),

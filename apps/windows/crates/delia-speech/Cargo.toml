@@ -16,6 +16,7 @@ sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["stati
 [dev-dependencies]
 delia-audio = { path = "../delia-audio" }
 delia-store = { path = "../delia-store" }
+[target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [lints]

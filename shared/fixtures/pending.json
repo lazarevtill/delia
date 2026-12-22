@@ -6,19 +6,30 @@
     "mac"
   ],
   "mac-capture": [
-    "windows"
+    "windows",
+    "linux"
   ],
   "mac-live": [
-    "windows"
+    "windows",
+    "linux"
   ],
   "mac-note": [
-    "windows"
+    "windows",
+    "linux"
   ],
   "mac-transcript": [
-    "windows"
+    "windows",
+    "linux"
+  ],
+  "mcp-cache": [
+    "mac"
   ],
   "shortcuts": [
     "mac"
+  ],
+  "voices": [
+    "windows",
+    "linux"
   ],
   "windows-capture": [
     "mac"

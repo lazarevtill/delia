@@ -1,3 +1,4 @@
+#![cfg(windows)]
 // spec: recording R27
 // The end-to-end proof of the phase: the English reference, played aloud through the default playback device
 // while Delia records, comes back through capture, the pipeline and the saved note. No person and no desktop

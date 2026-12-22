@@ -24,8 +24,8 @@ import SwiftUI
 struct SummariesSection: View {
     let runtime: AppRuntime
     let drafts: SummaryDrafts
-    /// Apple's model's state while Settings shows.
-    @State private var apple: TextModelState = .ready
+    /// The state of the model on this Mac chosen, Apple's or On this Mac's, while Settings shows it.
+    @State private var local: TextModelState = .ready
     /// Advanced as the user left it for the engine shown; nil is its start, open for a server the user runs and closed for
     /// Claude and ChatGPT. Never saved.
     @State private var advanced: Bool?
@@ -51,9 +51,13 @@ struct SummariesSection: View {
             }
             .disabled(engines.busy)
             Text(S.summaryAutoChoiceMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if chosen.onDevice {
+            if chosen.id == SummaryEngines.delia {
+                // R29, R30: On this Mac: that nothing is sent, then its file's line.
+                Text(S.summaryOnThisMacMac()).fixedSize(horizontal: false, vertical: true)
+                OnThisMacLine(runtime: runtime, settings: true)
+            } else if chosen.onDevice {
                 // While Apple's model cannot write, why, in Settings' own words, in place of what it does.
-                switch apple {
+                switch local {
                 case .ready: Text(S.summaryAppleStays()).fixedSize(horizontal: false, vertical: true)
                 case .off:
                     Text(S.summaryAppleOffSettingsMac()).fixedSize(horizontal: false, vertical: true)
@@ -62,12 +66,13 @@ struct SummariesSection: View {
                     }
                 case .downloading: Text(S.summaryAppleDownloadingSettingsMac()).fixedSize(horizontal: false, vertical: true)
                 case .unsupportedMac: Text(S.summaryAppleUnsupportedSettingsMac()).fixedSize(horizontal: false, vertical: true)
+                case .call: EmptyView() // never Apple's own state
                 }
             } else {
                 server(chosen)
             }
-            // R13: Test, with Apple's model only while it can write, as the sentence above is the answer otherwise.
-            if !chosen.onDevice || apple == .ready {
+            // R13: Test, with a model on this Mac only while it can write, as the sentence above is the answer otherwise.
+            if !chosen.onDevice || local == .ready {
                 HStack {
                     Button(S.summaryCheckMac()) {
                         let shown = fields(chosen), test = engines.check(chosen.id, base: shown.base, model: shown.model)
@@ -75,7 +80,8 @@ struct SummariesSection: View {
                         Task { await test.value; testing = false }
                     }
                     .disabled(engines.busy)
-                    .accessibilityLabel(S.summaryCheckNamedMac(engineName(chosen.id))) // Webhook has a Test of its own
+                    // Webhook has a Test of its own; On this Mac is a place, not who writes.
+                    .accessibilityLabel(chosen.id == SummaryEngines.delia ? S.summaryCheckNamedLocalMac() : S.summaryCheckNamedMac(engineName(chosen.id)))
                     if testing {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
                         Text(S.summaryCheckingMac())
@@ -83,7 +89,9 @@ struct SummariesSection: View {
                 }
                 if !chosen.onDevice { Text(S.summaryCheckSendsMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
-            if engines.answer != nil { Text(S.summaryCheckOkMac(engineName(chosen.id))) } // never the AI's own word
+            if engines.answer != nil { // never the AI's own word
+                Text(chosen.id == SummaryEngines.delia ? S.summaryCheckOkLocalMac() : S.summaryCheckOkMac(engineName(chosen.id)))
+            }
             if !engines.message.isEmpty { Text(engines.message).fixedSize(horizontal: false, vertical: true) }
             if let detail = engines.detail {
                 Unfold(title: S.summaryCheckDetailMac(), open: saidOpen) { saidOpen.toggle() }
@@ -101,15 +109,16 @@ struct SummariesSection: View {
             .accessibilityLabel(S.summaryAutoMac())
             // R26: why automatic runs are paused, and that they go on once it is fixed.
             if let paused = runtime.auto.paused {
-                Text(paused.problem.words(engineName(paused.writer.engine), onThisMac: paused.writer.onThisMac).text)
+                Text(paused.problem.words(paused.writer.engine, onThisMac: paused.writer.onThisMac).text)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(S.summaryAutoPausedMac()).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .task(id: chosen.onDevice) {
-            // Apple's model's state, followed only while Settings shows Apple Intelligence.
-            guard chosen.onDevice else { return }
-            for await state in engines.model.states { apple = state }
+        .task(id: chosen.id) {
+            // The model's state, followed only while Settings shows Apple Intelligence or On this Mac.
+            guard let model = engines.onDevice(chosen.id) else { return }
+            local = model.state // never the last engine's state, so no Test shows for a moment
+            for await state in model.states { local = state }
         }
         .task { await engines.load() }
         // R16: a key typed for one engine is never saved for another, whether a switch is taken or not; the address and AI
@@ -206,5 +215,29 @@ struct SummariesSection: View {
     /// The address and AI the page shows for `engine`: as typed for it, else as saved.
     private func fields(_ engine: EngineView) -> (base: String, model: String) {
         if let typed = drafts.typed, typed.id == engine.id { (typed.base, typed.model) } else { (engine.base, engine.model) }
+    }
+}
+
+/// R30: On this Mac's line: its sentence, with a progress bar while its file downloads, and Remove, Download or Download
+/// anyway, whichever applies, in Settings; a note and Ask show the sentence and Download or Download anyway, or the button
+/// alone (`sentence` false).
+struct OnThisMacLine: View {
+    let runtime: AppRuntime
+    var settings = false, sentence = true
+    var body: some View {
+        let local = runtime.onThisMac, line = local.line
+        VStack(alignment: .leading, spacing: 6) {
+            if sentence { Text(onThisMacSentence(local)).fixedSize(horizontal: false, vertical: true) }
+            if settings, case .running(let done, let total) = line {
+                ProgressView(value: Double(done), total: Double(max(total, 1))).accessibilityLabel(onThisMacSentence(local))
+            }
+            switch line {
+            case .ready:
+                if settings { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await local.remove() } } }
+            case .metered: Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
+            case .idle, .space, .interrupted, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
+            case .running, .call: EmptyView()
+            }
+        }
     }
 }

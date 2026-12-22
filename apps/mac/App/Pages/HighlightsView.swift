@@ -32,7 +32,9 @@ struct HighlightsView: View {
                 .padding(.top, 8)
                 if let notice { Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
             }
+            .disclosureGroupStyle(FoldStyle())
             .padding(.horizontal).padding(.vertical, 8)
+            .background(Color(nsColor: .windowBackgroundColor)) // as Speaker insights' bar, so a line scrolled under it never shows through its words
         }
     }
     private func row(_ line: NoteLine, _ mark: Mark, fillers: [String]?, all: [NoteLine]) -> some View {

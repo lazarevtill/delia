@@ -171,7 +171,12 @@
 
   // Detection R6: each switch saves in the order clicked, as the pill's does; Record meetings automatically acts only
   // while detection is on, so it shows off and disabled while detection is off.
-  const switches = () => invoke<{ detect: boolean; record: boolean }>("detection_get");
+  let detectionAvailable = $state(true);
+  const switches = async () => {
+    const saved = await invoke<{ detect: boolean; record: boolean; available: boolean }>("detection_get");
+    detectionAvailable = saved.available !== false;
+    return saved;
+  };
   const detectSaved = pillSwitch(
     () => switches().then((saved) => saved.detect),
     (on) => invoke("detection_set", { on }),
@@ -536,12 +541,12 @@
         role="switch"
         aria-describedby="detect-meetings-detail"
         checked={detect === true}
-        disabled={detect === null}
+        disabled={detect === null || !detectionAvailable}
         onchange={(event) => switchDetect(event.currentTarget.checked)}
       />
       {S.settingsDetectMeetings()}
     </label>
-    <p class="detail" id="detect-meetings-detail">{S.settingsDetectMeetingsDetail()}</p>
+    <p class="detail" id="detect-meetings-detail">{detectionAvailable ? S.settingsDetectMeetingsDetail() : S.linuxDetectionUnavailable()}</p>
     <label>
       <input
         type="checkbox"

@@ -2,6 +2,8 @@
 
 Turn an existing audio or video file into a transcribed note. Start in `apps/windows/crates/delia-core/src/import.rs`.
 
+The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
+
 Use Import or drop a file into Delia. The selected media is decoded and enters the transcription queue; a missing transcript can mean the file is waiting, not that import failed. This feature does not record video calls.
 
 ## What the user sees

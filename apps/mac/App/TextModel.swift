@@ -40,11 +40,44 @@ struct SummaryMacConfig: Decodable, Sendable {
     let keyPages: [String: String]
 }
 
-/// Whether a model on this Mac can write now: `off` and `downloading` keep a run waiting, `unsupportedMac` fails it.
-enum TextModelState: Equatable, Sendable { case ready, off, downloading, unsupportedMac }
+/// Whether a model on this Mac can write now: `off`, `downloading` and, for On this Mac, `call` keep a run waiting,
+/// `unsupportedMac` fails it (summary R28, R30).
+enum TextModelState: Equatable, Sendable { case ready, off, downloading, unsupportedMac, call }
 
+/// Why a model on this Mac wrote nothing; On this Mac's own: a call cut the request (`call`), its program is missing or
+/// damaged (`program`), or it did not start on the processor either (`start`) (summary R28).
 enum TextModelFailure: String, Error, Sendable {
     case off, downloading, unsupportedMac, unsupportedLanguage, tooLong, instructionsTooLong, refused, cut, empty, busy, failed
+    case call, program, start
+}
+
+/// A model's state as it is set, and each change, for its readers (`TextModel.states`).
+final class ModelStates: Sendable {
+    private struct Box {
+        var state: TextModelState
+        var readers: [UUID: AsyncStream<TextModelState>.Continuation] = [:]
+    }
+    private let box: Mutex<Box>
+    init(_ state: TextModelState) { box = Mutex(Box(state: state)) }
+    var state: TextModelState { box.withLock { $0.state } }
+    /// The state when it is first read, then each state after it changed; it ends when its reader is cancelled.
+    var states: AsyncStream<TextModelState> {
+        let (stream, continuation) = AsyncStream.makeStream(of: TextModelState.self)
+        let id = UUID()
+        continuation.onTermination = { [weak self] _ in _ = self?.box.withLock { $0.readers.removeValue(forKey: id) } }
+        box.withLock { box in
+            box.readers[id] = continuation
+            continuation.yield(box.state)
+        }
+        return stream
+    }
+    func set(_ state: TextModelState) {
+        box.withLock { box in
+            guard box.state != state else { return }
+            box.state = state
+            for reader in box.readers.values { reader.yield(state) }
+        }
+    }
 }
 
 /// One point of a part's or a round's notes: the time it first came up, as the transcript writes it, and one sentence.
@@ -62,6 +95,8 @@ func noteText(_ points: [NotePoint]) -> String {
 
 /// A model that writes on this Mac: Apple's (`AppleTextModel`), or `FakeTextModel` in tests and check launches.
 protocol TextModel: Sendable {
+    /// The engine it is, as a saved answer and a run's problem name it: `apple` (summary R12).
+    var engine: String { get }
     var state: TextModelState { get }
     /// The state when it is first read, then each state after it changed; it ends when its reader is cancelled.
     var states: AsyncStream<TextModelState> { get }
@@ -73,6 +108,10 @@ protocol TextModel: Sendable {
     /// The answer, trimmed, to one request seen by no other. A request whose task is cancelled is `failed`, never the
     /// text written so far.
     func answer(system: String, user: String) async -> Result<String, TextModelFailure>
+}
+
+/// Apple's guided notes for a long call's parts and rounds (summary R3's Mac rounds), which only Apple's model writes.
+protocol GuidedNotes: TextModel {
     /// The notes of a part, guided to at most `maxPoints` points, each one sentence with one time, or of a round that reads
     /// `notes`, guided to a group of at most `maxPoints` points for each note, in order, offering only that note's times;
     /// failing as `answer` does.
@@ -94,53 +133,35 @@ func followUpKind(_ system: String, prompt: SummaryPrompt) -> String? {
 
 /// A model a test or a check launch drives: its state changes when told, and each request gets `reply`'s answer, or
 /// `points`' notes, held while `hold()` holds it.
-final class FakeTextModel: TextModel {
+final class FakeTextModel: GuidedNotes {
     private struct Box {
-        var state: TextModelState
-        var readers: [UUID: AsyncStream<TextModelState>.Continuation] = [:]
         var requests: [(system: String, user: String)] = []
         var held = false
         var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
     }
-    private let box: Mutex<Box>
+    private let box = Mutex(Box()), feed: ModelStates
     private let reply: @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure>
     private let points: @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
     let maxRequestChars: Int
     let languages: Set<String>?
+    let engine: String
 
-    init(state: TextModelState = .ready, maxRequestChars: Int = 5000, languages: Set<String>? = nil,
+    init(engine: String = SummaryEngines.apple, state: TextModelState = .ready, maxRequestChars: Int = 5000, languages: Set<String>? = nil,
          reply: @escaping @Sendable (_ system: String, _ user: String) -> Result<String, TextModelFailure> = { _, _ in .success("Summary.") },
          points: @escaping @Sendable (_ system: String, _ user: String, _ maxPoints: Int, _ notes: [String]?) -> Result<[NotePoint], TextModelFailure>
             = { _, _, _, _ in .success([NotePoint(time: "0:00", point: "Notes.")]) }) {
-        box = Mutex(Box(state: state))
-        self.maxRequestChars = maxRequestChars
+        feed = ModelStates(state)
+        self.engine = engine; self.maxRequestChars = maxRequestChars
         self.languages = languages
         self.points = points
         self.reply = reply
     }
 
-    var state: TextModelState { box.withLock { $0.state } }
+    var state: TextModelState { feed.state }
     /// Each request asked, in order.
     var requests: [(system: String, user: String)] { box.withLock { $0.requests } }
-
-    var states: AsyncStream<TextModelState> {
-        let (stream, continuation) = AsyncStream.makeStream(of: TextModelState.self)
-        let id = UUID()
-        continuation.onTermination = { [weak self] _ in _ = self?.box.withLock { $0.readers.removeValue(forKey: id) } }
-        box.withLock { box in
-            box.readers[id] = continuation
-            continuation.yield(box.state)
-        }
-        return stream
-    }
-
-    func set(_ state: TextModelState) {
-        box.withLock { box in
-            guard box.state != state else { return }
-            box.state = state
-            for reader in box.readers.values { reader.yield(state) }
-        }
-    }
+    var states: AsyncStream<TextModelState> { feed.states }
+    func set(_ state: TextModelState) { feed.set(state) }
 
     func hold() { box.withLock { $0.held = true } }
     func release() {

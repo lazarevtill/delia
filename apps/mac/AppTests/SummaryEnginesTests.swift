@@ -38,7 +38,7 @@ private final class Keychains: Sendable {
     let again = try engines(dir)
     #expect(again.appSettings.value.summaryEngine == "mistral", "never a file set aside")
     #expect(again.engines.chosen.id == "apple")
-    guard case .success(.apple) = again.engines.snapshot() else { Issue.record("not Apple's model"); return }
+    guard case .success(.onDevice(let model)) = again.engines.snapshot(), model.engine == "apple" else { Issue.record("not Apple's model"); return }
 }
 
 // spec: summary R7 R12: an address R7 refuses is refused, says why, and changes nothing; one it takes is kept as R7 writes it
@@ -421,7 +421,7 @@ private final class Keychains: Sendable {
         #expect(engines.chosen.onThisMac)
         guard case .success(let proxy) = engines.snapshot() else { Issue.record("no snapshot"); return }
         #expect(proxy.writer.onThisMac && proxy.onThisMac)
-        #expect(EngineSnapshot.apple(FakeTextModel()).onThisMac)
+        #expect(EngineSnapshot.onDevice(FakeTextModel()).onThisMac)
     }
 
     // spec: summary R25: choosing an engine turns it on for its saved address's host, in the same save

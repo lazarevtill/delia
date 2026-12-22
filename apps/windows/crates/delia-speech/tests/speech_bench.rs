@@ -1,3 +1,4 @@
+#![cfg(windows)]
 // The Windows speech bench and meeting scorer, the counterpart of the Mac's `delia-speech-bench`
 // (docs/development/hardware-tests.md): one measurement per process, written as JSON, driven by
 // tools/speech-bench.py. Its request rules, meeting-set checks and scoring run with the normal tests; the

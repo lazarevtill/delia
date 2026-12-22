@@ -729,3 +729,173 @@ private func todaysMeetings() -> [RawEvent] {
     hold.release()
     try await waitUntil { runtime.recording.state == .idle }
 }
+
+/// The main window at its smallest size and at a wide one (docs/platforms/mac.md, The main window), off screen, one window at a
+/// time: six ready notes, a meeting under way with five people that the newest note recorded, and one later today.
+@MainActor @Suite(.serialized) struct WindowSizeTests {
+    private func runtime(_ dir: DataDir) async throws -> AppRuntime {
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, now = nowMs()
+        for index in 1...6 {
+            var note = try await store.create(startMs: Int64(index) * 1000, title: "Quarterly planning with the product team \(index)",
+                                              startLocal: "2026-11-1\(index) 09:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = Int64(index) * 1000 + calendarHour
+            runtime.library.noteChanged(try await store.save(note))
+        }
+        try await allowCalendar(runtime, [
+            calendarMeeting("sync", "Weekly sync with the design team", start: now - 10 * calendarMinute, end: now + 20 * calendarMinute, link: true,
+                            people: ["Ana Ruiz", "Bob Lee", "Cleo Diaz", "Dmitri Ivanov", "Esther Okafor"]),
+            calendarMeeting("plan", "Planning", start: now + 30 * calendarMinute, end: now + 31 * calendarMinute, people: ["Bob Lee"])])
+        let sync = try #require(runtime.calendar.today.first { $0.id.hasPrefix("sync") })
+        _ = try await store.takeEvent("6000", event: EventPeople(id: sync.id, startMs: sync.startMs, endMs: sync.endMs, attendees: sync.attendees,
+                                                                  agenda: ""), limits: runtime.people.limits)
+        runtime.appSettings.keep { $0.welcomed = true }
+        runtime.library.selection = .page(.home)
+        return runtime
+    }
+    /// The window as the app makes it, at `size`, off screen, with the meeting rows' `words` when given; the calendar's watch hears
+    /// it on screen.
+    private func window(_ runtime: AppRuntime, _ size: NSSize, words: MeetingRowWords? = nil) -> NSWindow {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library).environment(\.meetingRowWords, words)))
+        resize(window, size)
+        window.orderFrontRegardless() // off screen; no input
+        NSApp.finishLaunching(); askOwnAccessibility()
+        runtime.calendar.windowOnScreen = true
+        return window
+    }
+    private func resize(_ window: NSWindow, _ size: NSSize) {
+        window.setContentSize(size); window.setFrameOrigin(NSPoint(x: -4000, y: 0))
+    }
+    /// The screen frame of the first node `found` takes.
+    private func frame(_ window: NSWindow, _ found: (AccessibilityNode) -> Bool) -> CGRect? {
+        var rect: CGRect?
+        _ = accessibilityNodes(window, stop: { node, object in
+            guard found(node), let value = object.value(forKey: "accessibilityFrame") as? NSValue else { return false }
+            rect = value.rectValue; return true
+        })
+        return rect
+    }
+    private func button(_ window: NSWindow, _ label: String) -> CGRect? { frame(window) { $0.role == "AXButton" && $0.label == label } }
+    /// The split view's sidebar column, as wide as it is laid out; nil while it is hidden.
+    private func sidebar(_ window: NSWindow) -> CGFloat? {
+        func split(_ view: NSView) -> NSSplitView? { (view as? NSSplitView) ?? view.subviews.lazy.compactMap(split).first }
+        return window.contentView.flatMap(split)?.arrangedSubviews.first.flatMap { $0.isHidden ? nil : $0.frame.width }
+    }
+    /// The sidebar's divider moved, as a drag of it moves it, through the split view's own call; no input.
+    private func drag(_ window: NSWindow, to position: CGFloat) {
+        func split(_ view: NSView) -> NSSplitView? { (view as? NSSplitView) ?? view.subviews.lazy.compactMap(split).first }
+        window.contentView.flatMap(split)?.setPosition(position, ofDividerAt: 0)
+    }
+
+    // docs/platforms/mac.md, The main window: the window's smallest content size is the sidebar's narrowest beside the page's
+    // narrowest under its bars: 735 by 560 points with the toolbar, half a 13-inch MacBook Air's screen; a size set below it, as
+    // small as the owner made it, comes back to it, and Get started grows a welcome window at its smallest to the pages' smallest
+    @Test(.timeLimit(.minutes(1))) func theWindowKeepsItsSmallestSize() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        let window = window(runtime, NSSize(width: 1100, height: 700)); defer { window.close() }
+        #expect(mainWindowSmallest.width == sidebarWidth.min + pageSmallestWidth && mainWindowSmallest.width <= 735)
+        var wider = windowSizes; wider.pageMinWidth += 10; wider.sidebarMin -= 5 // a changed value of the file moves the window's smallest
+        #expect(wider.smallest.width == mainWindowSmallest.width + 5 && (try? wider.validate()) != nil)
+        for welcomed in [false, true] {
+            runtime.appSettings.keep { $0.welcomed = welcomed }
+            if !welcomed { resize(window, NSSize(width: 330, height: 330)) } // the welcome window at its smallest, then Get started
+            try await waitUntil {
+                let bars = window.contentView?.safeAreaInsets.top ?? 0
+                let smallest = NSSize(width: mainWindowSmallest.width, height: mainWindowSmallest.height + bars)
+                let shown = !welcomed || frame(window) { $0.role == "AXOutline" && $0.label == S.navLabel() } != nil // the pages, their toolbar
+                return shown && bars > 0 && window.contentMinSize == smallest && window.contentView?.frame.size == smallest
+            }
+        }
+        #expect(window.contentMinSize == NSSize(width: 735, height: 560),
+                "with the toolbar: a toolbar no longer 52 points high changes the window's smallest height; update docs/platforms/mac.md")
+    }
+
+    // spec: calendar R11 R16 note R7: at the smallest size, with the sidebar shown, with its divider dragged as far as it goes and
+    // with it hidden, the page keeps its narrowest width or more, and Home's Record and its meeting's Brief and Record, the Meetings
+    // page's Open note, Brief and Record of the meeting under way and the Notes list's newest row lie whole in the window, beside
+    // the sidebar, with sizes, and each meeting's time stays on one line
+    @Test(.timeLimit(.minutes(1))) func everyPageShowsWholeAtTheSmallestSize() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), title = "Weekly sync with the design team"
+        let window = window(runtime, NSSize(width: 330, height: 330)); defer { window.close() }
+        try await waitUntil { window.contentView?.frame.size == NSSize(width: 735, height: 560) } // grown to the smallest
+        let sync = try #require(runtime.calendar.today.first { $0.title == title })
+        let time = S.calendarMeetingTime(meetingTime(sync.startMs), meetingTime(sync.endMs))
+        for pass in ["shown", "dragged", "hidden"] {
+            runtime.ui.sidebarColumns = pass == "hidden" ? .detailOnly : .all
+            try await waitUntil { (sidebar(window) == nil) == (pass == "hidden") }
+            if pass == "dragged" { drag(window, to: sidebarWidth.max) }
+            /// Whole in the window's content under the toolbar, with a size, and right of the sidebar while it shows.
+            func whole(_ rect: CGRect?) -> Bool {
+                guard let rect, rect.width > 0, rect.height > 0, window.convertToScreen(window.contentLayoutRect).contains(rect) else { return false }
+                return sidebar(window).map { rect.minX >= window.frame.minX + $0 } ?? true
+            }
+            /// The meeting's time on one line: no taller than twice its line's own height would be.
+            func oneLine() -> Bool { frame(window, { $0.role == "AXStaticText" && $0.value == time }).map { $0.height < 2 * 15 } ?? false }
+            func page() -> CGFloat { window.frame.width - (sidebar(window) ?? 0) }
+            runtime.library.selection = .page(.home)
+            try await waitUntil {
+                [S.recordStart(), S.briefLabel(title), S.calendarMeetingRecord(title)].allSatisfy { whole(button(window, $0)) } && oneLine()
+            }
+            #expect(page() >= pageSmallestWidth, "\(pass)")
+            runtime.library.selection = .page(.meetings)
+            try await waitUntil {
+                [S.islandOpen(), S.briefLabel(title), S.calendarMeetingRecord(title)].allSatisfy { whole(button(window, $0)) } && oneLine()
+            }
+            runtime.library.selection = .page(.notes)
+            try await waitUntil { whole(frame(window) { ($0.label + $0.value).contains("Quarterly planning with the product team 6") }) }
+        }
+    }
+
+    // spec: calendar R16: at the page's narrowest width the Meetings page's fullest row, a meeting under way with a link and a note,
+    // in the longest of each of its words in English, Russian and Spanish, keeps its time on one line and each of Open note, Brief
+    // and Record whole, as wide as on a wide window; no language is switched, the catalog's words are given to the row
+    @Test(.timeLimit(.minutes(1))) func theFullestMeetingRowStaysWholeInItsLongestWords() async throws {
+        let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "shared")
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "strings/catalog.json"))) as? [String: Any]
+        let strings = try #require(catalog?["strings"] as? [String: [String: Any]])
+        func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }
+        /// The widest of a word's three languages, as the system's font draws it.
+        func longest(_ key: String) throws -> String {
+            let words = try #require(strings[key]).compactMap { ["en", "ru", "es"].contains($0.key) ? $0.value as? String : nil }
+            return try #require(words.max { width($0) < width($1) })
+        }
+        let words = MeetingRowWords(now: try longest("calendar.meeting-now"), call: try longest("calendar.meeting-call"), open: try longest("island.open"),
+                                    brief: try longest("brief.button"), record: try longest("record.start"))
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), title = "Weekly sync with the design team"
+        runtime.library.selection = .page(.meetings)
+        let sync = try #require(runtime.calendar.today.first { $0.title == title })
+        let time = S.calendarMeetingTime(meetingTime(sync.startMs), meetingTime(sync.endMs))
+        let labels = [words.open, S.briefLabel(title), S.calendarMeetingRecord(title)]
+        // Each button as wide as it asks to be, on a wide window.
+        let window = window(runtime, NSSize(width: 1600, height: 900), words: words); defer { window.close() }
+        try await waitUntil { labels.allSatisfy { button(window, $0) != nil } }
+        let asked = labels.map { button(window, $0)?.width ?? 0 }
+        resize(window, NSSize(width: 330, height: 330)) // the smallest window: the sidebar at its narrowest, the page at its
+        try await waitUntil { window.contentView?.frame.size == NSSize(width: 735, height: 560) && sidebar(window) == sidebarWidth.min }
+        #expect(window.frame.width - (sidebar(window) ?? 0) == pageSmallestWidth)
+        let content = window.convertToScreen(window.contentLayoutRect)
+        try await waitUntil {
+            let shown = labels.map { button(window, $0) }
+            return zip(shown, asked).allSatisfy { rect, width in rect.map { content.contains($0) && abs($0.width - width) < 0.5 } ?? false }
+                && frame(window, { $0.role == "AXStaticText" && $0.value == time }).map { $0.height < 2 * 15 } ?? false
+        }
+    }
+
+    // spec: calendar R16: on a wide window the Meetings page's column grows past 520 points up to its readable width, and stays
+    // centred in the page past it
+    @Test(.timeLimit(.minutes(1))) func theMeetingsColumnGrowsWithAWideWindow() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir)
+        runtime.library.selection = .page(.meetings)
+        let window = window(runtime, NSSize(width: 1600, height: 900)); defer { window.close() }
+        func row() -> CGRect? { frame(window) { $0.identifier == "external.meeting-row" && $0.label.contains("Weekly sync") } }
+        try await waitUntil { row().map { $0.width > 520 } ?? false }
+        let column = try #require(row()), page = window.convertToScreen(window.contentLayoutRect)
+        let sidebar = try #require(frame(window) { $0.role == "AXOutline" && $0.label == S.navLabel() })
+        #expect(column.width <= windowSizes.meetingsMaxWidth)
+        #expect(abs(column.midX - (sidebar.maxX + page.maxX) / 2) < 16, "centred in the page beside the sidebar")
+    }
+}

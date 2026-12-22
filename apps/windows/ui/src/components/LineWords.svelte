@@ -146,7 +146,7 @@
     border: none;
     background: none;
     color: var(--delia-muted);
-    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
     opacity: 0;
   }
   :global(li:hover) > .edit,

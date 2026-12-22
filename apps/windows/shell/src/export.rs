@@ -4,22 +4,30 @@
 //! the user picks a destination or cancels, and cancelling writes nothing.
 
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::sync::mpsc;
+#[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FileSaveDialog, IFileSaveDialog,
     SIGDN_FILESYSPATH,
 };
+#[cfg(windows)]
 use windows::core::{HRESULT, HSTRING, w};
 
 /// A COM apartment entered for this thread only, and left when the guard drops.
+#[cfg(windows)]
 pub(crate) struct Apartment;
 
+#[cfg(windows)]
 impl Apartment {
     pub(crate) fn enter() -> windows::core::Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
@@ -27,6 +35,7 @@ impl Apartment {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Apartment {
     fn drop(&mut self) {
         unsafe { CoUninitialize() };
@@ -40,6 +49,7 @@ pub enum Kind {
     Wave,
 }
 
+#[cfg(windows)]
 fn configured_dialog(
     name: &str,
     title: &str,
@@ -69,6 +79,7 @@ fn configured_dialog(
 }
 
 /// Shows the dialog over `owner`. `None` when the user cancelled.
+#[cfg(windows)]
 fn show(
     owner: isize,
     name: &str,
@@ -94,6 +105,7 @@ fn show(
 
 /// The dialog on a dedicated single-threaded apartment, so a reused blocking worker's MTA is not inherited.
 /// Blocks until the user answers; run it away from the UI thread.
+#[cfg(windows)]
 pub fn choose_path(
     owner: isize,
     name: &str,
@@ -112,6 +124,24 @@ pub fn choose_path(
     receive.recv().map_err(|e| e.to_string())?
 }
 
+#[cfg(target_os = "linux")]
+pub fn choose_path(
+    _owner: isize,
+    name: &str,
+    title: &str,
+    kind: Kind,
+) -> Result<Option<PathBuf>, String> {
+    let (label, extension) = match kind {
+        Kind::Markdown => ("Markdown", "md"),
+        Kind::Wave => ("WAV", "wav"),
+    };
+    Ok(rfd::FileDialog::new()
+        .set_title(title)
+        .set_file_name(name)
+        .add_filter(label, &[extension])
+        .save_file())
+}
+
 /// Writes the chosen file whole, so a write that fails leaves a file it was replacing as it was; a cancellation
 /// writes nothing and returns `None`.
 pub fn write_selected(selected: Option<PathBuf>, content: &str) -> Result<Option<String>, String> {
@@ -124,10 +154,14 @@ pub fn write_selected(selected: Option<PathBuf>, content: &str) -> Result<Option
 
 #[cfg(test)]
 mod tests {
-    use super::{Apartment, configured_dialog, write_selected};
+    use super::write_selected;
+    #[cfg(windows)]
+    use super::{Apartment, configured_dialog};
+    #[cfg(windows)]
     use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST};
 
     #[test]
+    #[cfg(windows)]
     fn native_save_dialog_retains_overwrite_and_filesystem_checks() {
         let check = || {
             let _apartment = Apartment::enter().unwrap();

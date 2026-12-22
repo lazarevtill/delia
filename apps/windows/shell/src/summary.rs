@@ -735,6 +735,35 @@ fn failure_words(failure: &Failure) -> String {
     }
 }
 
+/// `mailto` of `shared/config/summary.json`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MailConfig {
+    mailto: MailLimits,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MailLimits {
+    max_chars: usize,
+}
+
+static MAIL: std::sync::LazyLock<MailConfig> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../shared/config/summary.json"))
+        .expect("shared/config/summary.json is valid; a test parses it")
+});
+
+/// R21: opens a follow-up email as a draft in the user's mail app; only a `mailto:` link within `mailto.maxChars` is
+/// opened, so no other kind of address can be handed to Windows. On the main thread, whose COM the shell call may
+/// need.
+#[tauri::command]
+pub fn summary_open_mail(url: String) -> Result<(), String> {
+    if !url.starts_with("mailto:") || url.chars().count() > MAIL.mailto.max_chars {
+        return Err(s::error_unexpected("mailto"));
+    }
+    crate::system::open_uri(&url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CONFIG, ask, auto_on, consented, edited, engine, preset, presets};
@@ -1371,33 +1400,4 @@ mod tests {
         assert_eq!(code, "keyInAnswer");
         assert!(!words.contains("test-key"), "{words}");
     }
-}
-
-/// `mailto` of `shared/config/summary.json`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MailConfig {
-    mailto: MailLimits,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MailLimits {
-    max_chars: usize,
-}
-
-static MAIL: std::sync::LazyLock<MailConfig> = std::sync::LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../shared/config/summary.json"))
-        .expect("shared/config/summary.json is valid; a test parses it")
-});
-
-/// R21: opens a follow-up email as a draft in the user's mail app; only a `mailto:` link within `mailto.maxChars` is
-/// opened, so no other kind of address can be handed to Windows. On the main thread, whose COM the shell call may
-/// need.
-#[tauri::command]
-pub fn summary_open_mail(url: String) -> Result<(), String> {
-    if !url.starts_with("mailto:") || url.chars().count() > MAIL.mailto.max_chars {
-        return Err(s::error_unexpected("mailto"));
-    }
-    crate::system::open_uri(&url)
 }

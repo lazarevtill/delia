@@ -13,12 +13,15 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, Url};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
 };
 
 /// The hotkey's id on the tray's window; an application's ids are 0 to 0xBFFF.
+#[cfg(windows)]
 pub const HOTKEY_ID: i32 = 1;
 
 /// What holds the global combination: `RegisterHotKey` on the tray's window, or a test's fake.
@@ -27,6 +30,9 @@ pub trait Registrar {
     fn register(&mut self, shortcut: &Shortcut) -> Result<(), i32>;
     /// Releases what `register` took; nothing when it took nothing.
     fn unregister(&mut self);
+    fn display(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The global combination of `settings.json` and whether Windows gave it to Delia.
@@ -59,6 +65,7 @@ pub struct View {
 
 impl<R: Registrar> Global<R> {
     /// R3: registers `shortcut` at once; when Windows refuses, Delia runs on without it.
+    #[cfg(any(windows, test))]
     pub fn new(registrar: R, shortcut: Shortcut) -> Global<R> {
         let mut global = Global {
             registrar,
@@ -97,7 +104,10 @@ impl<R: Registrar> Global<R> {
 
     pub fn view(&self) -> View {
         View {
-            combination: self.shortcut.text(),
+            combination: self
+                .registrar
+                .display()
+                .unwrap_or_else(|| self.shortcut.text()),
             registered: self.registered,
         }
     }
@@ -188,6 +198,7 @@ fn shown_note(url: &Url) -> Option<String> {
 /// `RegisterHotKey` on the tray's window. Windows takes a hotkey only from the thread that made its window, the
 /// main thread, so each call runs there and waits for its answer: a caller holding a lock the main thread may wait
 /// for must not call it from another thread.
+#[cfg(windows)]
 pub struct Windows {
     app: AppHandle,
     hwnd: isize,
@@ -195,6 +206,7 @@ pub struct Windows {
 
 /// Runs `run` on the main thread, at once when called there, and returns its answer; `None` once the app has
 /// stopped running main-thread work.
+#[cfg(windows)]
 fn on_main<T: Send + 'static>(
     app: &AppHandle,
     run: impl FnOnce() -> T + Send + 'static,
@@ -207,6 +219,7 @@ fn on_main<T: Send + 'static>(
     answer.recv().ok()
 }
 
+#[cfg(windows)]
 impl Registrar for Windows {
     fn register(&mut self, shortcut: &Shortcut) -> Result<(), i32> {
         let hwnd = self.hwnd;
@@ -244,10 +257,15 @@ impl Registrar for Windows {
 /// The app's global combination. Locked only off the main thread once the app runs, since its registrar waits for the
 /// main thread.
 /// The global combination, and the number of the open window (0 with none), which the page sends with its commands.
-pub struct Shortcuts(Mutex<Global<Windows>>, AtomicU64);
+#[cfg(windows)]
+type Native = Windows;
+#[cfg(target_os = "linux")]
+type Native = Linux;
+pub struct Shortcuts(Mutex<Global<Native>>, AtomicU64);
 
 /// R3: registers the combination of `settings.json` on the tray's window, at launch, whatever setup's state and
 /// whether a window opens; the tray menu shows it when Windows gives it.
+#[cfg(windows)]
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     let tray = app
         .tray_by_id(crate::tray::TRAY_ID)
@@ -389,6 +407,113 @@ pub fn shortcut_set(
         // Its page is gone, so no one reads the answer.
         Err(Refusal::Gone) => Err(s::error_unexpected("the window is gone")),
     }
+}
+
+#[cfg(target_os = "linux")]
+pub struct Linux {
+    app: AppHandle,
+    session: Option<ashpd::desktop::Session<ashpd::desktop::global_shortcuts::GlobalShortcuts>>,
+    worker: Option<tauri::async_runtime::JoinHandle<()>>,
+    description: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+impl Registrar for Linux {
+    fn register(&mut self, shortcut: &Shortcut) -> Result<(), i32> {
+        use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
+        use futures_util::StreamExt;
+        let trigger = shortcut.text().to_uppercase();
+        let (portal, session, mut events, description) = zbus::block_on(async {
+            let portal = GlobalShortcuts::new().await?;
+            let session = portal.create_session(Default::default()).await?;
+            let events = portal.receive_activated().await?;
+            let bound = portal
+                .bind_shortcuts(
+                    &session,
+                    &[NewShortcut::new("record", s::record_start())
+                        .preferred_trigger(trigger.as_str())],
+                    None,
+                    Default::default(),
+                )
+                .await?
+                .response()?;
+            let description = bound
+                .shortcuts()
+                .iter()
+                .find(|s| s.id() == "record")
+                .map(|s| s.trigger_description().to_owned())
+                .ok_or(ashpd::Error::NoResponse)?;
+            Ok::<_, ashpd::Error>((portal, session, events, description))
+        })
+        .map_err(|_| -1)?;
+        self.description = Some(description);
+        let app = self.app.clone();
+        self.worker = Some(tauri::async_runtime::spawn(async move {
+            let _portal = portal;
+            while let Some(event) = events.next().await {
+                if event.shortcut_id() == "record" {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || pressed(&handle));
+                }
+            }
+        }));
+        self.session = Some(session);
+        Ok(())
+    }
+    fn unregister(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.abort();
+        }
+        if let Some(session) = self.session.take() {
+            let _ = zbus::block_on(session.close());
+        }
+        self.description = None;
+    }
+    fn display(&self) -> Option<String> {
+        self.description.clone()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Linux {
+    fn drop(&mut self) {
+        self.unregister();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    let shortcut = app
+        .state::<NotesState>()
+        .settings
+        .lock()
+        .unwrap()
+        .record_shortcut
+        .clone();
+    // Install state before requesting a portal permission; the main window keeps responding
+    // while the desktop shows its own shortcut chooser. Unsupported portals leave it unbound.
+    app.manage(Shortcuts(
+        Mutex::new(Global {
+            registrar: Linux {
+                app: app.clone(),
+                session: None,
+                worker: None,
+                description: None,
+            },
+            shortcut,
+            registered: false,
+            suspended_by: None,
+        }),
+        AtomicU64::new(0),
+    ));
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Shortcuts>();
+        let mut global = state.0.lock().unwrap();
+        global.retry();
+        show(&app, &global.view());
+    });
+    Ok(())
 }
 
 #[cfg(test)]

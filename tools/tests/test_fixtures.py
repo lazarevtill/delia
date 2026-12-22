@@ -30,9 +30,9 @@ class FixturesTree(unittest.TestCase):
 
 
 class Fixtures(FixturesTree):
-    def test_fixture_area_needs_both_suites_unless_pending(self):
+    def test_fixture_area_needs_all_platforms_unless_pending(self):
         errors = fixtures.check(self.root)
-        self.assertEqual(len(errors), 2, errors)
+        self.assertEqual(len(errors), 3, errors)
         self.assertTrue(all(e.startswith("shared/fixtures/note: ") for e in errors), errors)
         self.write(RUST, READS)
         errors = fixtures.check(self.root)
@@ -59,8 +59,17 @@ class Fixtures(FixturesTree):
         self.write("apps/windows/crates/core/tests/note.swift", READS)  # a Swift file does not count for Windows
         self.write("apps/mac/Packages/DeliaCore/Tests/x.rs", READS)  # nor a Rust file for the Mac
         errors = fixtures.check(self.root)
-        self.assertEqual(len(errors), 1, errors)
+        self.assertEqual(len(errors), 2, errors)
         self.assertIn("windows", errors[0])
+
+    def test_a_windows_only_crate_does_not_claim_linux_coverage(self):
+        self.write(SWIFT, READS)
+        self.write(RUST, '#![cfg(windows)]\n' + READS)
+        errors = fixtures.check(self.root)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('Linux', errors[0])
+        self.write(PENDING, '{"note": ["linux"]}\n')
+        self.assertEqual(fixtures.check(self.root), [])
 
     def test_a_windows_front_end_test_reads_an_area(self):
         self.write(SWIFT, READS)
@@ -69,14 +78,14 @@ class Fixtures(FixturesTree):
         self.write("apps/windows/ui/src/lib/note.ts", READS)  # not a test file
         Path(self.root, "apps/windows/ui/tests/note.test.ts").unlink()
         errors = fixtures.check(self.root)
-        self.assertEqual(len(errors), 1, errors)
+        self.assertEqual(len(errors), 2, errors)
         self.assertIn("windows", errors[0])
 
     def test_an_area_name_is_not_matched_inside_a_longer_name(self):
         self.write(RUST, 'let a = "fixtures/note-v2";\nlet b = "fixtures/notes";\n')
         self.write(SWIFT, 'let a = "fixtures/note";\n')
         errors = fixtures.check(self.root)
-        self.assertEqual(len(errors), 1, errors)
+        self.assertEqual(len(errors), 2, errors)
         self.assertIn("windows", errors[0])
 
     def test_a_comment_does_not_read_an_area(self):
@@ -89,7 +98,7 @@ class Fixtures(FixturesTree):
         ):
             self.write(RUST, text)
             errors = fixtures.check(self.root)
-            self.assertEqual(len(errors), 1, (text, errors))
+            self.assertEqual(len(errors), 2, (text, errors))
             self.assertIn("windows", errors[0])
 
     def test_a_string_literal_reads_an_area(self):
@@ -105,7 +114,7 @@ class Fixtures(FixturesTree):
     def test_pending_json_problems_are_error_lines(self):
         self.write(RUST, READS)
         self.write(SWIFT, READS)
-        for text in ("{", "[]", '[{"a": 1}]', '{"note": "mac"}', '{"note": ["linux"]}', '{"note": [["mac"]]}', '{"note": [{"a": 1}]}', '{"note": [1]}', '{"gone": ["mac"]}'):
+        for text in ("{", "[]", '[{"a": 1}]', '{"note": "mac"}', '{"note": ["android"]}', '{"note": [["mac"]]}', '{"note": [{"a": 1}]}', '{"note": [1]}', '{"gone": ["mac"]}'):
             self.write(PENDING, text)
             errors = fixtures.check(self.root)
             self.assertEqual(len(errors), 1, (text, errors))
@@ -113,7 +122,7 @@ class Fixtures(FixturesTree):
             rules.check(self.root)  # it reads the same file and must not raise either
 
     def test_note_fixture_must_be_canonical(self):
-        self.write(PENDING, '{"note": ["windows", "mac"]}\n')
+        self.write(PENDING, '{"note": ["windows", "mac", "linux"]}\n')
         valid = "shared/fixtures/note/valid/"
         self.write(valid + "a.json", '{\n  "title": "Ставим релиз",\n  "lines": [],\n  "error": {}\n}\n')
         self.write(valid + "notes.txt", "not a note fixture\n")
@@ -125,7 +134,7 @@ class Fixtures(FixturesTree):
             self.assertTrue(errors[0].startswith(valid + "b.json: "), errors)
 
     def test_unreadable_note_fixture_is_an_error_line(self):
-        self.write(PENDING, '{"note": ["windows", "mac"]}\n')
+        self.write(PENDING, '{"note": ["windows", "mac", "linux"]}\n')
         path = self.root / "shared/fixtures/note/valid/b.json"
         path.parent.mkdir(parents=True)
         # NaN is not JSON, though Python round-trips it; a lone surrogate parses but has no UTF-8 form

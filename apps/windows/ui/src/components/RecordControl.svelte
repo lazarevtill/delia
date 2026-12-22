@@ -262,7 +262,7 @@
     padding: 0;
     border-color: transparent;
     background: transparent;
-    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .tip .close:hover {
     background: var(--fill-subtle-hover);

@@ -1,3 +1,5 @@
+@import "./assets/icons/icons.css";
+
 /* The window's shared look: Windows 11's Fluent metrics and control colours, from WinUI's theme resources
    (Common_themeresources_any.xaml, Button_ and CheckBox_themeresources.xaml; WinUI writes colours #AARRGGBB, CSS
    #RRGGBBAA), over Delia's brand tokens. Every rule is in the `base` layer, so a component's own scoped rule wins. */
@@ -123,7 +125,7 @@
      always beside the words that name its control, so it is hidden from screen readers. */
   .icon {
     flex: none;
-    font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font: 16px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
 
   /* A line that explains the control above it. */

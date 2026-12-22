@@ -2,9 +2,13 @@
 
 Find where notes, media, and settings live, and how each app writes them. Start in `apps/windows/crates/delia-store`.
 
+The Linux Rust app shares the Windows note/settings schema and persistence rules. Its native root is the absolute XDG data home plus the app identifier, normally `~/.local/share/cloud.lazarev.delia/`; Flatpak uses its separate sandbox data home. Linux free-space and atomic-write behavior follow its filesystem APIs, not Windows error numbers. See [Linux](../platforms/linux.md#data-language-and-verification-limits).
+
 Separate three things when investigating a missing note: where the app stores it, what a note contains, and which operation was responsible for saving it. Use this document for location and write order, [Note file](../specs/note.md) for the stored contract, and [Privacy](privacy.md) for credentials and outbound data. Exported copies are not the live note store.
 
 ## Data folder
+
+The Rust store also builds on Linux. Its data base is an absolute XDG_DATA_HOME, otherwise an absolute HOME with `.local/share`, followed by the shared app identifier. New data folders are private to the user. Its disk query uses `statvfs`; its error handling does not treat Linux errno values as Windows sharing violations. This is a backend port; no Linux shell opens the store yet. See [Linux](../platforms/linux.md#data-and-language).
 
 On Windows the data folder is `%LOCALAPPDATA%\cloud.lazarev.delia\` ([Windows](../platforms/windows.md)). It holds:
 

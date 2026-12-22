@@ -27,10 +27,12 @@ public struct DetectionConfig: Decodable, Sendable {
     /// The Mac's rules: each app's processes named by their bundle ids, and `minHeard`, the ms of the computer's sound a call must
     /// have been heard for (detection-mac.json's `callHeardSeconds`). An invalid file is a configuration fault.
     public func macRules(minHeard: Int = 1) throws -> MeetingRules {
-        guard sustainSeconds > 0, graceSeconds > sustainSeconds, callMinSeconds > 0, callEndQuietSeconds >= 0, promptSeconds > 0, !apps.isEmpty,
-              apps.allSatisfy({ !$0.name.isEmpty && !$0.mac.isEmpty }) else { throw CaptureRuleError.invalid }
+        // An app with no Mac process, one only Windows has, is left out, as Windows leaves out one with no `windows`.
+        let kept = apps.filter { !$0.mac.isEmpty }
+        guard sustainSeconds > 0, graceSeconds > sustainSeconds, callMinSeconds > 0, callEndQuietSeconds >= 0, promptSeconds > 0, !kept.isEmpty,
+              apps.allSatisfy({ !$0.name.isEmpty }) else { throw CaptureRuleError.invalid }
         return MeetingRules(sustainMs: sustainSeconds * 1000, graceMs: graceSeconds * 1000, callMinMs: callMinSeconds * 1000, minHeard: minHeard,
-                            apps: apps.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser, linkHosts: $0.linkHosts) })
+                            apps: kept.map { MeetingApp(name: $0.name, processes: $0.mac, browser: $0.browser, linkHosts: $0.linkHosts) })
     }
 }
 

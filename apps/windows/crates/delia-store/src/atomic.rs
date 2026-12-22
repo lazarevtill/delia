@@ -80,7 +80,7 @@ pub(crate) fn retrying<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T
 
 /// Access denied, a sharing violation or a lock violation: another program has the file open.
 fn held(e: &io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(5 | 32 | 33))
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
 /// Removes the temp files `write_atomic` leaves when Delia is killed mid-write: `<name>.<pid>.<n>.tmp` in
@@ -131,7 +131,16 @@ mod tests {
         assert_eq!(names.len(), 1, "no temp file is left behind");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
+    fn linux_io_errors_are_not_windows_sharing_violations() {
+        for code in [5, 32, 33] {
+            assert!(!super::held(&std::io::Error::from_raw_os_error(code)));
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
     fn a_write_waits_out_another_program_holding_the_file() {
         use std::os::windows::fs::OpenOptionsExt;
         let tmp = TempDir::new("atomic-held");

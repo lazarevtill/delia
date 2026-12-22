@@ -2,6 +2,11 @@
 members = ["crates/delia-audio", "crates/delia-core", "crates/delia-mcp", "crates/delia-net", "crates/delia-notes", "crates/delia-speech", "crates/delia-store", "crates/delia-strings", "shell"]
 resolver = "3"
 
+# RUSTSEC-2024-0429: GTK 0.18 cannot use GLib 0.20. The official 0.18.5 source with the upstream
+# two-line fix, verified by tools/tests/test_glib_patch.py and apps/linux/scripts/check-glib.py.
+[patch.crates-io]
+glib = { path = "vendor/glib" }
+
 # The app's one version: every crate takes it, so the User-Agent of a download names the app's release.
 [workspace.package]
 version = "0.1.0"

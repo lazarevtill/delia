@@ -132,10 +132,14 @@ public actor ModelDownloader {
         }
         func removePart() throws {if unlinkat(fd,part,0) != 0 && errno != ENOENT {throw ModelDownloadError.path}}
     }
-    private func verified(_ d:Destination,_ name:String,_ row:DownloadRow) throws -> Bool {
+    /// R3, R5: the hash runs off the actor and stops between its blocks, so a stop asked while a large file is checked, as a
+    /// call's, ends it at once.
+    private func verified(_ d:Destination,_ name:String,_ row:DownloadRow) async throws -> Bool {
         guard let file=try d.openFile(name) else {return false};defer{try? file.close()}
         guard try file.seekToEnd()==UInt64(row.size) else {return false}
-        try file.seek(toOffset:0);return try sha256Hex(file,bufferBytes:config.bufferBytes)==row.sha256
+        try file.seek(toOffset:0)
+        let bufferBytes=config.bufferBytes,hashing=Task.detached(priority:.utility) {try sha256Hex(file,bufferBytes:bufferBytes)}
+        return try await withTaskCancellationHandler {try await hashing.value} onCancel: {hashing.cancel()}==row.sha256
     }
     private func promote(_ d:Destination) async throws {
         for attempt in 0..<config.renameAttempts {
@@ -155,8 +159,8 @@ public actor ModelDownloader {
         try validateDownloadRows([row])
         guard config.bufferBytes>0,config.renameAttempts>0,config.connectSeconds>0,config.readSeconds>0,config.connectSeconds.isFinite,config.readSeconds.isFinite,config.redirects>=0,config.renameRetryMs>=0 else {throw ModelDownloadError.manifest}
         let d=try Destination(root:root,name:row.name)
-        if try verified(d,d.name,row) {await progress(row.size);return}
-        if try verified(d,d.part,row) {try await promote(d);await progress(row.size);return}
+        if try await verified(d,d.name,row) {await progress(row.size);return}
+        if try await verified(d,d.part,row) {try await promote(d);await progress(row.size);return}
         guard let file=try d.openFile(d.part,write:true) else {throw ModelDownloadError.path};defer{try? file.close()}
         var offset=Int(try file.seekToEnd())
         if offset>=row.size {try file.truncate(atOffset:0);offset=0}
@@ -209,7 +213,7 @@ public actor ModelDownloader {
                 if !buffer.isEmpty {try file.write(contentsOf:buffer);offset+=buffer.count}
                 try file.synchronize()
                 guard offset==row.size else {throw ModelDownloadError.download}
-                guard try verified(d,d.part,row) else {throw ModelDownloadError.checksum}
+                guard try await verified(d,d.part,row) else {throw ModelDownloadError.checksum}
             } catch ModelDownloadError.checksum {
                 try file.close();try d.removePart();throw ModelDownloadError.checksum
             }
@@ -218,11 +222,12 @@ public actor ModelDownloader {
         }
     }
 }
-/// The SHA-256 of the rest of `file`, read `bufferBytes` at a time. Each block is autoreleased: its own pool frees it
-/// once hashed, as a Swift concurrency thread drains only when it runs out of work.
+/// The SHA-256 of the rest of `file`, read `bufferBytes` at a time; a cancel between two blocks throws. Each block is
+/// autoreleased: its own pool frees it once hashed, as a Swift concurrency thread drains only when it runs out of work.
 func sha256Hex(_ file:FileHandle,bufferBytes:Int) throws->String {
     var hash=SHA256()
     while try autoreleasepool(invoking:{
+        try Task.checkCancellation()
         guard let data=try file.read(upToCount:bufferBytes),!data.isEmpty else {return false}
         hash.update(data:data);return true
     }) {}

@@ -7,7 +7,7 @@ These metrics are derived from the transcript and speaker grouping. Check the so
 ## What the user sees
 
 - On Windows, a ready note with transcript lines has Speaker insights in its Transcript tab, under the player and above the lines ([Note file](note.md) R23), folded until opened: each speaker, most talk first, with their share of the talk, a timeline of when they spoke across the recording, their talk time, longest monologue, words a minute, marked fast over the limit, and how many questions they asked.
-- On the Mac, the same Speaker insights sit in a bar over the transcript, in its inspector or below My notes in a narrow window, on the window's background, so a line scrolled under the bar never shows through it, folded until opened; the open list scrolls once it is taller than half the transcript's area.
+- On the Mac, the same Speaker insights sit in a bar over the transcript, in its inspector or below My notes in a narrow window, on the window's background, so a line scrolled under the bar never shows through it, folded until opened, which a click anywhere on its title does; the open list scrolls once it is taller than half the transcript's area.
 - While the note shows its player ([Playback](playback.md) R2), each speaker has Play, which plays only their runs, one after another ([Playback](playback.md) R3).
 
 ## Rules

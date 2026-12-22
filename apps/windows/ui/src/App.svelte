@@ -306,6 +306,7 @@
   }
 </script>
 
+<svelte:head><meta name="description" content={S.appDescription()} /></svelte:head>
 <svelte:window onkeydown={onKey} />
 
 <nav aria-label={S.navLabel()}>
