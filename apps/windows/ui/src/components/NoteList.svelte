@@ -444,7 +444,7 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    width: clamp(260px, 28%, 320px);
+    width: clamp(260px, 28%, 420px);
     max-height: calc(100vh - 56px);
     flex-shrink: 0;
     overflow-y: auto;

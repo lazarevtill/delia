@@ -55,6 +55,9 @@
     tolive: () => void;
   } = $props();
 
+  // How wide the names' column is, in characters: the longest name's.
+  const longestName = $derived(Math.max(0, ...detail.speakers.map((speaker) => speaker.name.length)));
+
   /** Summary R23: each speaker's first line the transcript shows, the one its suggestion shows on; worked out once a
    * change. */
   const firstLines = $derived.by(() => {
@@ -315,6 +318,7 @@
     <ul
       bind:this={list}
       class="lines"
+      style:--name="{longestName}ch"
       aria-live={finding ? undefined : liveLines(detail)}
       aria-relevant={finding || liveLines(detail) === undefined ? undefined : "additions"}
     >
@@ -486,6 +490,19 @@
     gap: 8px;
     align-items: baseline;
   }
+  /* A name keeps its width beside a long line, and names a column as wide as the longest, so the words line up; one
+     too long for the column wraps in it. */
+  .lines li :global(.speaker) {
+    flex: none;
+    min-width: min(var(--name), 14rem, 30cqi);
+    max-width: min(14rem, 30cqi);
+    text-align: left;
+  }
+  .lines li > :global(.time) {
+    flex: none;
+    min-width: 48px;
+    text-align: center;
+  }
   /* A narrow column: the star, the speaker, a suggestion and the time on one line, the words under them at the
      column's width, with Edit text after them; the page's order is the same either way. */
   @container (max-width: 480px) {
@@ -495,6 +512,10 @@
     }
     .lines li :global(.words) {
       flex: 1 1 calc(100% - 32px);
+    }
+    .lines li :global(.speaker) {
+      min-width: 0;
+      max-width: 14rem;
     }
   }
   /* A name the summary engine suggests: muted until the pointer is on it, a question until a click gives it (summary

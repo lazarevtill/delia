@@ -458,11 +458,10 @@
   .search {
     display: contents;
   }
-  /* The note in a reading column of about 860 px. */
+  /* The note takes what the list leaves. */
   .detail {
     flex: 1;
     min-width: 0;
-    max-width: 860px;
   }
   /* Note R7: the pane a narrow window does not show. */
   .gone {

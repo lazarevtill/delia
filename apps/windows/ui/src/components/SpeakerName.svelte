@@ -220,8 +220,7 @@
 <style>
   .speaker {
     font-weight: 600;
-    /* A long name wraps in a column of its own, so it never squeezes the line's words. */
-    max-width: 14rem;
+    /* The line gives it its column (Transcript.svelte). */
     overflow-wrap: anywhere;
   }
   button.speaker {
