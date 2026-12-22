@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import { invoke as invokeShell } from "@tauri-apps/api/core";
-  import { listSaved, opensList } from "../lib/appearance.ts";
+  import { listSaved, openOnKey } from "../lib/appearance.ts";
   import { pillSwitch } from "../lib/pill.ts";
   import { captureCommands } from "../lib/shortcuts.ts";
 
@@ -209,15 +209,6 @@
     languageError = null;
     speaking = true;
     void languageSaved.change(chosen);
-  }
-
-  // Setup R24: a key that would pick at once on the closed list opens it, so arrowing past a language never makes the
-  // page again in it.
-  function languageKey(event: KeyboardEvent & { currentTarget: HTMLSelectElement }) {
-    if (opensList(event)) {
-      event.preventDefault();
-      event.currentTarget.showPicker();
-    }
   }
 
   let followed: FollowedLogin | null = null;
@@ -474,7 +465,7 @@
         id="settings-language"
         value={language ?? ""}
         disabled={language === null}
-        onkeydown={languageKey}
+        onkeydown={openOnKey}
         onchange={(event) => chooseLanguage(event.currentTarget.value)}
       >
         <option value="">{S.settingsLanguageWindows()}</option>

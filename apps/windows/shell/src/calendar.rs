@@ -172,6 +172,8 @@ struct Inner {
     /// The access token and when to stop using it.
     access: Option<(String, Instant)>,
     events: Vec<Event>,
+    /// R11: whether a read of the connected calendar has ended, well or not, so an empty list says something.
+    read: bool,
     /// Why the last sign-in, read or disconnect failed, worded.
     error: Option<String>,
     /// Whether the reading thread runs.
@@ -304,6 +306,8 @@ pub struct CalendarView {
     /// A revoke is on its way to Google, and Connect waits for it.
     disconnecting: bool,
     events: Vec<EventView>,
+    /// R11: a read has ended since the calendar connected or Delia started.
+    read: bool,
     error: Option<String>,
 }
 
@@ -330,6 +334,7 @@ fn view(state: &CalendarState) -> Result<CalendarView, String> {
         signing_in: inner.signing_in.is_some(),
         disconnecting: inner.revoking > 0,
         events: inner.events.iter().map(event_view).collect(),
+        read: inner.read,
         error: inner.error.clone(),
     })
 }
@@ -672,6 +677,7 @@ fn linked(inner: &mut Inner) {
     inner.kept = None;
     inner.access = None;
     inner.events.clear();
+    inner.read = false;
     inner.page = None;
     inner.error = None;
     inner.woken = true;
@@ -771,6 +777,7 @@ fn kept(inner: &mut Inner, token: Token, saved: io::Result<()>) -> Option<String
             inner.connected = true;
             inner.access = Some((token.access, expiry(token.expires_in)));
             inner.events.clear();
+            inner.read = false;
             inner.page = None;
             inner.woken = true;
             None
@@ -814,6 +821,7 @@ fn forget(inner: &mut Inner, revokes: Option<bool>) {
     inner.kept = None;
     inner.access = None;
     inner.events.clear();
+    inner.read = false;
     inner.page = None;
     inner.error = revokes.is_none().then(s::calendar_error_revoke);
     inner.revoking += u32::from(revokes == Some(true));
@@ -1043,6 +1051,8 @@ fn read_while_connected(app: &AppHandle) {
             due.then(|| (inner.epoch, inner.link))
         };
         if let Some((epoch, link)) = due {
+            // A read can take a minute, as one after the PC slept: a heads-up already due does not wait for it.
+            offer_due(app, now_ms(), ahead);
             // One read at a time with the Meetings page's (R16), whose token and answer this one then takes.
             let _one = one_read();
             let (access, kept) = {
@@ -1071,23 +1081,16 @@ fn read_while_connected(app: &AppHandle) {
             next_read = Instant::now() + every;
             changed(app);
         }
-        let (offer, wait) = {
-            let mut inner = state.lock();
-            let now = now_ms();
-            let offer = due_heads_up(&mut inner, now, ahead);
+        // One moment for both, so a heads-up that falls due between them is neither missed nor left to the next read.
+        let now = now_ms();
+        offer_due(app, now, ahead);
+        let wait = {
+            let inner = state.lock();
             let until_read = next_read.saturating_duration_since(Instant::now());
-            let wait = next_heads_up(&inner.events, now, ahead, &inner.warned)
-                .map_or(until_read, |at| {
-                    until_read.min(Duration::from_millis((at - now) as u64))
-                });
-            (offer, wait)
+            next_heads_up(&inner.events, now, ahead, &inner.warned).map_or(until_read, |at| {
+                until_read.min(Duration::from_millis((at - now).max(0) as u64))
+            })
         };
-        // A heads-up only while nothing records; it is spent either way.
-        if let Some(offer) = offer
-            && app.state::<NotesState>().notes.status().recording.is_none()
-        {
-            crate::island::prompt(app, Some(offer));
-        }
         let inner = state.lock();
         drop(
             state
@@ -1095,6 +1098,16 @@ fn read_while_connected(app: &AppHandle) {
                 .wait_timeout_while(inner, wait, |i| i.connected && !i.woken)
                 .unwrap_or_else(|e| e.into_inner()),
         );
+    }
+}
+
+/// R12: the heads-up due now, if any, only while nothing records; it is spent either way.
+fn offer_due(app: &AppHandle, now: i64, ahead: i64) {
+    let offer = due_heads_up(&mut app.state::<CalendarState>().lock(), now, ahead);
+    if let Some(offer) = offer
+        && app.state::<NotesState>().notes.status().recording.is_none()
+    {
+        crate::island::prompt(app, Some(offer));
     }
 }
 
@@ -1342,6 +1355,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
     if inner.epoch != epoch || !inner.connected {
         return false;
     }
+    inner.read = true;
     match outcome {
         Ok(fetched) => {
             inner.events = fetched.events;
@@ -1356,6 +1370,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
             inner.connected = false;
             inner.access = None;
             inner.events.clear();
+            inner.read = false;
             inner.page = None;
             inner.error = Some(s::calendar_error_revoked());
             true
@@ -1367,6 +1382,7 @@ fn take(inner: &mut Inner, epoch: u64, outcome: Result<Fetched, Failure>) -> boo
             inner.link = false;
             inner.kept = None;
             inner.events.clear();
+            inner.read = false;
             inner.page = None;
             inner.error = Some(s::calendar_error_link_gone());
             false
@@ -1964,6 +1980,7 @@ mod tests {
         let mut inner = Inner {
             error: Some("before".into()),
             events: vec![event("old")],
+            read: true,
             ..Inner::default()
         };
         inner.kept = Some(Arc::new(Kept {
@@ -1973,6 +1990,10 @@ mod tests {
         linked(&mut inner);
         assert!(inner.connected && inner.link && inner.woken && inner.kept.is_none());
         assert!(inner.events.is_empty() && inner.access.is_none() && inner.error.is_none());
+        assert!(
+            !inner.read,
+            "an empty list says nothing until its first read ends"
+        );
         assert_eq!(inner.epoch, 1, "a read that began before is dropped");
     }
 
@@ -1990,7 +2011,7 @@ mod tests {
         ] {
             let mut inner = connected();
             assert!(!take(&mut inner, 3, Err(Failure::Link(e))));
-            assert!(inner.connected);
+            assert!(inner.connected && inner.read);
             assert_eq!(inner.events[0].id, "old", "the last events stay");
             assert_eq!(inner.error, Some(link_words(e)));
             assert!(!link_words(e).is_empty(), "{e:?}");

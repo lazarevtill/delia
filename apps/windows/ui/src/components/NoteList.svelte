@@ -552,6 +552,8 @@
   }
   .note .title {
     font-weight: 600;
+    /* An imported file's name can be one long word. */
+    overflow-wrap: anywhere;
   }
   .note progress {
     height: 2px;
@@ -668,8 +670,10 @@
     }
     .note[aria-current="true"] .meta,
     .note[aria-current="true"] .people,
+    .note[aria-current="true"] .snippet,
     .note.chosen .meta,
-    .note.chosen .people {
+    .note.chosen .people,
+    .note.chosen .snippet {
       color: inherit;
     }
     .note[aria-current="true"] .collection,
