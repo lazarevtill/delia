@@ -231,7 +231,7 @@
     tabs?.select("transcript");
     void tick().then(() =>
       document
-        .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
+        .querySelector(`ul.lines [data-line-id="${CSS.escape(line.id)}"]`)
         ?.scrollIntoView({ block: "center" }),
     );
     if (playable) {

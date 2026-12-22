@@ -1,12 +1,17 @@
 <script module lang="ts">
-  /** The page's last merge, for its Undo on the line it was asked from, until the page goes on to another note. */
+  /** The page's last merge, for its Undo on the turn with the line it was asked from, until the page goes on to another note. */
   let merged = $state.raw<{ note: string; line: string; gone: string; from: string; into: string; speaker: string } | null>(
     null,
   );
+
+  /** The transcript went: its last merge has no Undo any more. */
+  export function forgetMerge() {
+    merged = null;
+  }
 </script>
 
 <script lang="ts">
-  // A speaker's name on a transcript line (docs/specs/note.md R19). In a ready note it is a button, Rename speaker as its
+  // A speaker's name on a turn of the transcript (docs/specs/note.md R19). In a ready note it is a button, Rename speaker as its
   // tooltip, that opens a field filled with the name in its place, with a line saying the name stays in this note and
   // which name an empty field gives back: Enter or a click away saves it, in this note's speakers only, Esc closes it
   // unsaved. Every line of the speaker then shows the name. A save that fails says why on the page.
@@ -17,15 +22,15 @@
 
   let {
     note,
-    line,
+    lines,
     speaker,
     speakers,
     ready,
     editable,
   }: {
     note: string;
-    /** The line it shows the name on: the field opens on that line only. */
-    line: string;
+    /** The lines of the turn it shows the name on: the field opens on that turn only. */
+    lines: string[];
     speaker: { id: string; name: string; isMe: boolean };
     /** The note's speakers, whom this one can turn out to be. */
     speakers: { id: string; name: string; isMe: boolean }[];
@@ -35,6 +40,11 @@
     editable: boolean;
   } = $props();
 
+  /** The turn, as its first line. */
+  const line = $derived(lines[0]);
+  const undoable = $derived(
+    merged !== null && merged.note === note && lines.includes(merged.line) && merged.speaker === speaker.id,
+  );
   let typed = $state<string | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let shown = $state<HTMLButtonElement | null>(null);
@@ -45,7 +55,12 @@
   /** Who this speaker turned out to be, picked and not merged yet. */
   let same = $state("");
   let undoing = false;
-  let undo = $state<HTMLButtonElement | null>(null);
+  /** A merge joins turns, so its Undo can be made again in another one: it takes the focus the merge's button had. */
+  function focusLost(button: HTMLButtonElement) {
+    if (document.activeElement === null || document.activeElement === document.body) {
+      button.focus();
+    }
+  }
 
   // R19: every line of this speaker goes to the one picked. What was typed as the name is dropped: the other's stays.
   async function merge() {
@@ -60,8 +75,6 @@
     same = "";
     if (await saveEdit(id, `merge/${id}`, into.id, () => invoke("notes_merge_speakers", { id, from: from.id, into: into.id }))) {
       merged = { note: id, line: at, gone: from.id, from: from.name, into: into.name, speaker: into.id };
-      await tick();
-      undo?.focus();
     }
   }
 
@@ -78,7 +91,11 @@
     if (saved && merged === last) {
       merged = null;
       await tick();
-      shown?.focus();
+      document
+        .querySelector(`ul.lines [data-line-id="${CSS.escape(last.line)}"]`)
+        ?.closest("li")
+        ?.querySelector<HTMLElement>("button.speaker")
+        ?.focus();
     }
   }
 
@@ -165,9 +182,6 @@
 
   onDestroy(() => {
     destroyed = true;
-    if (merged?.note === note && merged.line === line) {
-      merged = null;
-    }
     editing?.end();
   });
 </script>
@@ -178,9 +192,9 @@
   <button bind:this={shown} type="button" class="speaker link" title={S.noteSpeakerRename()} onclick={() => begin()}
     >{speaker.name}</button
   >
-  {#if merged !== null && merged.note === note && merged.line === line && merged.speaker === speaker.id}
+  {#if merged !== null && undoable}
     <span class="detail" role="status">{S.noteSpeakerMerged(merged.from, merged.into)}</span>
-    <button type="button" bind:this={undo} onclick={takeBack}>{S.noteSpeakerUndo()}</button>
+    <button type="button" {@attach focusLost} onclick={takeBack}>{S.noteSpeakerUndo()}</button>
   {/if}
 {:else}
   <span

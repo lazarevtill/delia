@@ -1,0 +1,221 @@
+{
+  "rules": [
+    "R28"
+  ],
+  "cases": [
+    {
+      "name": "one speaker's lines in a row are one turn, and a line that goes on with a sentence stays in its paragraph",
+      "paragraphChars": 20,
+      "lines": [
+        {
+          "id": "a",
+          "speaker": "me",
+          "text": "The first review is almost done, and the second"
+        },
+        {
+          "id": "b",
+          "speaker": "me",
+          "text": "starts on Monday."
+        },
+        {
+          "id": "c",
+          "speaker": "p2",
+          "text": "Thanks."
+        }
+      ],
+      "turns": [
+        {
+          "speaker": "me",
+          "paragraphs": [
+            [
+              "a",
+              "b"
+            ]
+          ]
+        },
+        {
+          "speaker": "p2",
+          "paragraphs": [
+            [
+              "c"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a paragraph long enough ends where a sentence does",
+      "paragraphChars": 20,
+      "lines": [
+        {
+          "id": "a",
+          "speaker": "p2",
+          "text": "We moved everything last week."
+        },
+        {
+          "id": "b",
+          "speaker": "p2",
+          "text": "Now the tests."
+        },
+        {
+          "id": "c",
+          "speaker": "p2",
+          "text": "They pass on every machine."
+        }
+      ],
+      "turns": [
+        {
+          "speaker": "p2",
+          "paragraphs": [
+            [
+              "a"
+            ],
+            [
+              "b",
+              "c"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a paragraph long enough goes on until its sentence ends",
+      "paragraphChars": 10,
+      "lines": [
+        {
+          "id": "a",
+          "speaker": "p2",
+          "text": "We moved everything last"
+        },
+        {
+          "id": "b",
+          "speaker": "p2",
+          "text": "week, and then"
+        },
+        {
+          "id": "c",
+          "speaker": "p2",
+          "text": "it worked!"
+        },
+        {
+          "id": "d",
+          "speaker": "p2",
+          "text": "Good."
+        }
+      ],
+      "turns": [
+        {
+          "speaker": "p2",
+          "paragraphs": [
+            [
+              "a",
+              "b",
+              "c"
+            ],
+            [
+              "d"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a speaker who comes back starts a new turn",
+      "paragraphChars": 20,
+      "lines": [
+        {
+          "id": "a",
+          "speaker": "me",
+          "text": "Yes."
+        },
+        {
+          "id": "b",
+          "speaker": "p2",
+          "text": "No."
+        },
+        {
+          "id": "c",
+          "speaker": "me",
+          "text": "Why?"
+        }
+      ],
+      "turns": [
+        {
+          "speaker": "me",
+          "paragraphs": [
+            [
+              "a"
+            ]
+          ]
+        },
+        {
+          "speaker": "p2",
+          "paragraphs": [
+            [
+              "b"
+            ]
+          ]
+        },
+        {
+          "speaker": "me",
+          "paragraphs": [
+            [
+              "c"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a sentence can end in an ellipsis, a quote or a bracket",
+      "paragraphChars": 1,
+      "lines": [
+        {
+          "id": "a",
+          "speaker": "me",
+          "text": "Ну…"
+        },
+        {
+          "id": "b",
+          "speaker": "me",
+          "text": "Он сказал: «Готово.»"
+        },
+        {
+          "id": "c",
+          "speaker": "me",
+          "text": "(Почти.)"
+        },
+        {
+          "id": "d",
+          "speaker": "me",
+          "text": "Да"
+        }
+      ],
+      "turns": [
+        {
+          "speaker": "me",
+          "paragraphs": [
+            [
+              "a"
+            ],
+            [
+              "b"
+            ],
+            [
+              "c"
+            ],
+            [
+              "d"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no lines, no turns",
+      "paragraphChars": 20,
+      "lines": [],
+      "turns": []
+    }
+  ]
+}
