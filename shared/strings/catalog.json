@@ -4315,6 +4315,14 @@
         "windows"
       ]
     },
+    "summary.checking": {
+      "en": "Checking… This can take a few minutes while the AI loads.",
+      "ru": "Проверяю… Пока ИИ загружается, это может занять несколько минут.",
+      "es": "Comprobando… Puede tardar unos minutos mientras la IA se carga.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.check-mac": {
       "en": "Test",
       "ru": "Проверить работу",
@@ -4857,9 +4865,9 @@
       ]
     },
     "calendar.error.link-redirect": {
-      "en": "The calendar link sent Delia on to another site, which Delia does not follow.",
-      "ru": "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.",
-      "es": "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.",
+      "en": "The calendar link leads to another address, often a sign-in page, which Delia does not open. Click Remove link, then paste the calendar's private address in iCal format.",
+      "ru": "Ссылка на календарь ведёт на другой адрес, часто на страницу входа, а его Delia не открывает. Удалите ссылку и вставьте закрытый адрес календаря в формате iCal.",
+      "es": "El enlace del calendario lleva a otra dirección, a menudo una página de inicio de sesión, que Delia no abre. Quita el enlace y pega la dirección privada del calendario en formato iCal.",
       "platforms": [
         "windows"
       ]
@@ -5087,6 +5095,14 @@
         "mac"
       ]
     },
+    "calendar.meetings-reading": {
+      "en": "Reading your calendar…",
+      "ru": "Читаю ваш календарь…",
+      "es": "Leyendo tu calendario…",
+      "platforms": [
+        "windows"
+      ]
+    },
     "calendar.meetings-none": {
       "en": "No more meetings today.",
       "ru": "Сегодня встреч больше нет.",
@@ -5232,10 +5248,42 @@
         "windows"
       ]
     },
+    "meetings.earlier": {
+      "en": "Show earlier calls",
+      "ru": "Показать более ранние звонки",
+      "es": "Mostrar llamadas anteriores",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.no-calls": {
+      "en": "No calls recorded in the last month.",
+      "ru": "За последний месяц записанных звонков нет.",
+      "es": "No hay llamadas grabadas en el último mes.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.people": {
+      "en": "Edit people",
+      "ru": "Изменить участников",
+      "es": "Editar personas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.people-label": {
+      "en": "Edit the people of {0}",
+      "ru": "Изменить участников: {0}",
+      "es": "Editar las personas de {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "meetings.not-connected": {
-      "en": "Your meetings show here once you connect your calendar in Settings.",
-      "ru": "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.",
-      "es": "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.",
+      "en": "Connect your calendar to see coming meetings here too.",
+      "ru": "Подключите календарь, чтобы видеть здесь и предстоящие встречи.",
+      "es": "Conecta tu calendario para ver aquí también las próximas reuniones.",
       "platforms": [
         "windows"
       ]

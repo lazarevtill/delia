@@ -2540,6 +2540,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_checking() -> String {
+        let en = "Checking… This can take a few minutes while the AI loads.";
+        let ru = "Проверяю… Пока ИИ загружается, это может занять несколько минут.";
+        let es = "Comprobando… Puede tardar unos minutos mientras la IA se carga.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_check_ok(a0: &str) -> String {
         let en = "The engine answered: {0}";
         let ru = "Сервис ответил: {0}";
@@ -2849,9 +2856,9 @@ pub mod s {
     }
 
     pub fn calendar_error_link_redirect() -> String {
-        let en = "The calendar link sent Delia on to another site, which Delia does not follow.";
-        let ru = "Ссылка на календарь отправила Delia на другой сайт, а туда Delia не переходит.";
-        let es = "El enlace del calendario envió a Delia a otro sitio, y Delia no lo sigue.";
+        let en = "The calendar link leads to another address, often a sign-in page, which Delia does not open. Click Remove link, then paste the calendar's private address in iCal format.";
+        let ru = "Ссылка на календарь ведёт на другой адрес, часто на страницу входа, а его Delia не открывает. Удалите ссылку и вставьте закрытый адрес календаря в формате iCal.";
+        let es = "El enlace del calendario lleva a otra dirección, a menudo una página de inicio de sesión, que Delia no abre. Quita el enlace y pega la dirección privada del calendario en formato iCal.";
         pick(en, ru, es).to_string()
     }
 
@@ -3044,6 +3051,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn calendar_meetings_reading() -> String {
+        let en = "Reading your calendar…";
+        let ru = "Читаю ваш календарь…";
+        let es = "Leyendo tu calendario…";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn calendar_meetings_none() -> String {
         let en = "No more meetings today.";
         let ru = "Сегодня встреч больше нет.";
@@ -3114,10 +3128,38 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn meetings_earlier() -> String {
+        let en = "Show earlier calls";
+        let ru = "Показать более ранние звонки";
+        let es = "Mostrar llamadas anteriores";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_no_calls() -> String {
+        let en = "No calls recorded in the last month.";
+        let ru = "За последний месяц записанных звонков нет.";
+        let es = "No hay llamadas grabadas en el último mes.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_people() -> String {
+        let en = "Edit people";
+        let ru = "Изменить участников";
+        let es = "Editar personas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn meetings_people_label(a0: &str) -> String {
+        let en = "Edit the people of {0}";
+        let ru = "Изменить участников: {0}";
+        let es = "Editar las personas de {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn meetings_not_connected() -> String {
-        let en = "Your meetings show here once you connect your calendar in Settings.";
-        let ru = "Ваши встречи появятся здесь, когда вы подключите календарь в настройках.";
-        let es = "Tus reuniones aparecerán aquí cuando conectes tu calendario en Configuración.";
+        let en = "Connect your calendar to see coming meetings here too.";
+        let ru = "Подключите календарь, чтобы видеть здесь и предстоящие встречи.";
+        let es = "Conecta tu calendario para ver aquí también las próximas reuniones.";
         pick(en, ru, es).to_string()
     }
 

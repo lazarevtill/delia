@@ -3,6 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  noMeetings,
+  earlierCalls,
+  ownCalls,
   type EventView,
   type PageView,
   keptRead,
@@ -174,4 +177,49 @@ test("the page shows each read the shell kept, in its order, and a read it did n
   assert.equal(await fifth, null);
   answers[5]({ connected: true, events: null, read: 0 });
   assert.deepEqual(await sixth, { connected: true, events: null, read: 0 });
+});
+
+// spec: calendar R11
+test("a day with no meeting listed says none are left only when a read got through", () => {
+  assert.equal(noMeetings({ read: false, error: null }), "reading");
+  assert.equal(noMeetings({ read: true, error: "The link did not answer." }), "failed");
+  assert.equal(noMeetings({ read: true, error: null }), "none");
+});
+
+// spec: calendar R16
+test("a call of its own is a row unless a listed meeting has it, and calls before the days shown wait for Show earlier", () => {
+  const now = new Date(2026, 11, 22, 12, 0);
+  const at = (month: number, day: number, hour: number) => new Date(2026, month, day, hour).getTime();
+  const call = (id: string, startMs: number, more: object = {}) => ({
+    id,
+    title: id,
+    startMs,
+    endMs: startMs + 60_000 as number | null,
+    status: "ready",
+    ...more,
+  });
+  const [meeting] = events([{ id: "e1", startMs: at(11, 21, 9), endMs: at(11, 21, 10) }]);
+  const notes = [
+    call("telegram", at(11, 21, 22)),
+    call("its-meeting", at(11, 21, 9)),
+    call("moved", at(11, 20, 9)),
+    call("failed", at(11, 19, 9), { status: "failed" }),
+    call("draft", at(11, 21, 11), { status: "draft" }),
+    call("recording", at(11, 22, 11), { status: "recording", endMs: null }),
+    call("old", at(9, 1, 9)),
+  ];
+  const recorded = { "its-meeting": { id: "e1", startMs: at(11, 21, 9) }, moved: { id: "e1", startMs: 1 } };
+  const { fromMs } = pageRange(now.getTime(), 30, 7);
+  const rows = ownCalls(notes, recorded, [meeting], { telegram: ["Ana"] }, fromMs);
+  assert.deepEqual(rows.map((r) => r.call.id), ["telegram", "moved", "failed"]);
+  assert.deepEqual([rows[0].id, rows[0].attendees], ["note/telegram", ["Ana"]]);
+  assert.deepEqual(
+    meetingDays([meeting, ...rows], now, "en").map((d) => d.meetings.map((m) => m.id)),
+    [["e1", "note/telegram"], ["note/moved"], ["note/failed"]],
+  );
+  // The days go back from the newest call not shown, so a click always brings one, however long the gap before it.
+  const earlier = earlierCalls(notes, fromMs, 30);
+  assert.equal(earlier, new Date(2026, 8, 1).getTime());
+  assert.deepEqual(ownCalls(notes, recorded, [], {}, earlier ?? 0).at(-1)?.call.id, "old");
+  assert.equal(earlierCalls(notes, earlier ?? 0, 30), null, "none is left");
 });

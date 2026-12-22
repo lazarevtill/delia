@@ -185,13 +185,21 @@
   });
 
   // Note R14: New note: a new draft, saved at once, shown with the cursor in My notes.
+  let making = false;
   async function newNote() {
+    // A second click while the draft is made is the same click.
+    if (making) {
+      return;
+    }
+    making = true;
     error = null;
     try {
       // My notes take the focus in a new draft, not its title.
       pick(await invoke<string>("notes_new"), false);
     } catch (e) {
       error = String(e);
+    } finally {
+      making = false;
     }
   }
   onMount(() => {
@@ -301,6 +309,13 @@
       if (fromPage) {
         showOnOpen({ note: next, ms: null });
       }
+    } else {
+      // The last note a search or filter matched: its row takes the focus with it, so Clear filters takes it, if shown.
+      void tick().then(() => {
+        if (document.activeElement === document.body) {
+          document.querySelector<HTMLElement>("main button.clear")?.focus();
+        }
+      });
     }
   }
 

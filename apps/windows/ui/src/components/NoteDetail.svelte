@@ -501,6 +501,10 @@
     }
     shared = null;
     try {
+      // A title typed just before is saved first, so the click, the later action, is the one that names the call.
+      if (!(await editsSaved(id))) {
+        throw S.noteChangeFailed();
+      }
       await invoke("notes_title", { id });
     } catch (e) {
       shared = { note: id, text: String(e), failed: true };

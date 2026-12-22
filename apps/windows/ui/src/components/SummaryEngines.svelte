@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  // R13: the check under way and how the last one ended, also for a page opened again meanwhile.
+  const check = $state<{ running: boolean; answer: string | null; error: string | null }>({
+    running: false,
+    answer: null,
+    error: null,
+  });
+</script>
+
 <script lang="ts">
   // Settings > Summaries (docs/specs/summary.md R12, R13, R25, R26): the engine summaries go to, its address and model,
   // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
@@ -6,6 +15,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { openOnKey } from "../lib/appearance.ts";
   import { S } from "../lib/strings.ts";
   import {
     type EngineView,
@@ -21,7 +31,6 @@
   let model = $state("");
   let key = $state("");
   let error = $state<string | null>(null);
-  let answer = $state<string | null>(null);
   let busy = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
@@ -61,7 +70,8 @@
     }
     busy = true;
     error = null;
-    answer = null;
+    check.answer = null;
+    check.error = null;
     let refused = false;
     try {
       await action();
@@ -131,10 +141,21 @@
     void act(() => invoke("summary_auto_set", { id: engine.id, on, ...shown })).then(showSaved);
   }
 
-  function check(engine: EngineView) {
+  function runCheck(engine: EngineView) {
+    if (check.running || busy) {
+      return;
+    }
     void act(async () => {
-      await saveShown(engine);
-      answer = await invoke<string>("summary_check", { id: engine.id });
+      check.running = true;
+      try {
+        await saveShown(engine);
+        check.answer = await invoke<string>("summary_check", { id: engine.id });
+      } catch (e) {
+        check.error = String(e);
+        throw e; // so an address typed and refused stays
+      } finally {
+        check.running = false;
+      }
     });
   }
 
@@ -150,7 +171,12 @@
 {#if view !== null}
   <label class="field">
     {S.summaryEngine()}
-    <select value={view.chosen ?? ""} onchange={(event) => choose(event.currentTarget)} aria-disabled={busy}>
+    <select
+      value={view.chosen ?? ""}
+      onkeydown={openOnKey}
+      onchange={(event) => choose(event.currentTarget)}
+      aria-disabled={busy}
+    >
       <option value="">{S.summaryEngineNone()}</option>
       {#each view.engines as engine (engine.id)}
         <option value={engine.id}>{engineName(engine.id)}</option>
@@ -199,7 +225,7 @@
           <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
         {/if}
       {/if}
-      <button type="button" onclick={() => check(engine)} aria-disabled={busy}>{S.summaryCheck()}</button>
+      <button type="button" onclick={() => runCheck(engine)} aria-disabled={busy || check.running}>{S.summaryCheck()}</button>
     </div>
     <label>
       <input
@@ -217,11 +243,15 @@
     {/if}
   {/if}
 {/if}
-{#if answer !== null}
-  <p class="detail" role="status">{S.summaryCheckOk(answer)}</p>
+<!-- R13: a check can take minutes, as a server or this PC loads its model. -->
+{#if check.running}
+  <p class="detail" role="status">{S.summaryChecking()}</p>
 {/if}
-{#if error}
-  <p class="error" role="alert">{error}</p>
+{#if check.answer !== null}
+  <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
+{/if}
+{#if check.error ?? error}
+  <p class="error" role="alert">{check.error ?? error}</p>
 {/if}
 
 <style>
