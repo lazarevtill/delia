@@ -1051,6 +1051,8 @@ fn read_while_connected(app: &AppHandle) {
             due.then(|| (inner.epoch, inner.link))
         };
         if let Some((epoch, link)) = due {
+            // A read can take a minute, as one after the PC slept: a heads-up already due does not wait for it.
+            offer_due(app, ahead);
             // One read at a time with the Meetings page's (R16), whose token and answer this one then takes.
             let _one = one_read();
             let (access, kept) = {
@@ -1079,23 +1081,15 @@ fn read_while_connected(app: &AppHandle) {
             next_read = Instant::now() + every;
             changed(app);
         }
-        let (offer, wait) = {
-            let mut inner = state.lock();
+        offer_due(app, ahead);
+        let wait = {
+            let inner = state.lock();
             let now = now_ms();
-            let offer = due_heads_up(&mut inner, now, ahead);
             let until_read = next_read.saturating_duration_since(Instant::now());
-            let wait = next_heads_up(&inner.events, now, ahead, &inner.warned)
-                .map_or(until_read, |at| {
-                    until_read.min(Duration::from_millis((at - now) as u64))
-                });
-            (offer, wait)
+            next_heads_up(&inner.events, now, ahead, &inner.warned).map_or(until_read, |at| {
+                until_read.min(Duration::from_millis((at - now).max(0) as u64))
+            })
         };
-        // A heads-up only while nothing records; it is spent either way.
-        if let Some(offer) = offer
-            && app.state::<NotesState>().notes.status().recording.is_none()
-        {
-            crate::island::prompt(app, Some(offer));
-        }
         let inner = state.lock();
         drop(
             state
@@ -1103,6 +1097,16 @@ fn read_while_connected(app: &AppHandle) {
                 .wait_timeout_while(inner, wait, |i| i.connected && !i.woken)
                 .unwrap_or_else(|e| e.into_inner()),
         );
+    }
+}
+
+/// R12: the heads-up due now, if any, only while nothing records; it is spent either way.
+fn offer_due(app: &AppHandle, ahead: i64) {
+    let offer = due_heads_up(&mut app.state::<CalendarState>().lock(), now_ms(), ahead);
+    if let Some(offer) = offer
+        && app.state::<NotesState>().notes.status().recording.is_none()
+    {
+        crate::island::prompt(app, Some(offer));
     }
 }
 

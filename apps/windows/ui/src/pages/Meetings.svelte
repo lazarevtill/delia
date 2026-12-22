@@ -313,6 +313,7 @@
     {/each}
   {:else if homeFailed}
     <p class="detail" role="status">{S.meetingsReadFailed()}</p>
+    <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
   {/if}
 </div>
 

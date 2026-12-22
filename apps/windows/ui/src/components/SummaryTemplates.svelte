@@ -78,6 +78,8 @@
     void tick().then(() => addButton?.focus());
   }
 
+  let gone = false;
+
   async function save() {
     const id = editing;
     const done = await act(async () => {
@@ -87,7 +89,9 @@
         await invoke("summary_template_edit", { id, name, instructions });
       }
     });
-    if (done) {
+    if (done && gone) {
+      draft = null; // the page was left while it saved, and the form it left as a draft is saved now
+    } else if (done) {
       close();
     }
   }
@@ -119,6 +123,7 @@
     const stop = listen("templates-changed", () => void load());
     void stop.then(() => load());
     return () => {
+      gone = true;
       draft = editing === undefined ? null : { id: editing, name, instructions };
       void stop.then((unlisten) => unlisten());
     };

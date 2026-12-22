@@ -40,9 +40,14 @@
     }
   }
 
+  let gone = false;
   async function load() {
     try {
-      view = await invoke<VocabularyView>("vocabulary_get");
+      const answer = await invoke<VocabularyView>("vocabulary_get");
+      if (gone) {
+        return; // the draft waits for the page that shows it
+      }
+      view = answer;
       entries = draft ?? view.entries.map((e) => ({ ...e }));
       draft = null;
     } catch (e) {
@@ -59,6 +64,9 @@
     done = false;
     try {
       await invoke("vocabulary_set", { entries });
+      if (gone) {
+        draft = null; // the page was left while it saved, and what it left as a draft is saved now
+      }
       done = true;
       await load();
     } catch (e) {
@@ -72,6 +80,7 @@
   onMount(() => {
     void load();
     return () => {
+      gone = true;
       const unsaved = view !== null && !view.newer && JSON.stringify(entries) !== JSON.stringify(view.entries);
       draft = unsaved ? $state.snapshot(entries) : draft;
     };
