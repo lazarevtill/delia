@@ -212,18 +212,21 @@ export function stepMonth(month: string, by: number): string {
   return startLocalOf(new Date(year, at - 1 + by, 1).getTime()).slice(0, 7);
 }
 
-/** R16: the days of `month` as `YYYY-MM-DD`, the day a week starts on in the region of `lang`, 1 for Monday to 7 for
- * Sunday, and how many days of the month's first week come before its first day. */
-export function monthDays(month: string, lang: string): { first: number; lead: number; days: string[] } {
+/** R16: the day a week starts on in the region of `lang`, 1 for Monday to 7 for Sunday. */
+export function weekStart(lang: string): number {
   // TypeScript's own types do not have it yet; older engines give it as a property, or not at all.
   type WeekInfo = { firstDay: number };
   const locale = new Intl.Locale(lang) as Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
-  const first = (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+  return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+}
+
+/** R16: the days of `month` as `YYYY-MM-DD`, and how many days of its first week, which starts on `firstDay`
+ * (`weekStart`), come before its first day. */
+export function monthDays(month: string, firstDay: number): { lead: number; days: string[] } {
   const [year, at] = month.split("-").map(Number);
   const length = new Date(year, at, 0).getDate();
   return {
-    first,
-    lead: (new Date(year, at - 1, 1).getDay() - first + 7) % 7,
+    lead: (new Date(year, at - 1, 1).getDay() - firstDay + 7) % 7,
     days: Array.from({ length }, (_, i) => `${month}-${two(i + 1)}`),
   };
 }

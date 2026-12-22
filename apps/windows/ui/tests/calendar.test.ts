@@ -22,9 +22,11 @@ import {
   startLocalOf,
   stepMonth,
   todaysMeetings,
+  weekStart,
 } from "../src/lib/calendar.ts";
 import { S } from "../src/lib/strings.ts";
 import fixture from "../../../../shared/fixtures/calendar/home.json" with { type: "json" };
+import months from "../../../../shared/fixtures/calendar-month/month.json" with { type: "json" };
 import overlap from "../../../../shared/fixtures/calendar-overlap/home.json" with { type: "json" };
 
 function events(rows: { id: string; startMs: number; endMs: number }[]): EventView[] {
@@ -228,22 +230,18 @@ test("a call of its own is a row unless a listed meeting has it, and calls befor
 });
 
 // spec: calendar R16
-test("the calendar view's month is its own whole local days, under the week's first day of the region", () => {
-  assert.deepEqual(monthRange("2026-12"), {
-    fromMs: new Date(2026, 11, 1).getTime(),
-    toMs: new Date(2027, 0, 1).getTime(),
-  });
-  assert.equal(stepMonth("2026-12", 1), "2027-01");
-  assert.equal(stepMonth("2026-01", -1), "2025-12");
-  // 1 December 2026 is a Tuesday: one day after Monday, two after Sunday.
-  const monday = monthDays("2026-12", "ru-RU");
-  assert.equal(monday.first, 1);
-  assert.equal(monday.lead, 1);
-  assert.equal(monday.days.length, 31);
-  assert.deepEqual([monday.days[0], monday.days[30]], ["2026-12-01", "2026-12-31"]);
-  const sunday = monthDays("2026-12", "en-US");
-  assert.deepEqual([sunday.first, sunday.lead], [7, 2]);
-  // A month that starts on the week's first day leaves nothing before it, and a leap February has its 29th.
-  assert.equal(monthDays("2026-11", "en-US").lead, 0);
-  assert.equal(monthDays("2028-02", "en-US").days.at(-1), "2028-02-29");
+test("the calendar view's month, its own whole local days, and the months beside it", () => {
+  for (const c of months.cases) {
+    const { fromMs, toMs } = monthRange(c.month);
+    assert.deepEqual([startLocalOf(fromMs), startLocalOf(toMs)], [c.from, c.to], c.name);
+    assert.deepEqual([stepMonth(c.month, -1), stepMonth(c.month, 1)], [c.previous, c.next], c.name);
+    const { lead, days } = monthDays(c.month, c.firstDay);
+    assert.deepEqual([lead, days.length], [c.lead, c.days], c.name);
+    assert.deepEqual([days[0], days.at(-1)], [`${c.month}-01`, `${c.month}-${c.days}`], c.name);
+  }
+});
+
+// spec: calendar R16
+test("a week starts on its region's first day", () => {
+  assert.deepEqual(["ru-RU", "en-US", "es-ES"].map(weekStart), [1, 7, 1]);
 });

@@ -32,6 +32,7 @@
     startLocalOf,
     stepMonth,
     todaysMeetings,
+    weekStart,
   } from "../lib/calendar.ts";
   import type { NoteListItem, StatusView } from "../lib/note-file.ts";
   import { S } from "../lib/strings.ts";
@@ -103,7 +104,8 @@
     return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
   });
 
-  const weeks = $derived(monthDays(month, windowDateLocale()));
+  const firstDay = $derived(weekStart(windowDateLocale()));
+  const weeks = $derived(monthDays(month, firstDay));
   const byDay = $derived(new Map(days.map((day) => [day.day, day])));
   const monthName = $derived(
     new Intl.DateTimeFormat(windowDateLocale(), { month: "long", year: "numeric" }).format(monthRange(month).fromMs),
@@ -111,7 +113,7 @@
   // 1 January 2024 is a Monday, day 1 as the week's days are counted.
   const weekdays = $derived(
     Array.from({ length: 7 }, (_, i) =>
-      new Intl.DateTimeFormat(windowDateLocale(), { weekday: "short" }).format(new Date(2024, 0, weeks.first + i)),
+      new Intl.DateTimeFormat(windowDateLocale(), { weekday: "short" }).format(new Date(2024, 0, firstDay + i)),
     ),
   );
   const fullDate = $derived(new Intl.DateTimeFormat(windowDateLocale(), { dateStyle: "full" }));
