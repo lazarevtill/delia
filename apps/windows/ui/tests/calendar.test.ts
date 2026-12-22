@@ -10,6 +10,8 @@ import {
   type PageView,
   keptRead,
   meetingDays,
+  monthDays,
+  monthRange,
   nextChange,
   nextMidnight,
   openDay,
@@ -18,6 +20,7 @@ import {
   homeLists,
   recordedNotes,
   startLocalOf,
+  stepMonth,
   todaysMeetings,
 } from "../src/lib/calendar.ts";
 import { S } from "../src/lib/strings.ts";
@@ -222,4 +225,25 @@ test("a call of its own is a row unless a listed meeting has it, and calls befor
   assert.equal(earlier, new Date(2026, 8, 1).getTime());
   assert.deepEqual(ownCalls(notes, recorded, [], {}, earlier ?? 0).at(-1)?.call.id, "old");
   assert.equal(earlierCalls(notes, earlier ?? 0, 30), null, "none is left");
+});
+
+// spec: calendar R16
+test("the calendar view's month is its own whole local days, under the week's first day of the region", () => {
+  assert.deepEqual(monthRange("2026-12"), {
+    fromMs: new Date(2026, 11, 1).getTime(),
+    toMs: new Date(2027, 0, 1).getTime(),
+  });
+  assert.equal(stepMonth("2026-12", 1), "2027-01");
+  assert.equal(stepMonth("2026-01", -1), "2025-12");
+  // 1 December 2026 is a Tuesday: one day after Monday, two after Sunday.
+  const monday = monthDays("2026-12", "ru-RU");
+  assert.equal(monday.first, 1);
+  assert.equal(monday.lead, 1);
+  assert.equal(monday.days.length, 31);
+  assert.deepEqual([monday.days[0], monday.days[30]], ["2026-12-01", "2026-12-31"]);
+  const sunday = monthDays("2026-12", "en-US");
+  assert.deepEqual([sunday.first, sunday.lead], [7, 2]);
+  // A month that starts on the week's first day leaves nothing before it, and a leap February has its 29th.
+  assert.equal(monthDays("2026-11", "en-US").lead, 0);
+  assert.equal(monthDays("2028-02", "en-US").days.at(-1), "2028-02-29");
 });

@@ -5288,6 +5288,38 @@
         "windows"
       ]
     },
+    "meetings.view-list": {
+      "en": "List",
+      "ru": "Список",
+      "es": "Lista",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.month-previous": {
+      "en": "Previous month",
+      "ru": "Предыдущий месяц",
+      "es": "Mes anterior",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.month-next": {
+      "en": "Next month",
+      "ru": "Следующий месяц",
+      "es": "Mes siguiente",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "meetings.day-none": {
+      "en": "No meetings on this day.",
+      "ru": "В этот день встреч нет.",
+      "es": "No hay reuniones este día.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "meetings.no-calls": {
       "en": "No calls recorded in the last month.",
       "ru": "За последний месяц записанных звонков нет.",

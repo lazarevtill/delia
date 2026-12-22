@@ -2702,6 +2702,30 @@ export const S = {
     const es = "Mostrar llamadas anteriores";
     return pick(en, ru, es);
   },
+  meetingsViewList(): string {
+    const en = "List";
+    const ru = "Список";
+    const es = "Lista";
+    return pick(en, ru, es);
+  },
+  meetingsMonthPrevious(): string {
+    const en = "Previous month";
+    const ru = "Предыдущий месяц";
+    const es = "Mes anterior";
+    return pick(en, ru, es);
+  },
+  meetingsMonthNext(): string {
+    const en = "Next month";
+    const ru = "Следующий месяц";
+    const es = "Mes siguiente";
+    return pick(en, ru, es);
+  },
+  meetingsDayNone(): string {
+    const en = "No meetings on this day.";
+    const ru = "В этот день встреч нет.";
+    const es = "No hay reuniones este día.";
+    return pick(en, ru, es);
+  },
   meetingsNoCalls(): string {
     const en = "No calls recorded in the last month.";
     const ru = "За последний месяц записанных звонков нет.";
