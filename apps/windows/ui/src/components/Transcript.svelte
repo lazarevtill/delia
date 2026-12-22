@@ -1,9 +1,9 @@
 <script lang="ts">
-  // The transcript of the note shown (recording R34, R35, note R19, R20): its lines with their stars, speaker names and
-  // suggestions, times and words, its Highlights (marks R2, R3), Save clip (playback R4) and the find bar (note R26).
+  // The transcript of the note shown (recording R34, R35, note R19, R20, R28): its turns, each a speaker's name and the
+  // lines they said in a row, read as paragraphs, each line with its star, time and Edit text over it, its Highlights (marks R2, R3), Save clip (playback R4) and the find bar (note R26).
   // The note page makes one per note, so nothing typed here outlives its note.
   import { invoke } from "@tauri-apps/api/core";
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { NoteFile } from "../lib/note-file.ts";
   import { clock, jumpToLive, liveLines, speakerName } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
@@ -12,9 +12,10 @@
   import { saveEdit } from "../lib/edits.ts";
   import { currentIndex, follow, matches, ranges, step, type Match } from "../lib/find.ts";
   import { WINDOW } from "../lib/shortcuts.ts";
+  import { PARAGRAPH_CHARS, turnsOf } from "../lib/turns.ts";
   import { S } from "../lib/strings.ts";
   import Highlights from "./Highlights.svelte";
-  import SpeakerName from "./SpeakerName.svelte";
+  import SpeakerName, { forgetMerge } from "./SpeakerName.svelte";
   import LineWords from "./LineWords.svelte";
 
   type Clip = { id: string; text: string } | null;
@@ -55,17 +56,29 @@
     tolive: () => void;
   } = $props();
 
-  /** Summary R23: each speaker's first line the transcript shows, the one its suggestion shows on; worked out once a
-   * change. */
+  // How wide the names' column is, in characters: the longest name's.
+  const longestName = $derived(Math.max(0, ...detail.speakers.map((speaker) => speaker.name.length)));
+
+  /** R28: the lines as they read: without filler words while that switch is on, and so without a line of only those. */
+  const turns = $derived(
+    turnsOf(
+      detail.lines
+        .map((line) => ({ ...line, saved: line, text: hideFillers ? withoutFillers(line.text) : line.text }))
+        .filter((line) => line.text !== ""),
+      PARAGRAPH_CHARS,
+    ),
+  );
+  /** Summary R23: each speaker's first line the transcript shows, whose turn its suggestion shows on. */
   const firstLines = $derived.by(() => {
     const first = new Map<string, string>();
-    for (const line of detail.lines) {
-      if (!first.has(line.speaker) && (hideFillers ? withoutFillers(line.text) : line.text) !== "") {
-        first.set(line.speaker, line.id);
+    for (const turn of turns) {
+      if (!first.has(turn.speaker)) {
+        first.set(turn.speaker, turn.lines[0].line.id);
       }
     }
     return first;
   });
+  onDestroy(forgetMerge);
 
   /** R23, note R19: a suggested name applied with one click, saved as a rename typed in the speaker's field is. */
   function nameSpeaker(id: string, speaker: string, name: string) {
@@ -76,7 +89,7 @@
   /** Marks R3: a highlight's time shows its line in the transcript and plays from it while the audio is kept. */
   function showLine(line: { id: string; startMs: number }) {
     document
-      .querySelector(`ul.lines li[data-line-id="${CSS.escape(line.id)}"]`)
+      .querySelector(`ul.lines [data-line-id="${CSS.escape(line.id)}"]`)
       ?.scrollIntoView({ block: "center" });
     if (playable) {
       player.playFrom(line.startMs);
@@ -204,10 +217,10 @@
   function saveClip(id: string) {
     const selection = window.getSelection();
     const chosen = new Set<string>();
-    document.querySelectorAll<HTMLElement>("ul.lines li[data-line-id]").forEach((li) => {
+    document.querySelectorAll<HTMLElement>("ul.lines [data-line-id]").forEach((line) => {
       // A click that selected nothing leaves a collapsed selection inside a line, which picks no line.
-      if (selection !== null && !selection.isCollapsed && selection.containsNode(li, true)) {
-        chosen.add(li.dataset.lineId ?? "");
+      if (selection !== null && !selection.isCollapsed && selection.containsNode(line, true)) {
+        chosen.add(line.dataset.lineId ?? "");
       }
     });
     const range = clipRange(detail.lines, chosen);
@@ -246,6 +259,19 @@
     }
   }
 </script>
+
+{#snippet time(line: { startMs: number })}
+  {#if playable}
+    <button
+      type="button"
+      class="time link"
+      onclick={() => player.playFrom(line.startMs)}
+      aria-label={S.playbackSeek(clock(line.startMs))}>{clock(line.startMs)}</button
+    >
+  {:else}
+    <span class="time">{clock(line.startMs)}</span>
+  {/if}
+{/snippet}
 
 <!-- Note R26: the counter's live region, in the page before the bar opens, so what it says first is read out. -->
 <span class="said" role="status">{said}</span>
@@ -315,43 +341,30 @@
     <ul
       bind:this={list}
       class="lines"
+      style:--name="{longestName}ch"
       aria-live={finding ? undefined : liveLines(detail)}
       aria-relevant={finding || liveLines(detail) === undefined ? undefined : "additions"}
     >
-      {#each detail.lines as line (line.id)}
-        {@const text = hideFillers ? withoutFillers(line.text) : line.text}
-        {#if text !== ""}
-          {@const starred = markOf(shownMarks, line) !== null}
-          {@const who = detail.speakers.find((s) => s.id === line.speaker)}
-          <li
-            data-line-id={line.id}
-            class:heard={playable && heardIn(heard, detail.id) === line.id}
-            class:marked={heardIn(marked, detail.id) === line.id}
-            class:highlighted={starred}
-          >
-            {#if detail.status === "ready" && marks.note === detail.id && !marks.view.newer}
-              <button
-                type="button"
-                class="mark"
-                aria-pressed={starred}
-                aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
-                onclick={() => star(line, starred)}
-                ><span aria-hidden="true">{starred ? "" : ""}</span></button
-              >
-            {/if}
-            {#if who === undefined}
-              <span class="speaker">{speakerName(detail, line.speaker)}</span>
-            {:else}
-              <SpeakerName
-                note={detail.id}
-                line={line.id}
-                speaker={who}
-                speakers={detail.speakers}
-                ready={detail.status === "ready"}
-                {editable}
-              />
+      {#each turns as turn (turn.lines[0].line.id)}
+        {@const first = turn.lines[0].line.id}
+        {@const who = detail.speakers.find((s) => s.id === turn.speaker)}
+        <li>
+          {#if who === undefined}
+            <span class="speaker">{speakerName(detail, turn.speaker)}</span>
+          {:else}
+            <SpeakerName
+              note={detail.id}
+              lines={turn.lines.map(({ line }) => line.id)}
+              speaker={who}
+              speakers={detail.speakers}
+              ready={detail.status === "ready"}
+              {editable}
+            />
+          {/if}
+          <div class="turn">
+            {#if who !== undefined}
               {@const suggestion = suggestions.note === detail.id ? suggestions.names.get(who.id) : undefined}
-              {#if suggestion !== undefined && editable && firstLines.get(who.id) === line.id}
+              {#if suggestion !== undefined && editable && firstLines.get(who.id) === first}
                 <button
                   type="button"
                   class="suggest link"
@@ -360,19 +373,42 @@
                 >
               {/if}
             {/if}
-            {#if playable}
-              <button
-                type="button"
-                class="time link"
-                onclick={() => player.playFrom(line.startMs)}
-                aria-label={S.playbackSeek(clock(line.startMs))}>{clock(line.startMs)}</button
-              >
-            {:else}
-              <span class="time">{clock(line.startMs)}</span>
-            {/if}
-            <LineWords note={detail.id} {line} shown={text} {editable} found={byLine.get(line.id)} />
-          </li>
-        {/if}
+            {#each turn.lines as { line, starts } (line.id)}
+              {@const starred = markOf(shownMarks, line) !== null}
+              {#if starts}
+                {#if line.id !== first}
+                  <span class="gap"></span>
+                {/if}
+                {@render time(line)}
+              {/if}
+              <span
+                class="line"
+                data-line-id={line.id}
+                class:heard={playable && heardIn(heard, detail.id) === line.id}
+                class:marked={heardIn(marked, detail.id) === line.id}
+                class:highlighted={starred}
+                ><LineWords note={detail.id} line={line.saved} shown={line.text} {editable} found={byLine.get(line.id)}>
+                  {#snippet tools()}
+                    {#if detail.status === "ready" && marks.note === detail.id && !marks.view.newer}
+                      <button
+                        type="button"
+                        class="mark"
+                        aria-pressed={starred}
+                        aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
+                        title={starred ? S.notesUnhighlight() : S.notesHighlight()}
+                        onclick={() => star(line, starred)}
+                        ><span aria-hidden="true">{starred ? "\uE735" : "\uE734"}</span></button
+                      >
+                    {/if}
+                    {#if !starts}
+                      {@render time(line)}
+                    {/if}
+                  {/snippet}
+                </LineWords></span
+              >{" "}
+            {/each}
+          </div>
+        </li>
       {/each}
     </ul>
   {/key}
@@ -471,7 +507,7 @@
   .find button.icon:active {
     background: var(--fill-subtle-pressed);
   }
-  /* The lines' own width decides how a line lays out, so a narrow note column reads as well as a wide one. */
+  /* The transcript's own width decides how a turn lays out, so a narrow note column reads as well as a wide one. */
   .lines {
     container-type: inline-size;
     list-style: none;
@@ -479,63 +515,99 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 16px;
   }
   .lines li {
     display: flex;
     gap: 8px;
     align-items: baseline;
   }
-  /* A narrow column: the star, the speaker, a suggestion and the time on one line, the words under them at the
-     column's width, with Edit text after them; the page's order is the same either way. */
+  /* A name keeps its width beside a long turn, and names a column as wide as the longest, so the words line up; one
+     too long for the column wraps in it. */
+  .lines li > :global(.speaker) {
+    flex: none;
+    min-width: min(var(--name), 14rem, 30cqi);
+    max-width: min(14rem, 30cqi);
+    font-weight: 600;
+    text-align: left;
+  }
+  /* A turn's paragraphs, each paragraph's time in a column before them, and at their end the room a line's tools need,
+     which also keeps the lines from running the whole width. */
+  .turn {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    padding: 0 120px 0 64px;
+    line-height: 22px;
+  }
+  .turn > :global(.time) {
+    position: absolute;
+    left: 0;
+    min-width: 48px;
+    text-align: center;
+  }
+  .gap {
+    display: block;
+    height: 8px;
+  }
+  /* A narrow column: the name on a line of its own, the words under it. */
   @container (max-width: 480px) {
     .lines li {
       flex-wrap: wrap;
       row-gap: 2px;
     }
-    .lines li :global(.words) {
-      flex: 1 1 calc(100% - 32px);
+    .lines li > :global(.speaker) {
+      min-width: 0;
+      max-width: 14rem;
+    }
+    .turn {
+      flex-basis: 100%;
+      padding-right: 0;
+    }
+    /* No room kept at the end: the tools stay inside it. */
+    .turn :global(.tools) {
+      right: 0;
     }
   }
   /* A name the summary engine suggests: muted until the pointer is on it, a question until a click gives it (summary
      R23). */
-  .lines button.suggest {
+  .turn button.suggest {
+    display: block;
     color: var(--delia-muted);
   }
-  .lines button.suggest:hover {
+  .turn button.suggest:hover {
     color: var(--delia-text);
-  }
-  .lines .speaker {
-    font-weight: 600;
-    white-space: nowrap;
   }
   .lines span.time {
     color: var(--delia-muted);
     font-variant-numeric: tabular-nums;
   }
-  /* A highlighted line is tinted, its star filled. */
-  .lines li.highlighted {
-    margin: 0 -6px;
-    padding: 2px 6px;
-    border-radius: var(--radius-control);
+  /* A line in its paragraph: which one the pointer is on shows, as its tools are over its start. */
+  .line {
+    border-radius: 4px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .line:hover {
+    background: var(--fill-subtle-hover);
+  }
+  .line.highlighted {
     background: color-mix(in srgb, var(--delia-peach) 16%, transparent);
+  }
+  .line.heard {
+    background: var(--delia-surface);
+  }
+  .line.marked {
+    outline: 2px solid var(--delia-accent);
   }
   /* The star: Windows' own icon font, FavoriteStar and FavoriteStarFill. */
   .lines .mark {
     min-height: 0;
-    padding: 0 4px 0 0;
+    padding: 0 4px;
     border: none;
     background: none;
     color: var(--delia-accent);
     font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
-  }
-  .lines li.heard {
-    background: var(--delia-surface);
-    border-radius: 4px;
-  }
-  .lines li.marked {
-    outline: 2px solid var(--delia-accent);
-    border-radius: 4px;
   }
   .clip {
     display: flex;
