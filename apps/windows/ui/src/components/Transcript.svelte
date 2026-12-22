@@ -8,7 +8,7 @@
   import { clock, jumpToLive, liveLines, speakerName } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import { clipRange, heardIn, player } from "../lib/player.ts";
-  import { markOf, type MarksView } from "../lib/marks.ts";
+  import { commentDrafts, draftKey, dropSaved, markOf, type MarksView } from "../lib/marks.ts";
   import { saveEdit } from "../lib/edits.ts";
   import { currentIndex, follow, matches, ranges, step, type Match } from "../lib/find.ts";
   import { WINDOW } from "../lib/shortcuts.ts";
@@ -220,6 +220,29 @@
       onclip(path === null ? null : { id, text: S.playbackClipSaved(path) });
     });
   }
+
+  // Marks R2: the star, taken off by mistake, gives the comment back when it is put on again while the window lives.
+  function star(line: { id: string; startMs: number }, starred: boolean) {
+    if (detail === null) {
+      return;
+    }
+    const note = detail.id;
+    const key = draftKey(note, line);
+    if (starred) {
+      const comment = markOf(shownMarks, line)?.comment;
+      if (comment && !commentDrafts.has(key)) {
+        commentDrafts.set(key, comment);
+      }
+      void onmark(line, false, null);
+    } else {
+      const comment = commentDrafts.get(key) ?? null;
+      void onmark(line, true, comment).then((saved) => {
+        if (saved) {
+          dropSaved(note, line, comment);
+        }
+      });
+    }
+  }
 </script>
 
 <!-- Note R26: the counter's live region, in the page before the bar opens, so what it says first is read out. -->
@@ -310,7 +333,7 @@
                 class="mark"
                 aria-pressed={starred}
                 aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
-                onclick={() => onmark(line, !starred, markOf(shownMarks, line)?.comment ?? null)}
+                onclick={() => star(line, starred)}
                 ><span aria-hidden="true">{starred ? "" : ""}</span></button
               >
             {/if}

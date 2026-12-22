@@ -1,6 +1,7 @@
 <script lang="ts">
   // A ready note's Highlights (docs/specs/marks.md R2, R3): the lines the user highlighted, in the transcript's order,
   // each with its time, which shows the line, its comment with Save, and Remove.
+  import { openEdit } from "../lib/edits.ts";
   import { S } from "../lib/strings.ts";
   import { clock } from "../lib/notes.ts";
   import { commentDrafts, draftKey, dropSaved, highlights, type Mark } from "../lib/marks.ts";
@@ -31,10 +32,53 @@
     const key = draftKey(note, line);
     return drafts[key] ?? commentDrafts.get(key);
   }
-  function typed(line: Line, text: string) {
-    drafts[draftKey(note, line)] = text;
-    commentDrafts.set(draftKey(note, line), text);
+  // A comment saves as every other text of the page does: at Enter, a click away, or the window's close, which ends the
+  // edits still being typed (edits.ts); Save comment does it too.
+  const editing = new Map<string, { end: () => void; cancel: () => void }>();
+  function typed(line: Line, mark: Mark, text: string) {
+    const key = draftKey(note, line);
+    drafts[key] = text;
+    commentDrafts.set(key, text);
+    if (!editing.has(key)) {
+      const edit = openEdit(`comment/${key}`, () => text, () => {
+        editing.delete(key);
+        save(line, mark);
+      });
+      editing.set(key, edit);
+    }
   }
+
+  function save(line: Line, mark: Mark) {
+    // The note is the one shown now: a field still typed in when it left keeps its draft for its next show.
+    const at = note;
+    const key = draftKey(at, line);
+    editing.get(key)?.cancel();
+    editing.delete(key);
+    const sent = draft(line) ?? mark.comment;
+    // The draft goes once it is saved and nothing was typed meanwhile, here or on a page opened since; a refused one
+    // stays to correct.
+    void onmark(line, true, sent).then((saved) => {
+      if (saved && dropSaved(at, line, sent)) {
+        delete drafts[key];
+      }
+    });
+  }
+
+  function remove(line: Line) {
+    const key = draftKey(note, line);
+    editing.get(key)?.cancel();
+    editing.delete(key);
+    void onmark(line, false, null);
+  }
+
+  // Another note, or the page left: nothing here saves to it any more; its drafts stay in `commentDrafts`.
+  $effect(() => {
+    void note;
+    return () => {
+      editing.forEach((edit) => edit.cancel());
+      editing.clear();
+    };
+  });
 </script>
 
 {#if shown.length > 0}
@@ -54,26 +98,13 @@
           <div class="row">
             <input
               value={draft(line) ?? mark.comment ?? ""}
-              oninput={(event) => typed(line, event.currentTarget.value)}
+              oninput={(event) => typed(line, mark, event.currentTarget.value)}
+              onchange={() => editing.get(draftKey(note, line))?.end()}
               placeholder={S.notesHighlightComment()}
               aria-label={S.notesHighlightComment()}
             />
-            <button
-              type="button"
-              onclick={() => {
-                const sent = draft(line) ?? mark.comment;
-                // The draft goes once it is saved and nothing was typed meanwhile, here or on a page opened since; a
-                // refused one stays to correct. The note is the one shown at the click.
-                const at = note;
-                void onmark(line, true, sent).then((saved) => {
-                  if (saved && dropSaved(at, line, sent)) {
-                    delete drafts[draftKey(at, line)];
-                  }
-                });
-              }}
-              >{S.notesHighlightSave()}</button
-            >
-            <button type="button" onclick={() => onmark(line, false, null)}>{S.notesUnhighlight()}</button>
+            <button type="button" onclick={() => save(line, mark)}>{S.notesHighlightSave()}</button>
+            <button type="button" onclick={() => remove(line)}>{S.notesUnhighlight()}</button>
           </div>
         </li>
       {/each}

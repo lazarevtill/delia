@@ -30,24 +30,36 @@
   let pencil = $state<HTMLButtonElement | null>(null);
   let editing: { end: () => void; cancel: () => void } | null = null;
 
-  async function begin() {
+  let destroyed = false;
+
+  /** Opens the field on `text`, what a refused save brought back, else on the line's words. */
+  async function begin(text: string | null = null) {
     // The note and line as they are now: a list kept across a switch of note may hand this field to another note.
     const id = note;
     const key = `line/${id}/${line.id}/${line.startMs}`;
     // Words still saving are the ones a new change starts from.
     const at = { ...line, text: startsFrom(key, line.text) };
-    typed = at.text;
+    typed = text ?? at.text;
     editing = openEdit(key, () => typed ?? at.text, (last) => {
       editing = null;
       typed = null;
       // Read again at the end: a change it started from that failed meanwhile is no change of it.
       const text = lineTextToSave(last, startsFrom(key, line.text));
       if (text !== null) {
-        void saveEdit(id, key, text, () => invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }));
+        void saveEdit(id, key, text, () =>
+          invoke("notes_edit_line", { id, line: at.id, startMs: at.startMs, text }),
+        ).then((saved) => {
+          // What was typed comes back to its line, without taking the focus, unless the page shows another by now.
+          if (!saved && !destroyed && editable && editing === null && note === id && line.id === at.id) {
+            void begin(last);
+          }
+        });
       }
     });
-    await tick();
-    field?.focus();
+    if (text === null) {
+      await tick();
+      field?.focus();
+    }
   }
 
   async function close(cancel: boolean) {
@@ -81,7 +93,10 @@
     }
   });
 
-  onDestroy(() => editing?.end());
+  onDestroy(() => {
+    destroyed = true;
+    editing?.end();
+  });
 </script>
 
 {#if typed === null}
@@ -97,7 +112,7 @@
       class="edit"
       aria-label={S.noteLineEdit()}
       title={S.noteLineEdit()}
-      onclick={begin}><span aria-hidden="true">{""}</span></button
+      onclick={() => begin()}><span aria-hidden="true">{""}</span></button
     >
   {/if}
 {:else}

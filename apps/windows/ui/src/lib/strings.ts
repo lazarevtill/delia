@@ -1448,6 +1448,24 @@ export const S = {
     const es = "Todavía no hay llamadas sobre las que preguntar.";
     return pick(en, ru, es);
   },
+  askTooLongCall(): string {
+    const en = "The first call to ask about is too long for the engine to read whole. Once it has a summary, you can ask about it.";
+    const ru = "Первый подходящий звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.";
+    const es = "La primera llamada sobre la que preguntar es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.";
+    return pick(en, ru, es);
+  },
+  askCallTooLong(): string {
+    const en = "This call is too long for the engine to read whole. Once it has a summary, you can ask about it.";
+    const ru = "Этот звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.";
+    const es = "Esta llamada es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.";
+    return pick(en, ru, es);
+  },
+  askPlanning(): string {
+    const en = "Finding the calls…";
+    const ru = "Ищу звонки…";
+    const es = "Buscando las llamadas…";
+    return pick(en, ru, es);
+  },
   askChooseEngine(): string {
     const en = "Choose an engine in Settings to ask about your calls.";
     const ru = "Выберите сервис в настройках, чтобы спрашивать о звонках.";
@@ -1503,9 +1521,9 @@ export const S = {
     return pick(en, ru, es);
   },
   askErrorRunning(): string {
-    const en = "A question is being asked; wait for its answer.";
-    const ru = "Вопрос уже задан; дождитесь ответа.";
-    const es = "Ya hay una pregunta en curso; espera su respuesta.";
+    const en = "Another question is still being answered. Ask again once it ends.";
+    const ru = "Delia ещё отвечает на другой вопрос. Спросите снова, когда она закончит.";
+    const es = "Delia aún responde a otra pregunta. Vuelve a preguntar cuando termine.";
     return pick(en, ru, es);
   },
   summaryErrorAnswerChanged(): string {
@@ -3615,9 +3633,9 @@ export const S = {
     return pick(en, ru, es);
   },
   askCallNone(): string {
-    const en = "This call has nothing to ask about yet, or it is too long for the engine.";
-    const ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
-    const es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+    const en = "This call has nothing to ask about yet.";
+    const ru = "В этом звонке пока не о чем спросить.";
+    const es = "Esta llamada todavía no tiene nada sobre lo que preguntar.";
     return pick(en, ru, es);
   },
   summaryTimeShow(a0: string): string {

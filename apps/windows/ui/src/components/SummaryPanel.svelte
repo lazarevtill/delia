@@ -2,7 +2,7 @@
   // A ready note's summary and follow-ups (docs/specs/summary.md R14 to R16): written on a click by the engine chosen in
   // Settings, with the host they go to named under the button, shown from a safe Markdown subset; each follow-up's
   // answer has Copy, and the note's Share copies the summary (note R27).
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { clipboardTurn } from "../lib/copy.ts";
@@ -108,27 +108,61 @@
     }
   }
 
+  // From the click until the run shows or was refused, so a second click asks for nothing.
+  let starting = $state(false);
+  let area = $state<HTMLElement | null>(null);
+
   async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string | null>) {
+    if (starting || view === null || view.running !== null) {
+      return;
+    }
+    // The note at the click: the page may show another before the saves end.
+    const note = id;
+    const from = document.activeElement;
+    starting = true;
     error = null;
+    let refused: string | null = null;
     try {
       // The run reads the saved note, so My notes typed a moment ago, the people changed and the note's own changes
       // are saved first (R14, note R12, R18 to R20, people R3), the note's as they are at the click.
-      const edits = editsSaved(id);
-      if (!(await myNotes.saved(id))) {
+      const edits = editsSaved(note);
+      if (!(await myNotes.saved(note))) {
         throw S.notesMyNotesUnsaved();
       }
-      if (!(await peopleQueue.saved(id))) {
+      if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
       if (!(await edits)) {
         throw S.noteChangeFailed();
       }
-      await invoke(command, { id, ...args });
+      await invoke(command, { id: note, ...args });
     } catch (e) {
-      error = String(e);
+      refused = String(e);
     }
     await load();
+    starting = false;
+    if (id === note) {
+      error = refused ?? error;
+      // Write gave its place to Cancel, which takes the focus it had.
+      await tick();
+      if (from instanceof HTMLElement && !from.isConnected && document.activeElement === document.body) {
+        area?.querySelector<HTMLElement>("button.cancel")?.focus();
+      }
+    }
   }
+
+  // The run ended and Cancel went with it: Write or Rewrite, in its place, takes the focus it had.
+  let cancelFocused = false;
+  $effect(() => {
+    if (view !== null && view.running === null && cancelFocused) {
+      cancelFocused = false;
+      void tick().then(() => {
+        if (document.activeElement === document.body) {
+          area?.querySelector<HTMLElement>("button.write")?.focus();
+        }
+      });
+    }
+  });
 
   // R18: a task ticked or unticked in the summary or a follow-up's answer, as long as that answer is the one shown.
   async function tickTask(answer: string, createdMs: number, index: number, checked: boolean) {
@@ -145,16 +179,18 @@
   // long for a mail link goes on the clipboard instead, and the page says so.
   let mailNote = $state<string | null>(null);
   async function openMail(text: string) {
+    // The note at the click, whose people the draft goes to.
+    const note = id;
     error = null;
     mailNote = null;
     // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
     const current = clipboardTurn();
     try {
       // The people as the page shows them: changes still saving go first.
-      if (!(await peopleQueue.saved(id))) {
+      if (!(await peopleQueue.saved(note))) {
         throw S.peopleUnsaved();
       }
-      const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id });
+      const meeting = await invoke<{ attendees: string[] }>("notes_meeting", { id: note });
       const draft = mailDraft(text, meeting.attendees);
       if (draft.cut && current()) {
         await navigator.clipboard.writeText(text);
@@ -235,7 +271,7 @@
 </script>
 
 <!-- Its tab, Summary, names it on screen (note R23); the region keeps the name for a screen reader's landmarks. -->
-<section class="summary" aria-label={S.summaryHeading()}>
+<section class="summary" bind:this={area} aria-label={S.summaryHeading()}>
   {#if view !== null}
     {@const sendable = host !== null && !view.newer && !missing}
     <!-- The summary first, what a ready note is opened for; writing it again, and where it goes, under it. -->
@@ -298,15 +334,25 @@
           {/if}
           {#if view.running !== null}
             <span class="detail" role="status">{S.summaryWriting()}</span>
-            <button type="button" onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button>
+            <button
+              type="button"
+              class="cancel"
+              onfocus={() => (cancelFocused = true)}
+              onblur={(event) => (cancelFocused = !event.currentTarget.isConnected)}
+              onclick={() => invoke("notes_summary_cancel", { id })}>{S.summaryCancel()}</button
+            >
           {:else}
             <!-- Write is the panel's one accent; once a summary is there, Rewrite is as quiet as the follow-ups. -->
             <button
               type="button"
-              class={view.summary ? undefined : "primary"}
-              onclick={() => start("notes_summarize", { template, language: language || null })}
-              aria-disabled={missing}
-              disabled={missing}
+              class="write"
+              class:primary={!view.summary}
+              onclick={() => {
+                if (!missing) {
+                  void start("notes_summarize", { template, language: language || null });
+                }
+              }}
+              aria-disabled={missing || starting}
             >
               {view.summary ? S.summaryRewrite() : S.summaryWrite()}
             </button>
@@ -317,8 +363,7 @@
               <button
                 type="button"
                 onclick={() => start("notes_follow_up", { kind, language: language || null })}
-                aria-disabled={view.running !== null}
-                disabled={view.running !== null}
+                aria-disabled={view.running !== null || starting}
               >
                 {followUpName(kind)}
               </button>
@@ -327,8 +372,7 @@
               <button
                 type="button"
                 onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP, language: null })}
-                aria-disabled={view.running !== null}
-                disabled={view.running !== null}
+                aria-disabled={view.running !== null || starting}
               >
                 {S.summarySpeakers()}
               </button>
@@ -353,8 +397,8 @@
         <div class="answer">
           <h3 class="title">{followUpName(kind)}</h3>
           <Markdown {text} {ontime} under={3} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
-          <button type="button" onclick={() => copy(kind, text)}>
-            {copied === kind ? S.summaryCopied() : S.summaryCopy()}
+          <button type="button" onclick={() => copy(`${kind}/${createdMs}`, text)}>
+            {copied === `${kind}/${createdMs}` ? S.summaryCopied() : S.summaryCopy()}
           </button>
           {#if kind === "email"}
             <button type="button" onclick={() => openMail(text)}>{S.summaryOpenMail()}</button>

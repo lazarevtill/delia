@@ -133,9 +133,13 @@
     }
   }
 
+  const blank = $derived(question.trim() === "");
+  // R3: the calls for the question just typed are still being read, so there is nothing to send yet.
+  const planning = $derived(!blank && plan !== null && plannedFor !== question);
+
   // R3: only the calls named for the question shown go; a plan not read for it yet is read first and nothing is sent.
   async function send() {
-    if (asking || plan === null || plan.taken === 0) {
+    if (asking || blank || plan === null || plan.taken === 0) {
       return;
     }
     if (plannedFor !== question) {
@@ -145,8 +149,6 @@
     }
     asking = true;
     sendError = null;
-    answer = null;
-    copied = false;
     // What the click names is what goes, whichever call or plan the page shows once the saves end.
     const asked = { question, calls: plan.calls.map((c) => c.id), only };
     try {
@@ -164,7 +166,9 @@
           throw S.noteChangeFailed();
         }
       }
+      // The answer before stays until this one comes: it is saved nowhere, and this one may fail.
       answer = await invoke<AskAnswer>("ask_send", asked);
+      copied = false;
     } catch (e) {
       sendError = String(e);
       void refresh();
@@ -250,16 +254,21 @@
       readonly={asking}
     ></textarea>
     <div class="row">
-      <button type="button" class="primary" onclick={send} aria-disabled={asking || plan === null || plan.taken === 0}>
+      <button type="button" class="primary" onclick={send} aria-disabled={asking || blank || planning || plan === null || plan.taken === 0}>
         {S.askButton()}
       </button>
       {#if asking}
         <span class="detail" role="status">{S.askAsking()}</span>
+      {:else if planning && !only}
+        <span class="detail" role="status">{S.askPlanning()}</span>
       {/if}
     </div>
     {#if plan !== null}
       {#if plan.taken === 0}
-        <p class="detail">{only ? S.askCallNone() : S.askNone()}</p>
+        <!-- `left` counts a call that does not fit; with none left out, there is nothing to ask about. -->
+        <p class="detail">
+          {plan.left > 0 ? (only ? S.askCallTooLong() : S.askTooLongCall()) : only ? S.askCallNone() : S.askNone()}
+        </p>
       {:else}
         <p class="detail">
           {only
