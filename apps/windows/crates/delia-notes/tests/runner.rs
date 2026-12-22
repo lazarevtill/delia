@@ -1201,6 +1201,19 @@ fn a_ready_notes_speaker_names_and_words_change_alone_and_mark_it_edited() {
     assert_eq!(now.lines[1].text, "The budget is fine.");
     assert!(now.edited, "still holds the fixed words");
 
+    // Two speakers that are one person, and Undo, once.
+    let before = notes.get(&id).unwrap();
+    notes.merge_speakers(&id, "p2", "me").unwrap();
+    let merged = notes.get(&id).unwrap();
+    assert!(merged.lines.iter().all(|l| l.speaker == "me") && merged.speakers.len() == 1);
+    notes.unmerge_speakers(&id).unwrap();
+    assert_eq!(notes.get(&id).unwrap(), before);
+    assert_eq!(notes.unmerge_speakers(&id), Err(ActionError::Changed));
+    assert_eq!(
+        notes.merge_speakers(&id, "me", "p2"),
+        Err(ActionError::Changed)
+    );
+
     // A speaker or a line the note does not have, by id and start, is refused, as is a note that is not ready.
     assert_eq!(
         notes.rename_speaker(&id, "p9", "Bob".into()),

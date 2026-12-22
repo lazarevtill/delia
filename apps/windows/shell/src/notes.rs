@@ -422,6 +422,36 @@ pub async fn notes_rename_speaker(
     .map_err(join_error)?
 }
 
+/// Note R19: two speakers of a ready note are one person.
+#[tauri::command]
+pub async fn notes_merge_speakers(
+    state: State<'_, NotesState>,
+    id: String,
+    from: String,
+    into: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || {
+        notes
+            .merge_speakers(&id, &from, &into)
+            .map_err(action_error)
+    })
+    .await
+    .map_err(join_error)?
+}
+
+/// Note R19: Undo of the note's last merge.
+#[tauri::command]
+pub async fn notes_unmerge_speakers(
+    state: State<'_, NotesState>,
+    id: String,
+) -> Result<(), String> {
+    let notes = Arc::clone(&state.notes);
+    tauri::async_runtime::spawn_blocking(move || notes.unmerge_speakers(&id).map_err(action_error))
+        .await
+        .map_err(join_error)?
+}
+
 /// Note R20: the words of a ready note's line, the one with that id and start; blank words keep the old ones.
 #[tauri::command]
 pub async fn notes_edit_line(

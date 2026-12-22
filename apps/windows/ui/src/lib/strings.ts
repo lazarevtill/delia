@@ -1802,6 +1802,30 @@ export const S = {
     const es = "Cambiar nombre del hablante";
     return pick(en, ru, es);
   },
+  noteSpeakerMerge(): string {
+    const en = "Merge";
+    const ru = "Объединить";
+    const es = "Unir";
+    return pick(en, ru, es);
+  },
+  noteSpeakerMerged(a0: string, a1: string): string {
+    const en = "{0} is now {1}.";
+    const ru = "{0} теперь {1}.";
+    const es = "{0} ahora es {1}.";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  noteSpeakerSame(): string {
+    const en = "Same person as…";
+    const ru = "Это тот же человек, что и…";
+    const es = "Es la misma persona que…";
+    return pick(en, ru, es);
+  },
+  noteSpeakerUndo(): string {
+    const en = "Undo";
+    const ru = "Отменить";
+    const es = "Deshacer";
+    return pick(en, ru, es);
+  },
   noteSpeakerName(): string {
     const en = "Name";
     const ru = "Имя";

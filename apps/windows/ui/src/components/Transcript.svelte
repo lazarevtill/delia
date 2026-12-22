@@ -340,7 +340,7 @@
             {#if who === undefined}
               <span class="speaker">{speakerName(detail, line.speaker)}</span>
             {:else}
-              <SpeakerName note={detail.id} line={line.id} speaker={who} {editable} />
+              <SpeakerName note={detail.id} line={line.id} speaker={who} speakers={detail.speakers} {editable} />
               {@const suggestion = suggestions.note === detail.id ? suggestions.names.get(who.id) : undefined}
               {#if suggestion !== undefined && editable && firstLines.get(who.id) === line.id}
                 <button

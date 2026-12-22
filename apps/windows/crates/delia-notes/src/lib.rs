@@ -20,10 +20,11 @@ use delia_core::note::{
     SourceKind, Speaker,
 };
 use delia_core::retention::{KeptAudio, next_to_sweep};
+use delia_core::speakers::{Merged, merge, unmerge};
 use delia_store::notes::NoteStore;
 use delia_store::stop_file::{StopFile, StopReason};
 use recorder::Recorder;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -386,6 +387,8 @@ struct Inner {
     busy: Mutex<Vec<String>>,
     idle: Condvar,
     last_progress: Mutex<Option<Progress>>,
+    /// Note R19: each note's last merge of two speakers, with the name it gave, for its Undo. Memory only.
+    merged: Mutex<HashMap<String, (Merged, String)>>,
     /// Counts watch threads, so each gets its own name.
     monitors: AtomicU64,
     /// The engine's decoder, shared by the runner and the live transcript while either holds it, so a recording made
@@ -1027,6 +1030,7 @@ impl Notes {
             busy: Mutex::new(Vec::new()),
             idle: Condvar::new(),
             last_progress: Mutex::new(None),
+            merged: Mutex::new(HashMap::new()),
             monitors: AtomicU64::new(0),
             live_takes: AtomicU64::new(0),
             decoder: Mutex::new(None),
@@ -1984,6 +1988,44 @@ impl Notes {
             speaker.name = name;
             Some(changed)
         })
+    }
+
+    /// Note R19: `from` and `into` are one person: `from`'s lines are `into`'s, and Undo is kept until the note's next
+    /// merge or the quit.
+    pub fn merge_speakers(&self, id: &str, from: &str, into: &str) -> Result<(), ActionError> {
+        let labels = self.inner.labels();
+        let mut undo = None;
+        self.edit_transcript(id, |note| {
+            let merged = merge(note, from, into, |s| s.name == automatic_name(s, &labels))?;
+            let name = note.speakers.iter().find(|s| s.id == into)?.name.clone();
+            undo = Some((merged, name));
+            Some(true)
+        })?;
+        if let Some(undo) = undo {
+            self.inner.merged.lock().unwrap().insert(id.into(), undo);
+        }
+        Ok(())
+    }
+
+    /// Note R19: takes back the note's last merge.
+    pub fn unmerge_speakers(&self, id: &str) -> Result<(), ActionError> {
+        let Some((merged, name)) = self.inner.merged.lock().unwrap().remove(id) else {
+            return Err(ActionError::Changed);
+        };
+        let done = self.edit_transcript(id, |note| {
+            unmerge(note, &merged, &name)?;
+            Some(true)
+        });
+        if matches!(done, Err(ActionError::SaveFailed(_))) {
+            // The note is as it was, so Undo can be asked for again.
+            self.inner
+                .merged
+                .lock()
+                .unwrap()
+                .entry(id.into())
+                .or_insert((merged, name));
+        }
+        done
     }
 
     /// Note R20: the words of one line of a ready note, the line with that id and start, without their leading and

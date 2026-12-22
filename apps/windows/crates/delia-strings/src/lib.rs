@@ -2120,6 +2120,34 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn note_speaker_merge() -> String {
+        let en = "Merge";
+        let ru = "Объединить";
+        let es = "Unir";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_merged(a0: &str, a1: &str) -> String {
+        let en = "{0} is now {1}.";
+        let ru = "{0} теперь {1}.";
+        let es = "{0} ahora es {1}.";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn note_speaker_same() -> String {
+        let en = "Same person as…";
+        let ru = "Это тот же человек, что и…";
+        let es = "Es la misma persona que…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn note_speaker_undo() -> String {
+        let en = "Undo";
+        let ru = "Отменить";
+        let es = "Deshacer";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn note_speaker_name() -> String {
         let en = "Name";
         let ru = "Имя";
