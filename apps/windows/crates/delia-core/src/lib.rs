@@ -21,6 +21,7 @@ pub mod retention;
 pub mod search;
 pub mod setup;
 pub mod shortcut;
+pub mod speakers;
 pub mod summary;
 pub mod text;
 pub mod transcript;

@@ -457,6 +457,8 @@ fn save_ready(inner: &Inner, id: &str, state: &RunState) -> Option<Ev> {
     });
     match saved {
         Ok(()) => {
+            // Note R19: a merge of the speakers it replaced has no Undo.
+            inner.merged.lock().unwrap().remove(id);
             (inner.emit)(crate::NotesEvent::Ready(id.to_string()));
             Some(Ev::Saved)
         }

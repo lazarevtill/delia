@@ -39,6 +39,7 @@ fn linux_import_reaches_a_saved_ready_note_with_real_models() {
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         Arc::new(|_| ()),

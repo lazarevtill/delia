@@ -3289,6 +3289,38 @@
         "windows"
       ]
     },
+    "note.speaker.merge": {
+      "en": "Merge",
+      "ru": "Объединить",
+      "es": "Unir",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.speaker.merged": {
+      "en": "{0} is now {1}.",
+      "ru": "{0} теперь {1}.",
+      "es": "{0} ahora es {1}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.speaker.same": {
+      "en": "Same person as…",
+      "ru": "Это тот же человек, что и…",
+      "es": "Es la misma persona que…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "note.speaker.undo": {
+      "en": "Undo",
+      "ru": "Отменить",
+      "es": "Deshacer",
+      "platforms": [
+        "windows"
+      ]
+    },
     "note.speaker.name": {
       "en": "Name",
       "ru": "Имя",

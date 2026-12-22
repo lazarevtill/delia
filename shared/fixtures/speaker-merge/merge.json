@@ -1,0 +1,224 @@
+{
+  "rules": [
+    "R19"
+  ],
+  "cases": [
+    {
+      "name": "every line of one speaker goes to the other, which keeps its name and print",
+      "automatic": [
+        "Me",
+        "Person 2",
+        "Person 4"
+      ],
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "isMe": true,
+          "print": null
+        },
+        {
+          "id": "p2",
+          "name": "Ana",
+          "isMe": false,
+          "print": [
+            1,
+            2
+          ]
+        },
+        {
+          "id": "p4",
+          "name": "Person 4",
+          "isMe": false,
+          "print": [
+            3,
+            4
+          ]
+        }
+      ],
+      "lines": [
+        "me",
+        "p4",
+        "p2",
+        "p4"
+      ],
+      "from": "p4",
+      "into": "p2",
+      "expected": {
+        "speakers": [
+          {
+            "id": "me",
+            "name": "Me",
+            "isMe": true,
+            "print": null
+          },
+          {
+            "id": "p2",
+            "name": "Ana",
+            "isMe": false,
+            "print": [
+              1,
+              2
+            ]
+          }
+        ],
+        "lines": [
+          "me",
+          "p2",
+          "p2",
+          "p2"
+        ]
+      }
+    },
+    {
+      "name": "a name the user gave wins over one Delia gave, and a print over none",
+      "automatic": [
+        "Person 2",
+        "Person 4"
+      ],
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Person 2",
+          "isMe": false,
+          "print": null
+        },
+        {
+          "id": "p4",
+          "name": "Ana",
+          "isMe": false,
+          "print": [
+            3,
+            4
+          ]
+        }
+      ],
+      "lines": [
+        "p2",
+        "p4"
+      ],
+      "from": "p4",
+      "into": "p2",
+      "expected": {
+        "speakers": [
+          {
+            "id": "p2",
+            "name": "Ana",
+            "isMe": false,
+            "print": [
+              3,
+              4
+            ]
+          }
+        ],
+        "lines": [
+          "p2",
+          "p2"
+        ]
+      }
+    },
+    {
+      "name": "a voice that was the user's own goes to Me, which stays Me and takes no print",
+      "automatic": [
+        "Me"
+      ],
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "isMe": true,
+          "print": null
+        },
+        {
+          "id": "p2",
+          "name": "Ana",
+          "isMe": false,
+          "print": [
+            1,
+            2
+          ]
+        }
+      ],
+      "lines": [
+        "p2",
+        "me"
+      ],
+      "from": "p2",
+      "into": "me",
+      "expected": {
+        "speakers": [
+          {
+            "id": "me",
+            "name": "Me",
+            "isMe": true,
+            "print": null
+          }
+        ],
+        "lines": [
+          "me",
+          "me"
+        ]
+      }
+    },
+    {
+      "name": "Me goes to nobody",
+      "automatic": [],
+      "speakers": [
+        {
+          "id": "me",
+          "name": "Me",
+          "isMe": true,
+          "print": null
+        },
+        {
+          "id": "p2",
+          "name": "Ana",
+          "isMe": false,
+          "print": null
+        }
+      ],
+      "lines": [
+        "me"
+      ],
+      "from": "me",
+      "into": "p2",
+      "expected": null
+    },
+    {
+      "name": "a speaker goes to no speaker the note lacks",
+      "automatic": [],
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Ana",
+          "isMe": false,
+          "print": null
+        }
+      ],
+      "lines": [
+        "p2"
+      ],
+      "from": "p2",
+      "into": "p9",
+      "expected": null
+    },
+    {
+      "name": "nor to itself",
+      "automatic": [],
+      "speakers": [
+        {
+          "id": "p2",
+          "name": "Ana",
+          "isMe": false,
+          "print": null
+        }
+      ],
+      "lines": [
+        "p2"
+      ],
+      "from": "p2",
+      "into": "p2",
+      "expected": null
+    }
+  ]
+}

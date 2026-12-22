@@ -163,6 +163,7 @@ fn open(
             person: "Person {0}".into(),
             others: "Others".into(),
             call: vec!["Call · {0}".into()],
+            names: vec![],
         },
         u64::MAX,
         emit,
