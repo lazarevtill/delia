@@ -55,6 +55,10 @@ export const markQueue = markSaves();
 /** R2: the comments typed and not saved, by note and line, kept while the page shows another note or page. */
 export const commentDrafts = new Map<string, string>();
 
+/** R2: the comments of the highlights taken off while the window lives, apart from the drafts, whose saves clear them:
+ * a line highlighted again gets its comment back. */
+export const takenOff = new Map<string, string>();
+
 /** R2: a comment draft's key: its note and its line, by id and start, as a mark's line is. */
 export function draftKey(note: string, line: { id: string; startMs: number }): string {
   return `${note}/${line.id}/${line.startMs}`;

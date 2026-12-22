@@ -1707,6 +1707,27 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn ask_too_long_call() -> String {
+        let en = "The first call to ask about is too long for the engine to read whole. Once it has a summary, you can ask about it.";
+        let ru = "Первый подходящий звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.";
+        let es = "La primera llamada sobre la que preguntar es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_too_long() -> String {
+        let en = "This call is too long for the engine to read whole. Once it has a summary, you can ask about it.";
+        let ru = "Этот звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.";
+        let es = "Esta llamada es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_planning() -> String {
+        let en = "Finding the calls…";
+        let ru = "Ищу звонки…";
+        let es = "Buscando las llamadas…";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn ask_choose_engine() -> String {
         let en = "Choose an engine in Settings to ask about your calls.";
         let ru = "Выберите сервис в настройках, чтобы спрашивать о звонках.";
@@ -1771,9 +1792,9 @@ pub mod s {
     }
 
     pub fn ask_error_running() -> String {
-        let en = "A question is being asked; wait for its answer.";
-        let ru = "Вопрос уже задан; дождитесь ответа.";
-        let es = "Ya hay una pregunta en curso; espera su respuesta.";
+        let en = "Another question is still being answered. Ask again once it ends.";
+        let ru = "Delia ещё отвечает на другой вопрос. Спросите снова, когда она закончит.";
+        let es = "Delia aún responde a otra pregunta. Vuelve a preguntar cuando termine.";
         pick(en, ru, es).to_string()
     }
 
@@ -4263,9 +4284,9 @@ pub mod s {
     }
 
     pub fn ask_call_none() -> String {
-        let en = "This call has nothing to ask about yet, or it is too long for the engine.";
-        let ru = "В этом звонке пока не о чем спросить, или он слишком длинный для движка.";
-        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.";
+        let en = "This call has nothing to ask about yet.";
+        let ru = "В этом звонке пока не о чем спросить.";
+        let es = "Esta llamada todavía no tiene nada sobre lo que preguntar.";
         pick(en, ru, es).to_string()
     }
 

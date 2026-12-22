@@ -2410,6 +2410,30 @@
         "mac"
       ]
     },
+    "ask.too-long-call": {
+      "en": "The first call to ask about is too long for the engine to read whole. Once it has a summary, you can ask about it.",
+      "ru": "Первый подходящий звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.",
+      "es": "La primera llamada sobre la que preguntar es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.call-too-long": {
+      "en": "This call is too long for the engine to read whole. Once it has a summary, you can ask about it.",
+      "ru": "Этот звонок слишком длинный, чтобы движок прочитал его целиком. Когда у него появится резюме, о нём можно будет спросить.",
+      "es": "Esta llamada es demasiado larga para que el motor la lea entera. Cuando tenga un resumen, podrás preguntar sobre ella.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "ask.planning": {
+      "en": "Finding the calls…",
+      "ru": "Ищу звонки…",
+      "es": "Buscando las llamadas…",
+      "platforms": [
+        "windows"
+      ]
+    },
     "ask.choose-engine": {
       "en": "Choose an engine in Settings to ask about your calls.",
       "ru": "Выберите сервис в настройках, чтобы спрашивать о звонках.",
@@ -2489,9 +2513,9 @@
       ]
     },
     "ask.error.running": {
-      "en": "A question is being asked; wait for its answer.",
-      "ru": "Вопрос уже задан; дождитесь ответа.",
-      "es": "Ya hay una pregunta en curso; espera su respuesta.",
+      "en": "Another question is still being answered. Ask again once it ends.",
+      "ru": "Delia ещё отвечает на другой вопрос. Спросите снова, когда она закончит.",
+      "es": "Delia aún responde a otra pregunta. Vuelve a preguntar cuando termine.",
       "platforms": [
         "windows"
       ]
@@ -7128,9 +7152,9 @@
       ]
     },
     "ask.call-none": {
-      "en": "This call has nothing to ask about yet, or it is too long for the engine.",
-      "ru": "В этом звонке пока не о чем спросить, или он слишком длинный для движка.",
-      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar, o es demasiado larga para el motor.",
+      "en": "This call has nothing to ask about yet.",
+      "ru": "В этом звонке пока не о чем спросить.",
+      "es": "Esta llamada todavía no tiene nada sobre lo que preguntar.",
       "platforms": [
         "windows"
       ]

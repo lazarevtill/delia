@@ -23,6 +23,7 @@
   const note = untrack(() => id);
 
   let people = $state<string[]>([]);
+  let field = $state<HTMLInputElement | null>(null);
   let newer = $state(false);
   let error = $state<string | null>(null);
   // Edits wait for the first read, so a list not read yet never replaces the saved one.
@@ -111,11 +112,16 @@
       {#each people as name, i (name)}
         <li>
           {name}
-          <button type="button" aria-label={S.peopleRemove(name)} onclick={() => save(removePerson(people, i))}>×</button>
+          <button type="button" aria-label={S.peopleRemove(name)} onclick={() => {
+              save(removePerson(people, i));
+              // Its button goes with it, so Add person takes the focus.
+              field?.focus();
+            }}>×</button>
         </li>
       {/each}
       <li class="add">
         <input
+          bind:this={field}
           type="text"
           placeholder={S.peopleAdd()}
           aria-label={S.peopleAdd()}
