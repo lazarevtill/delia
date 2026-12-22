@@ -1,8 +1,8 @@
 // Spec: docs/specs/voice-prints.md
 // Ported from Coucou windows/src-tauri/src/notes/builder.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! Voice prints: which part of a turn a print is taken from and when an embedding makes one (R1), a voice's centroid
-//! (R3), the merging of a call's fragment voices into its solid ones (R2, R5), the print as a note stores it (R4), and
-//! the voices of a long source diarized in parts joined into persons (R6).
+//! (R3), the merging of a call's fragment voices into its solid ones (R2, R5), the print as a note stores it (R4), the
+//! voices of a long source diarized in parts joined into persons (R6), and alike persons merged into one (R10).
 
 use crate::transcript::{Turn, distance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -182,6 +182,40 @@ pub fn linking_parts(parts: Vec<Vec<Turn>>, min_similarity: f64) -> Vec<Turn> {
         }
     }
     all
+}
+
+/// R10: persons whose centroids are at least `min_similarity` alike are one person, as the diarizer can split one voice
+/// into several on a call's own sound. The most alike pair goes first, ties by name, the name that sorts first is kept,
+/// and the merged person's centroid is taken again from all its turns before the next pair, until no two persons are
+/// that alike. A person with no centroid is never merged. Turn times and prints never change.
+pub fn merging_alike(mut turns: Vec<Turn>, min_similarity: f64) -> Vec<Turn> {
+    loop {
+        let mut names: Vec<String> = turns.iter().map(|t| t.speaker.clone()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let centroids: Vec<(&String, Vec<f32>)> = names
+            .iter()
+            .filter_map(|name| centroid(&turns, name).map(|c| (name, c)))
+            .collect();
+        let mut best: Option<(f64, String, String)> = None;
+        for (i, (a, ca)) in centroids.iter().enumerate() {
+            for (b, cb) in &centroids[i + 1..] {
+                if ca.len() != cb.len() {
+                    continue; // prints of different sizes are never compared
+                }
+                let score = cosine(ca, cb);
+                if score >= min_similarity && best.as_ref().is_none_or(|(top, _, _)| score > *top) {
+                    best = Some((score, (*a).clone(), (*b).clone()));
+                }
+            }
+        }
+        let Some((_, kept, merged)) = best else {
+            return turns;
+        };
+        for turn in turns.iter_mut().filter(|t| t.speaker == merged) {
+            turn.speaker = kept.clone();
+        }
+    }
 }
 
 /// R4: a unit vector as a note stores it: each component × 32767, rounded half away from zero.

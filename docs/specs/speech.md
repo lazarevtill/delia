@@ -76,6 +76,7 @@ Windows transcribes both recording sources with its one engine; a chunk that mix
 | `diarizer.callWords`, `diarizer.roomWords` | 5, 20 | When a call is diarized from the computer's sound or from the microphone ([Recording and transcription](recording.md)). |
 | `diarizer.partSeconds` | 1800 | The most of a source the diarizer reads at once; a longer source is diarized in parts ([Recording and transcription](recording.md) R33). |
 | `diarizer.linkSimilarity` | 0.5 | Minimum cosine for linking voices across parts ([Voice prints](voice-prints.md) R6). |
+| `diarizer.mergeSimilarity` | 0.85 | Minimum cosine for two persons of a source to be one ([Voice prints](voice-prints.md) R10). |
 | `diarizer.minPrintSeconds`, `diarizer.printMaxSeconds`, `diarizer.fragmentLongestSeconds`, `diarizer.fragmentTotalSeconds`, `diarizer.fragmentShare` | 1.5, 10, 3, 20, 0.1 | The voice prints and the fragment merge ([Voice prints](voice-prints.md)). |
 
 On Windows the recognizer is sherpa-onnx's `nemo_transducer` on the provider `cpu`, with the set's encoder, decoder, joiner and tokens, the same four files in every set it loads: `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`.
