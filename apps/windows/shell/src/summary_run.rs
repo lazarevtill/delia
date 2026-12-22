@@ -660,6 +660,10 @@ fn run(
                     }
                     answer => answers.push(answer?),
                 }
+                // R14: a Cancel while the part was asked wins over what its notes came to.
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(("cancelled", String::new()));
+                }
                 // R3: notes already longer than the last request may be can only end too long.
                 let notes: usize = answers
                     .iter()
@@ -959,6 +963,15 @@ mod tests {
     /// `engine_answering`, stopping at its length limit (`finish_reason` `length`) for a request whose user text is
     /// longer than `longest` characters, as a small model's notes on a long part run past what it writes.
     fn engine_cutting(answer: &'static str, longest: usize) -> (String, mpsc::Receiver<String>) {
+        engine_with(answer, longest, || {})
+    }
+
+    /// `engine_cutting`, with `before` called once a request came and before its answer goes.
+    fn engine_with(
+        answer: &'static str,
+        longest: usize,
+        before: impl Fn() + Send + 'static,
+    ) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tx, rx) = mpsc::channel();
@@ -982,6 +995,7 @@ mod tests {
                 let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
                 let text = |i: usize| body["messages"][i]["content"].as_str().unwrap().to_string();
                 let _ = tx.send(format!("{}\n\n{}", text(0), text(1)));
+                before();
                 let finish = if text(1).chars().count() > longest {
                     "length"
                 } else {
@@ -1183,6 +1197,31 @@ mod tests {
             2,
             "no part after the notes passed the limit"
         );
+    }
+
+    // spec: summary R3 R14
+    #[test]
+    fn a_cancel_while_a_part_is_asked_wins_over_notes_that_got_too_long() {
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let answer: &'static str = Box::leak("n".repeat(25_000).into_boxed_str());
+        let (url, _sent) = engine_with(answer, usize::MAX, {
+            let cancel = std::sync::Arc::clone(&cancel);
+            move || cancel.store(true, std::sync::atomic::Ordering::SeqCst)
+        });
+        let general = Kind::Summary("general".into())
+            .instructions(|_| None)
+            .unwrap();
+        let text = run(
+            &local(&url),
+            None,
+            &note(700, &"word ".repeat(19)),
+            &MeetingFile::default(),
+            None,
+            &general,
+            None,
+            &cancel,
+        );
+        assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
     }
 
     // spec: summary R3 R6
