@@ -647,11 +647,12 @@ fn run(
         Plan::Parts(mut parts) => {
             let mut answers = Vec::with_capacity(parts.len());
             while answers.len() < parts.len() {
+                let i = answers.len();
+                let part = part_request(&prompt, &input, &parts[i], i + 1, parts.len());
+                // Right before it is sent, so nothing goes once the run was cancelled.
                 if cancel.load(Ordering::SeqCst) {
                     return Err(("cancelled", String::new()));
                 }
-                let i = answers.len();
-                let part = part_request(&prompt, &input, &parts[i], i + 1, parts.len());
                 match asked(cancel, summary::ask(engine, key, &part.system, &part.user)) {
                     // R3: notes the engine cut at its length limit are read again in two halves.
                     Err(("cut", words)) => {
