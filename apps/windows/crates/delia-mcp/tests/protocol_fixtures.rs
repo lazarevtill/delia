@@ -1,6 +1,6 @@
 // Spec: docs/specs/mcp.md
-// Replays shared/fixtures/mcp/protocol.json: each case's lines through a new server over a data folder made from the
-// fixture's notes and summaries.
+// Replays shared/fixtures/mcp/protocol.json and mcp-cache/protocol.json: each case's lines through a new server over
+// a data folder made from the fixture's notes and summaries.
 
 use delia_mcp::{Labels, Library, Server};
 use delia_store::notes::NoteStore;
@@ -98,10 +98,22 @@ fn matches(reply: &Value, expected: &Value) -> bool {
 // spec: mcp R10
 #[test]
 fn protocol_fixtures_match() {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../../../../shared/fixtures/mcp/protocol.json"
-    ))
-    .unwrap();
+    // One after the other, as both make the same data folder. `mcp/protocol.json` is the shared rule both apps serve;
+    // the caching hints of R4's modern server/discover and tools/list are pinned by `mcp-cache/protocol.json`.
+    replay(
+        include_str!("../../../../../shared/fixtures/mcp/protocol.json"),
+        false,
+    );
+    replay(
+        include_str!("../../../../../shared/fixtures/mcp-cache/protocol.json"),
+        true,
+    );
+}
+
+/// Each case of `fixture`; without `hints`, the `ttlMs` and `cacheScope` of a modern server/discover or tools/list
+/// result are left out of the comparison, and every other reply is compared whole.
+fn replay(fixture: &str, hints: bool) {
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
     let data = data(&fixture);
     let broken: Vec<PathBuf> = fixture["broken"]
         .as_array()
@@ -114,7 +126,6 @@ fn protocol_fixtures_match() {
                 .join("summary.json")
         })
         .collect();
-    let before: Vec<u8> = fs::read(&broken[0]).unwrap();
     let labels = |key: &str| fixture["labels"][key].as_str().unwrap().to_string();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -147,7 +158,20 @@ fn protocol_fixtures_match() {
                 !reply.as_deref().unwrap_or_default().contains('\n'),
                 "{name} #{i}: a reply is one line"
             );
-            let reply: Value = reply.map_or(Value::Null, |r| serde_json::from_str(&r).unwrap());
+            let mut reply: Value = reply.map_or(Value::Null, |r| serde_json::from_str(&r).unwrap());
+            let cacheable = matches!(
+                message["method"].as_str(),
+                Some("server/discover" | "tools/list")
+            ) && message["params"]["_meta"]
+                .get("io.modelcontextprotocol/protocolVersion")
+                .is_some();
+            if !hints
+                && cacheable
+                && let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut)
+            {
+                result.remove("ttlMs");
+                result.remove("cacheScope");
+            }
             assert!(
                 matches(&reply, expected),
                 "{name} #{i}:\n got {reply}\nwant {expected}"
@@ -157,7 +181,7 @@ fn protocol_fixtures_match() {
     for path in &broken {
         assert_eq!(
             fs::read(path).unwrap(),
-            before,
+            b"not json",
             "a broken summary file is left as it is"
         );
         assert!(!path.with_extension("json.bad").exists());
