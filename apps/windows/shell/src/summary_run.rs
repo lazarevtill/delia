@@ -1644,6 +1644,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Name the call on a note titled Budget review, its request held by the engine while `meanwhile` runs; then the
+    /// answer, with `status`, comes. The title after it, and why nothing was written, if anything says so.
+    fn named_after(
+        name: &str,
+        status: u16,
+        meanwhile: impl FnOnce(&crate::summary_auto::testing::TestHost, &str),
+    ) -> (String, Option<String>) {
+        use super::Host;
+        use crate::summary_auto::testing::{SUMMARY, app, fake, serial, title};
+        use delia_store::summary_file::{Summary, SummaryFile};
+        let _serial = serial();
+        let engine = fake("Release planning");
+        *engine.hold.lock().unwrap() = Some("title");
+        let (host, ids, root) = app(
+            name,
+            &engine.url,
+            &[("Budget review", "2026-11-25 10:01", 1)],
+        );
+        let written = SummaryFile {
+            summary: Some(Summary {
+                text: SUMMARY.into(),
+                template: "general".into(),
+                preset: "custom".into(),
+                model: "local".into(),
+                created_ms: 1,
+            }),
+            ..SummaryFile::default()
+        };
+        let store = host.notes_state().notes.store();
+        store.save_summary(&ids[0], &written).unwrap();
+        super::start_title(&host, ids[0].clone()).unwrap();
+        engine.next(); // the title request, which waits
+        meanwhile(&host, &ids[0]);
+        *engine.status.lock().unwrap() = status;
+        engine.release.send(()).unwrap();
+        run_ended(&ids[0]);
+        let after = (
+            title(&host, &ids[0]),
+            super::FAILED.lock().unwrap().remove(&ids[0]),
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+        after
+    }
+
+    // spec: summary R27
+    #[test]
+    fn a_title_asked_for_on_a_click_is_dropped_when_the_engine_changed_meanwhile() {
+        use super::Host;
+        let after = named_after("title-engine-changed", 200, |host, _| {
+            let state = host.notes_state();
+            state.settings.lock().unwrap().summary_engine = Some("ollama".into());
+        });
+        assert_eq!(after, ("Budget review".to_string(), None));
+    }
+
+    // spec: summary R14 R27
+    #[test]
+    fn a_title_request_that_fails_after_its_cancel_was_cancelled_and_one_without_failed() {
+        let after = named_after("title-cancelled", 500, |_, id| {
+            super::cancel_run(id);
+        });
+        assert_eq!(after, ("Budget review".to_string(), None));
+        let (title, why) = named_after("title-failed", 500, |_, _| {});
+        assert_eq!(title, "Budget review");
+        assert!(why.is_some(), "a failure with no Cancel says why");
+    }
+
     // spec: summary R24
     #[test]
     fn an_automatic_summary_never_replaces_one_saved_meanwhile() {
