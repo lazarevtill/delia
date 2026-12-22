@@ -255,6 +255,7 @@
     </div>
   {:else if home === null && homeFailed}
     <p class="detail" role="status">{S.meetingsReadFailed()}</p>
+    <button type="button" onclick={() => openSettingsAt("settings-calendar")}>{S.summaryOpenSettings()}</button>
   {/if}
   {#if connected && failed}
     <p class="detail" role="status">{S.meetingsReadFailed()}</p>

@@ -32,9 +32,14 @@ export function opensList(event: {
 /** `opensList` as a list's `onkeydown`, for each list whose choice acts at once: a language makes the page again, the
  * audio's limits delete audio for good, and an engine starts taking the calls. */
 export function openOnKey(event: KeyboardEvent & { currentTarget: HTMLSelectElement }): void {
-  if (opensList(event)) {
+  if (!opensList(event)) {
+    return;
+  }
+  if (typeof event.currentTarget.showPicker === "function") {
     event.preventDefault();
     event.currentTarget.showPicker();
+  } else if (event.key !== " ") {
+    event.preventDefault(); // an older WebKitGTK cannot open it from here: Space, which opens it there, is left to it
   }
 }
 

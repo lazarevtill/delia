@@ -1,7 +1,8 @@
 <script lang="ts" module>
+  import { keptForm, sameForm } from "../lib/draft.ts";
+
   type Entry = { heard: string; written: string };
-  // Rows typed and not saved, kept while the window lives, as leaving Settings unmakes the page.
-  let draft: Entry[] | null = null;
+  const draft = keptForm<Entry[]>();
 </script>
 
 <script lang="ts">
@@ -40,11 +41,15 @@
     }
   }
 
+  let gone = false;
   async function load() {
     try {
-      view = await invoke<VocabularyView>("vocabulary_get");
-      entries = draft ?? view.entries.map((e) => ({ ...e }));
-      draft = null;
+      const answer = await invoke<VocabularyView>("vocabulary_get");
+      if (gone) {
+        return; // the draft waits for the page that shows it
+      }
+      view = answer;
+      entries = draft.take() ?? view.entries.map((e) => ({ ...e }));
     } catch (e) {
       error = String(e);
     }
@@ -58,7 +63,9 @@
     error = null;
     done = false;
     try {
-      await invoke("vocabulary_set", { entries });
+      const written = $state.snapshot(entries);
+      await invoke("vocabulary_set", { entries: written });
+      draft.saved(written);
       done = true;
       await load();
     } catch (e) {
@@ -72,8 +79,10 @@
   onMount(() => {
     void load();
     return () => {
-      const unsaved = view !== null && !view.newer && JSON.stringify(entries) !== JSON.stringify(view.entries);
-      draft = unsaved ? $state.snapshot(entries) : draft;
+      gone = true;
+      if (view !== null && !view.newer && !sameForm(entries, view.entries)) {
+        draft.keep($state.snapshot(entries));
+      }
     };
   });
 </script>
