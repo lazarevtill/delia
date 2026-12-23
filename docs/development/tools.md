@@ -10,7 +10,7 @@ Run every command from the repository root. The tool uses only the Python standa
 
 | Command | What it does |
 |---|---|
-| `python tools/delia.py check` | Runs the six shared repository checks, not app builds or test suites. Also run the tool tests before a commit. |
+| `python tools/delia.py check` | Runs the seven shared repository checks, not app builds or test suites. Also run the tool tests before a commit. |
 | `python tools/delia.py docs` | Runs the docs check alone. |
 | `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
 | `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
@@ -124,7 +124,14 @@ The app identity lives in `shared/config/app.json`: `identifier`, `displayName` 
 - The `tauri.conf.json` of the Windows shell: `identifier` equals `identifier` and `productName` equals `displayName`.
 - The `project.yml` of the Mac app: every `PRODUCT_BUNDLE_IDENTIFIER:` line equals `identifier`, with or without quotes around the value, and there is at least one. The value stands on the same line as the key.
 
-A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings, versions or dependency pins, with two exceptions: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error. It also checks that the `csp` of `apps/windows/shell/tauri.conf.json` has a `media-src` that names `http://<scheme>.localhost`, with `scheme` of `shared/config/playback.json`, the origin the window asks a note's audio from ([Playback](../specs/playback.md) R1). Either file missing skips it; a `scheme` that is not a non-empty string is an error.
+A missing app config is skipped; `app.json` is not read while both app configs are absent. JSON must parse, but `project.yml` is scanned for identifier lines, not parsed as YAML. This check does not compare the Mac display name, repository coordinates, other settings or dependency pins, with two exceptions: the sherpa-onnx archive that Windows CI downloads, `SHERPA_ONNX_VERSION` in `.github/workflows/windows.yml`, must be the version that `apps/windows/crates/delia-speech/Cargo.toml` pins for the `sherpa-onnx` crate, as the crate links that archive. Either file missing skips it; a file with no such line, or more than one, is an error. It also checks that the `csp` of `apps/windows/shell/tauri.conf.json` has a `media-src` that names `http://<scheme>.localhost`, with `scheme` of `shared/config/playback.json`, the origin the window asks a note's audio from ([Playback](../specs/playback.md) R1). Either file missing skips it; a `scheme` that is not a non-empty string is an error.
+
+## The version check
+
+- `package.json` and `package-lock.json` of `apps/windows` have the version of its `Cargo.toml`.
+- An app whose version has a tag, `v<version>` for Windows and Linux or `mac-v<version>` for the Mac, is the tagged one: a tracked file it is built from that differs from the tag is an error, and the version must be raised ([Versions](../operations/build.md#versions)). `tools/delialib/version.py` lists what each app is built from.
+
+A missing app is skipped, and so is a tag the checkout does not have, as in CI.
 
 ## The index
 
@@ -170,4 +177,4 @@ Each module has its tests in `tools/tests/`, which build a temporary repository 
 
 ## Source reference
 
-The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice and config checks, model fetching, energy parsing and the Mac transcription evidence check in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.
+The commands of `tools/delia.py`, their exit codes, the docs, strings, rules, fixtures, notice, config and version checks, model fetching, energy parsing and the Mac transcription evidence check in `tools/delialib/`, the Mac capture inputs from `apps/mac/scripts/speech-energy.sh`, the Windows speech bench's runner `tools/speech-bench.py`, and the Windows energy tool `tools/windows-energy.py`.

@@ -17,6 +17,16 @@ python -m unittest discover -s tools/tests
 
 After a change to `shared/strings/catalog.json`, run `python tools/delia.py strings` first. On Mac, then run `python3 apps/mac/scripts/privacy-strings.py` before XcodeGen; it updates localized InfoPlist.strings and project.yml. [Strings](../development/strings.md) explains the generated accessors.
 
+## Versions
+
+Windows and Linux share one version, in `apps/windows/Cargo.toml`, `package.json` and `package-lock.json`; the Mac has its own, `CFBundleShortVersionString` in `apps/mac/project.yml`. A version names one build: two builds that can do different things never share it.
+
+1. **Raise it** in the first pull request that changes the app after a version was given out. New or changed abilities raise the middle number and set the last to 0 (0.2.0 to 0.3.0); fixes alone raise the last (0.2.0 to 0.2.1). A later pull request before the next build raises the middle one if it brings the first new ability. On Windows, `cargo update --workspace` then brings `Cargo.lock` along.
+2. **Build** what is given out from a commit of `main`.
+3. **Tag** that commit once the build is given to anyone, the owner's own computers included, and push the tag: `git tag v0.2.0 <commit>` for Windows and Linux, `git tag mac-v0.1.0 <commit>` for the Mac. A tag is never moved.
+
+`python tools/delia.py check` refuses an app that differs from the tag of its own version, so `check-all.mjs` and `check-all.sh` stop a pull request that forgot step 1. Markdown, `shared/fixtures/` and the front-end tests are not the app. The check compares only with the tags of the checkout, so run `git fetch --tags` first; CI has none. No test build needs a tag.
+
 ## Linux
 
 `apps/linux/scripts/check-all.sh` checks the full Rust/Svelte workspace with native Linux adapters. `apps/linux/scripts/build.sh` builds release `delia` and `delia-mcp` for the selected x86_64 or ARM64 target, with an embedded frontend and verified sherpa-onnx/llama.cpp archives. [Linux](../platforms/linux.md#build-and-check) lists development dependencies and cache variables; [Make packages](../platforms/linux.md#make-packages) covers `.deb`, `.pkg.tar.zst`, `.rpm`, AppImage and Flatpak staging. Build native distributable binaries on Ubuntu 24.04's glibc baseline, not a newer rolling host.

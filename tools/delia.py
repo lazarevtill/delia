@@ -3,12 +3,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from delialib import config, docs, energy, fixtures, models, notice, rules, strings, transcription_evidence
+from delialib import config, docs, energy, fixtures, models, notice, rules, strings, transcription_evidence, version
 
 ROOT = Path(__file__).resolve().parent.parent
 
 # Each check is a module in tools/delialib/ with check(root) -> list of error lines.
-CHECKS = [docs.check, strings.check, rules.check, fixtures.check, notice.check, config.check]
+CHECKS = [docs.check, strings.check, rules.check, fixtures.check, notice.check, config.check, version.check]
 
 
 def _report(errors):
