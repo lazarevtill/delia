@@ -340,7 +340,7 @@ The guess label reuses `note.speaker.suggestion` ("{0}?" / "¿{0}?").
 Every PR runs `apps/mac/scripts/check-all.sh` and `python3 tools/delia.py check`. An App or AppTests file added means
 updating `apps/mac/scripts/check-capture-controller.py`. A new string means `python3 tools/delia.py strings`.
 
-**PR 1: The math (DeliaCore), shared fixtures, config.**
+**PR 1: The math (DeliaCore), shared fixtures, config.** Done (#270).
 
 - Files: `shared/config/voices.json`; `shared/fixtures/voices/{centroid,remember,recognise}.json`; `pending.json`
   (`voices: [windows]`); `Voice.swift` gains
