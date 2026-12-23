@@ -23,7 +23,7 @@
   import Markdown from "./Markdown.svelte";
   import SummaryLocal from "./SummaryLocal.svelte";
 
-  type AskPlan = { taken: number; left: number; calls: { id: string }[] };
+  type AskPlan = { taken: number; left: number; calls: { id: string; title: string; start: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
   // `read`: briefed from the Meetings page, as the page's read of that number shows the meeting (calendar R16); none
@@ -167,7 +167,12 @@
     sending = true;
     briefError = null;
     try {
-      const got = await invoke<AskAnswer>("brief_send", { event: id, page: read, calls: plan.calls.map((c) => c.id) });
+      const got = await invoke<AskAnswer>("brief_send", {
+        event: id,
+        page: read,
+        calls: plan.calls.map((c) => c.id),
+        endpoint: engine?.endpoint ?? null,
+      });
       if (open) {
         answer = got;
       }
@@ -225,6 +230,12 @@
     <p class="detail">{S.briefNone()}</p>
   {:else if plan.taken > 0 && (line === "here" || line === "host") && host !== null}
     <p class="detail">{sendsLine(line, host, { kind: "brief", calls: plan.taken })}</p>
+    <!-- R5: the calls Send would carry, one to a line. -->
+    <ul class="calls">
+      {#each plan.calls as call (call.id)}
+        <li><span class="call-title">{call.title}</span> · {startText(call.start, new Date())}</li>
+      {/each}
+    </ul>
   {/if}
   {#if plan.left > 0}
     <p class="detail">{S.askLeft(String(plan.left))}</p>
@@ -256,5 +267,14 @@
 <style>
   .detail {
     color: var(--delia-muted);
+  }
+  .calls {
+    margin: 4px 0 8px;
+    padding-left: 20px;
+    color: var(--delia-muted);
+    font-size: 13px;
+  }
+  .call-title {
+    color: var(--delia-text);
   }
 </style>
