@@ -17,7 +17,7 @@ use delia_core::log::log;
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -210,6 +210,8 @@ pub struct Track {
     choices_seen: u64,
     /// R16: how many refreshes in a row found an open microphone that sent nothing for `microphoneStallMs`.
     overdue: u8,
+    /// R16: when the audio thread last delivered a packet, in ms since `origin`, whatever the writer did with it.
+    arrived: Arc<AtomicU64>,
 }
 
 impl Track {
@@ -277,6 +279,7 @@ impl Track {
             // Looks once at its first refresh, so a choice made while the device opened is never missed.
             choices_seen: 0,
             overdue: 0,
+            arrived: Arc::default(),
         })
     }
 
@@ -335,13 +338,22 @@ impl Track {
 
     fn open(&mut self, device: Option<cpal::Device>) {
         let (source, origin, warnings) = (self.source, self.origin, Arc::clone(&self.warnings));
-        let ring = Arc::clone(&self.ring);
         let marks = Arc::clone(&self.ring);
-        let sink = move |samples: &[f32], at| ring.push(samples, at);
+        let sink = self.sink();
         let interrupted = move || marks.interrupt();
         self.attempt(move || {
             device.map(|device| Capture::start(source, device, origin, warnings, sink, interrupted))
         });
+    }
+
+    /// What the audio thread does with each packet: notes that it came and queues it, taking no lock.
+    fn sink(&self) -> impl Fn(&[f32], Duration) + Send + 'static {
+        let (origin, ring) = (self.origin, Arc::clone(&self.ring));
+        let arrived = Arc::clone(&self.arrived);
+        move |samples, at| {
+            arrived.store(origin.elapsed().as_millis() as u64, Ordering::Relaxed);
+            ring.push(samples, at);
+        }
     }
 
     /// One open attempt: `start` opens the device, `None` when the source has none. R16: the wait for the next one
@@ -472,11 +484,11 @@ impl Track {
     /// R16, R39: an open microphone sends audio all the time, silence too, so one that sent nothing for
     /// `microphoneStallMs`, as after a sleep its driver did not come back from, records nothing though its stream reports
     /// no error. Counted at each refresh, as after a wake the first one may come before a healthy stream's next packet.
+    /// Told by the packets' arrival, not by the writer, which a slow disk may hold up while the microphone records on.
     /// A loopback sends nothing while nothing plays, so its silence tells nothing.
     fn watch_packets(&mut self) {
-        let since = lock(&self.meter)
-            .last
-            .map_or(self.last_attempt, |last| last.max(self.last_attempt));
+        let arrived = self.origin + Duration::from_millis(self.arrived.load(Ordering::Relaxed));
+        let since = arrived.max(self.last_attempt);
         let overdue = self.source == Source::Microphone
             && self.capture.is_some()
             && since.elapsed() >= Duration::from_millis(config().microphone_stall_ms);
@@ -1366,34 +1378,32 @@ mod tests {
     fn a_microphone_that_stops_sending_is_reopened_and_a_quiet_loopback_is_not() {
         // Just past the limit: a clock that starts at boot may not go hours back.
         let silent = crate::config().microphone_stall_ms + 1_000;
-        for (source, last_ms, reopened) in [
-            // Sent its last packet before a sleep, and nothing since the wake.
-            (Source::Microphone, Some(silent), true),
-            // Never sent one since it opened.
-            (Source::Microphone, None, true),
-            (Source::Microphone, Some(100), false),
+        for (source, sends, reopened) in [
+            // Sent nothing since the wake.
+            (Source::Microphone, false, true),
+            // Sends, though the writer, held up by a slow disk, has written nothing.
+            (Source::Microphone, true, false),
             // Nothing plays.
-            (Source::System, Some(silent), false),
+            (Source::System, false, false),
         ] {
             let path = temp_path("stalled.wav");
-            let mut track = Track::new(source, Instant::now(), &path).unwrap();
+            let origin = Instant::now() - Duration::from_millis(silent + 1_000);
+            let mut track = Track::new(source, origin, &path).unwrap();
             track.changed = Some(Arc::default());
             track.capture = Some(Capture::recording("mic"));
             track.opened = Some("mic".into());
             track.connected = true;
-            track.last_attempt -= Duration::from_millis(silent + 1_000);
-            let opened = track.last_attempt;
-            crate::lock(&track.meter).last =
-                last_ms.map(|ms| Instant::now() - Duration::from_millis(ms));
+            track.last_attempt = origin;
+            let opened = origin;
+            if sends {
+                track.sink()(&[0.1; 160], origin.elapsed());
+                crate::lock(&track.meter).last = None;
+            }
             let look = || (Some("mic".to_string()), None);
             track.refresh_with(false, look);
             assert!(track.status().connected, "a wake's first check waits");
             track.refresh_with(false, look);
-            assert_eq!(
-                track.last_attempt > opened,
-                reopened,
-                "{source:?} {last_ms:?}"
-            );
+            assert_eq!(track.last_attempt > opened, reopened, "{source:?} {sends}");
             assert_eq!(track.status().connected, !reopened);
             assert_eq!(
                 crate::lock(&track.warnings).contains(&CaptureWarning::Disconnected),
