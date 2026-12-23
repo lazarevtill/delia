@@ -987,6 +987,7 @@ mod tests {
     use super::{
         Changed, SourceView, StatusView, export_file_name, list_item, progress_view, saved_summary,
     };
+    use delia_core::note::Line;
     use delia_notes::{Progress, ProgressStage};
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
