@@ -7,7 +7,7 @@
 use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
-use crate::summary::{self, Engine};
+use crate::summary::{self, Destination, Engine};
 use crate::summary_auto::Naming;
 use crate::templates;
 use delia_core::log::log;
@@ -342,6 +342,14 @@ pub fn notes_summary(state: State<NotesState>, id: String) -> Result<SummaryView
     })
 }
 
+/// What starts a run.
+pub(crate) enum By {
+    /// R14: a click, with the engine's `endpoint` as the page named it.
+    Click(Option<String>),
+    /// R24: the note's turn in the queue, with where its calls were to go as it was saved ready (R25).
+    Queue(Option<Destination>),
+}
+
 /// R14: writes the note's summary with the template `template`, in the language whose code `language` is, when the
 /// user chose one (R2).
 #[tauri::command(async)]
@@ -350,8 +358,10 @@ pub fn notes_summarize(
     id: String,
     template: String,
     language: Option<String>,
+    endpoint: Option<String>,
 ) -> Result<(), String> {
-    start(&app, id, Kind::Summary(template), language, false, false)
+    let by = By::Click(endpoint);
+    start(&app, id, Kind::Summary(template), language, by)
 }
 
 /// R15: writes the follow-up `kind` of the note, in the language whose code `language` is, when the user chose one
@@ -362,8 +372,10 @@ pub fn notes_follow_up(
     id: String,
     kind: String,
     language: Option<String>,
+    endpoint: Option<String>,
 ) -> Result<(), String> {
-    start(&app, id, Kind::FollowUp(kind), language, false, false)
+    let by = By::Click(endpoint);
+    start(&app, id, Kind::FollowUp(kind), language, by)
 }
 
 /// R2: the English name of the language whose code is `code`, among those a request may name.
@@ -373,9 +385,12 @@ fn language_name(code: &str) -> Option<&'static str> {
 
 /// R24: starts a ready note's automatic summary with the template its picker would start at (collections R4), while
 /// the engine writes by itself for its host now and nothing paused it (R25, R26), the note has no summary and no run of
-/// it goes on, and, for a note released for the file of the engine on this PC (`here`), only on that engine (R30);
-/// refused otherwise.
-pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), String> {
+/// it goes on, and only on the engine and host it is `bound` to (R25, R30); refused otherwise.
+pub(crate) fn start_auto<H: Host>(
+    host: &H,
+    id: &str,
+    bound: Option<Destination>,
+) -> Result<(), String> {
     let state = host.notes_state();
     let chosen = state.settings.lock().unwrap().summary_template.clone();
     let collection = crate::collections::template_of(&state.data_dir, id);
@@ -385,8 +400,7 @@ pub(crate) fn start_auto<H: Host>(host: &H, id: &str, here: bool) -> Result<(), 
         id.to_string(),
         Kind::Summary(template),
         None,
-        true,
-        here,
+        By::Queue(bound),
     )
 }
 
@@ -558,17 +572,17 @@ fn carried(kind: &Kind, saved: Option<String>) -> Option<String> {
 }
 
 /// R14, R15, R24: checks everything a run needs, takes the note's slot and starts the run, in the language whose code
-/// `language` is when the user chose one (R2); the page hears `summary-changed` when it ends. An automatic run (`auto`)
-/// also needs the engine to write by itself now, and the note to have no summary; one released for the file of the
-/// engine on this PC (`here`) needs that engine (R30).
+/// `language` is when the user chose one (R2); the page hears `summary-changed` when it ends. A click's goes only
+/// where the page said it would. An automatic run also needs the engine to write by itself now, to be the one the note
+/// is bound to (R25, R30), and the note to have no summary.
 fn start<H: Host>(
     host: &H,
     id: String,
     kind: Kind,
     language: Option<String>,
-    auto: bool,
-    here: bool,
+    by: By,
 ) -> Result<(), String> {
+    let auto = matches!(by, By::Queue(_));
     // R26: taken before the settings, so a change after it never lets an old failure pause.
     let generation = crate::summary_auto::generation();
     let state = host.notes_state();
@@ -578,9 +592,15 @@ fn start<H: Host>(
     };
     let engine = summary::engine(&settings, &engine_id)?;
     // R30: from the same read of the settings, so a choice made after it stops the run as R25 says.
-    if (auto && !crate::summary_auto::writes(&settings, &engine)) || (here && !engine.on_this_pc())
-    {
-        return Err(s::summary_error_no_engine());
+    match by {
+        By::Click(shown) => engine.shown_as(shown.as_deref())?,
+        By::Queue(bound) => {
+            if bound != Some(engine.destination())
+                || !crate::summary_auto::writes(&settings, &engine)
+            {
+                return Err(s::summary_error_no_engine());
+            }
+        }
     }
     // R30: an automatic run on this PC never starts without its file, so it neither fails nor pauses: it waits for it.
     if auto && engine.on_this_pc() && crate::summary_auto::hold(host, &id) {
@@ -1635,8 +1655,7 @@ mod tests {
                 ids[0].clone(),
                 Kind::FollowUp("actions".into()),
                 None,
-                false,
-                false
+                shown(&host),
             ),
             Err(crate::strings::s::summary_error_running()),
             "the note's run goes on until its title is written"
@@ -1648,6 +1667,49 @@ mod tests {
             !RUNS.lock().unwrap().contains_key(&ids[0]),
             "the slot is free"
         );
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A click with the engine chosen now as the page shows it.
+    fn shown(host: &impl super::Host) -> super::By {
+        let settings = host.notes_state().settings.lock().unwrap().clone();
+        let chosen = settings.summary_engine.clone().unwrap();
+        super::By::Click(
+            crate::summary::engine(&settings, &chosen)
+                .unwrap()
+                .endpoint(),
+        )
+    }
+
+    // spec: summary R14
+    #[test]
+    fn a_click_sends_nothing_once_the_engine_the_page_named_changed() {
+        use crate::summary_auto::testing::{app, fake, saved, serial};
+        let _serial = serial();
+        let (named, chosen) = (fake("Release planning"), fake("Release planning"));
+        let (host, ids, root) = app(
+            "click-engine-changed",
+            &named.url,
+            &[("Call · 11-25 10:01", "2026-11-25 10:01", 1)],
+        );
+        let click = shown(&host);
+        // Another address saved while the click waited for the note's saves.
+        crate::summary::edit_engine(&host, "custom", &chosen.url, "model").unwrap();
+        assert_eq!(
+            super::start(
+                &host,
+                ids[0].clone(),
+                Kind::Summary("general".into()),
+                None,
+                click
+            ),
+            Err(crate::strings::s::summary_error_engine_changed())
+        );
+        assert!(!RUNS.lock().unwrap().contains_key(&ids[0]));
+        assert_eq!(chosen.sent.try_iter().count(), 0);
+        assert_eq!(named.sent.try_iter().count(), 0);
+        assert_eq!(saved(&host, &ids[0]), None);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1694,8 +1756,7 @@ mod tests {
                 id.clone(),
                 Kind::Summary("general".into()),
                 language,
-                false,
-                false,
+                shown(&host),
             )
             .unwrap();
             run_ended(id);

@@ -70,8 +70,9 @@ impl LastRead {
             } else {
                 let (names, failing) = before.remove(&read.id).unwrap_or_default();
                 let since = failing.unwrap_or(now);
+                holding.stale |= !read.names.is_empty();
                 if now.duration_since(since) < keep {
-                    holding.stale |= !names.is_empty() || !read.names.is_empty();
+                    holding.stale |= !names.is_empty();
                     holding.names.extend(names.iter().cloned());
                 }
                 (names, Some(since))
@@ -204,6 +205,8 @@ impl SessionWatch {
         let own = std::process::id();
         let mut seen: Vec<IUnknown> = Vec::new();
         let mut made_names = Vec::new();
+        // A session only reported made is active, but its end would never be told.
+        let mut made_untold = false;
         // Read once, and only when a WebView2 process holds the microphone.
         let parents = OnceCell::new();
         for (session, device) in found {
@@ -227,14 +230,14 @@ impl SessionWatch {
             .into();
             // SAFETY: COM calls on a session of this apartment; the client is kept until it is unregistered.
             unsafe {
-                let registered = session.RegisterAudioSessionNotification(&events).is_ok();
-                if registered {
+                let told = session.RegisterAudioSessionNotification(&events).is_ok();
+                if told {
                     self.sessions.push((session.clone(), events));
                 }
                 // Read after the registration, so a change between them still calls the waker.
                 match session.GetState() {
                     Ok(state) if state != AudioSessionStateActive => continue,
-                    Ok(_) if registered => {}
+                    Ok(_) if told => {}
                     // Active but its end would never be told, or not answered: the device is read again.
                     Ok(_) => unread(),
                     Err(_) => {
@@ -258,7 +261,10 @@ impl SessionWatch {
                 {
                     match device {
                         Some(at) => reads[at].names.push(name),
-                        None => made_names.push(name),
+                        None => {
+                            made_untold |= !told;
+                            made_names.push(name);
+                        }
                     }
                 }
             }
@@ -266,6 +272,7 @@ impl SessionWatch {
         let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
         let mut holding = self.last.take(reads, Instant::now(), keep);
         holding.names.extend(made_names);
+        holding.stale |= made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
         Ok(holding)
@@ -616,6 +623,9 @@ mod tests {
         // Not for ever.
         let failed = last.take(vec![read("usb", &[], false)], at(9_300), keep);
         assert_eq!(failed, holding(&[], false));
+        // An app seen on it now is read again however long Windows has failed, as nothing may tell of its end.
+        let seen = last.take(vec![read("usb", &["zoom"], false)], at(9_301), keep);
+        assert_eq!(seen, holding(&["zoom"], true));
         // A whole read is what it says, and a device gone is forgotten.
         last.take(vec![read("usb", &["zoom"], true)], at(9_400), keep);
         assert_eq!(
