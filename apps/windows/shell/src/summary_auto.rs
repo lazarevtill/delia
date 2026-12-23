@@ -2055,7 +2055,15 @@ mod tests {
         assert_eq!(waiting(), ids);
         // The same engine at another host, chosen and consented to for the calls that come after it.
         let elsewhere = second.url.replace("127.0.0.1", "localhost");
-        crate::summary::edit_engine(&host, "custom", &elsewhere, "model").unwrap();
+        // As `edit_engine` saves it, but for the key of the engine's old host, which it removes from the real store.
+        {
+            let state = host.notes_state();
+            let mut settings = state.settings.lock().unwrap();
+            let (changed, _) =
+                crate::summary::edited(&settings, "custom", &elsewhere, "model").unwrap();
+            *settings = crate::summary::consented(changed, "custom");
+        }
+        super::resume(&host);
         for id in &ids {
             let settings = host.notes_state().settings.lock().unwrap().clone();
             assert_eq!(super::wait_of(id, &settings), None, "nothing is coming");
