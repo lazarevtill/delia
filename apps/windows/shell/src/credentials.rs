@@ -30,6 +30,9 @@ pub(crate) struct Saved {
 
 /// R9, R12: saves the key, trimmed, for `host`; an empty key removes the credential.
 pub(crate) fn save(target: &str, key: &str, host: &str) -> io::Result<()> {
+    // A test never touches a key of the person whose computer runs it.
+    #[cfg(test)]
+    assert!(target.starts_with("delia-test-"), "{target}");
     let key = key.trim();
     if key.is_empty() {
         return delete(target);
@@ -96,6 +99,9 @@ pub(crate) fn read(target: &str) -> io::Result<Option<Saved>> {
 
 /// R9: removes the credential; one that is not there is removed already.
 pub(crate) fn delete(target: &str) -> io::Result<()> {
+    // A test never touches a key of the person whose computer runs it.
+    #[cfg(test)]
+    assert!(target.starts_with("delia-test-"), "{target}");
     let name = wide(target);
     // SAFETY: the name is NUL-terminated.
     if unsafe { CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {

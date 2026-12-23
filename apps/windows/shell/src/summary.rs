@@ -123,7 +123,49 @@ pub(crate) struct Engine {
     model: String,
 }
 
+/// R25: where an engine's calls go: which engine, and the host of its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Destination {
+    engine: &'static str,
+    host: Option<String>,
+}
+
+impl Destination {
+    /// R30: the engine on this PC, whose address nothing changes.
+    pub(crate) fn on_this_pc() -> Destination {
+        Destination {
+            engine: on_this_pc_id(),
+            host: host(&CONFIG.on_this_pc.base_url),
+        }
+    }
+}
+
 impl Engine {
+    pub(crate) fn destination(&self) -> Destination {
+        Destination {
+            engine: self.preset_id(),
+            host: host(&self.base),
+        }
+    }
+
+    /// Where its requests go, when its base URL is taken (R7).
+    pub(crate) fn endpoint(&self) -> Option<String> {
+        base_url(&self.base)
+            .ok()
+            .map(|base| format!("{base}{}", self.preset.path()))
+    }
+
+    /// R14: refuses a click made while the page named another address: `shown` is the `endpoint` the page had, of
+    /// `summary_engines`, so what the user sends goes only where the page said, also when the engine changed while the
+    /// click waited for a save.
+    pub(crate) fn shown_as(&self, shown: Option<&str>) -> Result<(), String> {
+        if self.endpoint().as_deref() == shown {
+            Ok(())
+        } else {
+            Err(s::summary_error_engine_changed())
+        }
+    }
+
     pub(crate) fn preset_id(&self) -> &'static str {
         &self.preset.id
     }
@@ -213,9 +255,7 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
                 auto: auto_on(&engine.base, chosen),
                 id: &p.id,
                 protocol: &p.protocol,
-                endpoint: base_url(&engine.base)
-                    .ok()
-                    .map(|b| format!("{b}{}", p.path())),
+                endpoint: engine.endpoint(),
                 base_url: engine.base,
                 model: engine.model,
                 key_needed: p.key == "required",

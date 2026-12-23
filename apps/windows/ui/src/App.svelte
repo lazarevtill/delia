@@ -10,8 +10,8 @@
   import { latestRead } from "./lib/summary.ts";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
-  import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "./lib/note-file.ts";
-  import { activity, latest, newerStatus, recordingElsewhere } from "./lib/notes.ts";
+  import type { Line, NoteFile, NoteListItem, NotesChanged, NotesLine, ProgressView, StatusView } from "./lib/note-file.ts";
+  import { activity, latest, newerStatus, recordingElsewhere, withLive } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
@@ -169,7 +169,26 @@
       ]),
     );
     if (answer !== undefined) {
-      [detail, audioKept, stopped, audioLeft] = answer;
+      const [note, ...rest] = answer;
+      // A live line told while the answer was on its way may be missing from it.
+      detail = note !== null && note.id === live.id ? withLive(note, live.lines) : note;
+      [audioKept, stopped, audioLeft] = rest;
+    }
+  }
+
+  // Recording R34: the live lines told of the note selected while it records, each joining it without reading it again.
+  let live: { id: string | null; lines: Line[] } = { id: null, lines: [] };
+
+  function liveLine({ id, line }: NotesLine) {
+    if (id !== selected) {
+      return;
+    }
+    if (live.id !== id) {
+      live = { id, lines: [] };
+    }
+    live.lines.push(line);
+    if (detail?.id === id) {
+      detail = withLive(detail, [line]);
     }
   }
 
@@ -253,6 +272,7 @@
         }
         refreshStatus();
       }),
+      listen<NotesLine>("notes-line", (event) => liveLine(event.payload)),
       listen<ProgressView>("notes-progress", (event) => (progress = event.payload)),
       listen<StatusView>("recorder-status", (event) => (status = newerStatus(status, event.payload))),
       // Import R5: a file dropped on any page is imported on Notes, which says how it goes.

@@ -7,7 +7,7 @@
 use crate::credentials::Saved;
 use crate::notes::NotesState;
 use crate::strings::s;
-use crate::summary::{self, Engine};
+use crate::summary::{self, Destination, Engine};
 use crate::summary_run::{self, Ended, Host, Stop};
 use delia_core::log::log;
 use delia_core::note::Language;
@@ -17,7 +17,7 @@ use delia_store::settings::{Settings, save_settings};
 use delia_store::summary_file::Loaded;
 use delia_store::title_file::TitleFile;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
@@ -53,8 +53,9 @@ struct Queue {
     waiting: VecDeque<String>,
     running: Option<String>,
     tries: BTreeMap<String, usize>,
-    /// R30: the notes released for the file of the engine on this PC, which run only on it.
-    here: BTreeSet<String>,
+    /// R24, R25: where each note's calls were to go as it was saved ready, or released for the file of the engine on
+    /// this PC (R30): it runs only there, so an engine chosen since never gets it.
+    bound: BTreeMap<String, Destination>,
     /// R24: each note's last time saved ready, numbered, so a Cancel of its run frees what it is owed only when no
     /// later Ready queued it again.
     turns: BTreeMap<String, u64>,
@@ -112,27 +113,26 @@ impl Queue {
         self.waiting.pop_front()
     }
 
-    /// R30: another engine was chosen: the notes released for the file of the engine on this PC and still waiting get
-    /// nothing; the one whose run goes on, too far on for a Cancel, stays bound to this PC, so a retry after it, as when
-    /// the note changed during it, never goes to that engine.
-    fn drop_released(&mut self) {
-        let released = std::mem::take(&mut self.here);
-        self.waiting.retain(|id| !released.contains(id));
-        if let Some(running) = &self.running
-            && released.contains(running)
-        {
-            self.here.insert(running.clone());
-        }
+    /// R25, R30: an engine was chosen, whose calls go to `now`: the notes waiting for another get nothing; the one whose
+    /// run goes on, too far on for a Cancel, stays bound to its own, so a retry after it, as when the note changed during
+    /// it, never goes to the engine chosen.
+    fn drop_others(&mut self, now: Option<&Destination>) {
+        let bound = &self.bound;
+        self.waiting
+            .retain(|id| now.is_some() && bound.get(id) == now);
+        let (waiting, running) = (&self.waiting, &self.running);
+        self.bound
+            .retain(|id, _| waiting.contains(id) || running.as_ref() == Some(id));
     }
 
-    /// R24: the run of `id` ended. R30: a note released for the file of the engine on this PC stays so while it waits
-    /// again, as after a call stopped its run or the note changed during it.
+    /// R24: the run of `id` ended. A note stays bound to its engine while it waits again, as after a call stopped its
+    /// run or the note changed during it.
     fn ended(&mut self, id: &str) {
         if self.running.as_deref() == Some(id) {
             self.running = None;
         }
         if !self.waiting.iter().any(|waiting| waiting == id) {
-            self.here.remove(id);
+            self.bound.remove(id);
         }
     }
 }
@@ -148,24 +148,26 @@ pub(crate) enum Wait {
 
 /// R24: what the note's automatic run waits for now, or None while it waits for none, as when it runs or has none, or
 /// while the engine chosen in `settings` no longer writes by itself, as after its switch was turned off during a call,
-/// so a note never says a summary is coming that its run would skip (R25).
+/// or another engine was chosen since, so a note never says a summary is coming that its run would skip (R25).
 pub(crate) fn wait_of(id: &str, settings: &Settings) -> Option<Wait> {
-    let writes_now = settings
-        .summary_engine
-        .as_deref()
-        .and_then(|chosen| summary::engine(settings, chosen).ok())
-        .is_some_and(|engine| writes(settings, &engine));
-    if !writes_now {
+    let engine = chosen(settings).filter(|engine| writes(settings, engine))?;
+    let queue = QUEUE.lock().unwrap();
+    if queue.bound.get(id) != Some(&engine.destination()) {
         return None;
     }
-    QUEUE.lock().unwrap().wait(id, crate::call::on())
+    queue.wait(id, crate::call::on())
+}
+
+/// The engine chosen in `settings`, if one is.
+fn chosen(settings: &Settings) -> Option<Engine> {
+    summary::engine(settings, settings.summary_engine.as_deref()?).ok()
 }
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue {
     waiting: VecDeque::new(),
     running: None,
     tries: BTreeMap::new(),
-    here: BTreeSet::new(),
+    bound: BTreeMap::new(),
     turns: BTreeMap::new(),
     turn: 0,
     running_turn: None,
@@ -220,12 +222,19 @@ pub(crate) fn release<H: Host>(host: &H) {
     }
 }
 
-/// R30: the user chose another engine: the notes held for the engine on this PC get nothing, those released for it and
-/// still waiting for their run included, so choosing it again does not bring them back.
+/// R25, R30: the user chose another engine: the notes held for the engine on this PC get nothing, nor those waiting
+/// for their run by an engine other than the one chosen, so choosing theirs again does not bring them back.
 pub(crate) fn drop_held<H: Host>(host: &H) {
     HELD.lock().unwrap().clear();
-    QUEUE.lock().unwrap().drop_released();
+    let now = destination(host);
+    QUEUE.lock().unwrap().drop_others(now.as_ref());
     keep_none(host);
+}
+
+/// R25: where the calls of the engine chosen now go.
+fn destination<H: Host>(host: &H) -> Option<Destination> {
+    let settings = host.notes_state().settings.lock().unwrap().clone();
+    chosen(&settings).map(|engine| engine.destination())
 }
 
 /// R24, R30: keeps whether the engine on this PC still owes `id` its summary in `settings.json`, so a quit before its
@@ -507,7 +516,8 @@ fn queue<H: Host>(host: &H, id: &str) {
     enqueue(host, id, false);
 }
 
-/// `queue`, for a note released for the file of the engine on this PC (`here`), which then runs only on it (R30).
+/// `queue`, for a note released for the file of the engine on this PC (`here`). It is bound to that engine, any other
+/// note to the engine chosen as it is saved ready: the consent it runs with (R25), whatever is chosen later.
 fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     // R26: a note saved ready during a pause gets no summary later, also once the pause ends.
     if PAUSED.lock().unwrap().why.is_some() {
@@ -515,6 +525,11 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
     }
     // R30: one the engine on this PC is to write is owed its summary until its run ends, and waits for its file.
     let this_pc = for_this_pc(host);
+    let bound = if here {
+        Some(Destination::on_this_pc())
+    } else {
+        destination(host)
+    };
     let running = {
         let _owed = OWED.lock().unwrap();
         if this_pc || here {
@@ -524,11 +539,10 @@ fn enqueue<H: Host>(host: &H, id: &str, here: bool) {
             return;
         }
         let mut queue = QUEUE.lock().unwrap();
-        if here {
-            queue.here.insert(id.to_string());
-        } else {
-            queue.here.remove(id);
-        }
+        match bound {
+            Some(bound) => queue.bound.insert(id.to_string(), bound),
+            None => queue.bound.remove(id),
+        };
         queue.ready(id)
     };
     if running {
@@ -545,17 +559,17 @@ fn pump<H: Host>(host: &H) {
     loop {
         let call = host.call();
         // The note is taken as the one running before the queue is let go, so no other note starts meanwhile.
-        let (id, here) = {
+        let (id, bound) = {
             let mut queue = QUEUE.lock().unwrap();
             let Some(id) = queue.next(call) else {
                 return;
             };
             queue.running = Some(id.clone());
             queue.running_turn = queue.turns.get(&id).copied();
-            let here = queue.here.contains(&id);
-            (id, here)
+            let bound = queue.bound.get(&id).cloned();
+            (id, bound)
         };
-        if summary_run::start_auto(host, &id, here).is_ok() {
+        if summary_run::start_auto(host, &id, bound).is_ok() {
             return;
         }
         let _owed = OWED.lock().unwrap();
@@ -1117,6 +1131,7 @@ mod tests {
     };
     use super::{Queue, Wait, own, paused, pauses, release, resume, turned};
     use crate::strings::s;
+    use crate::summary::Destination;
     use crate::summary_run::Host;
     use delia_store::summary_file::{Summary, SummaryFile};
 
@@ -1785,7 +1800,7 @@ mod tests {
         assert_eq!(paused(), None, "nothing pauses");
         assert_eq!(crate::summary_run::failure(&ids[0]), None, "nothing fails");
         // A run the queue starts all the same, as after Remove, waits too, and fails nothing.
-        assert!(crate::summary_run::start_auto(&host, &ids[1], false).is_err());
+        assert!(crate::summary_run::start_auto(&host, &ids[1], super::destination(&host)).is_err());
         assert_eq!(held(), ids);
         assert_eq!(crate::summary_run::failure(&ids[1]), None);
         assert!(!pauses("localFile", "http://127.0.0.1/v1"));
@@ -1959,7 +1974,7 @@ mod tests {
         crate::summary::choose_engine(&host, Some("anthropic".into())).unwrap();
         crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
         assert_eq!(waiting(), Vec::<String>::new());
-        assert!(super::QUEUE.lock().unwrap().here.is_empty());
+        assert!(super::QUEUE.lock().unwrap().bound.is_empty());
         *super::QUEUE.lock().unwrap() = Queue::default();
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
@@ -1996,19 +2011,78 @@ mod tests {
     #[test]
     fn another_engine_drops_the_released_notes_waiting_and_keeps_the_running_one_on_this_pc() {
         let mut queue = Queue::default();
-        queue.here.extend(["a".to_string(), "b".to_string()]);
+        let here = Destination::on_this_pc();
+        for id in ["a", "b"] {
+            queue.bound.insert(id.into(), here.clone());
+        }
         queue.waiting.push_back("b".into());
         queue.running = Some("a".into());
-        queue.drop_released();
+        queue.drop_others(None);
         assert!(queue.waiting.is_empty(), "the waiting one is gone");
         // The running one, too far on for a Cancel, stays bound to this PC: a retry after it, as when the note changed
         // during it, never goes to the engine chosen meanwhile.
-        assert!(queue.here.contains("a"));
+        assert!(queue.bound.get("a") == Some(&here));
         assert!(queue.again("a", 2));
         queue.ended("a");
-        assert!(queue.here.contains("a"), "it waits again, still bound");
+        assert!(
+            queue.bound.get("a") == Some(&here),
+            "it waits again, still bound"
+        );
         assert_eq!(queue.next(false).as_deref(), Some("a"));
-        assert!(queue.here.contains("a"));
+        assert!(queue.bound.get("a") == Some(&here));
+    }
+
+    // spec: summary R24 R25
+    #[test]
+    fn a_note_waiting_for_one_engine_never_goes_to_another_chosen_since() {
+        let _serial = serial();
+        let (first, second) = (fake("Release planning"), fake("Release planning"));
+        let long = [
+            ("Call · 11-25 10:01", "2026-11-25 10:01", 1),
+            ("Call · 11-25 11:00", "2026-11-25 11:00", 1),
+        ];
+        let (host, ids, root) = app("bound", &first.url, &long);
+        // Both saved ready during a call: one waits from the start, one waits again as the call stops its run.
+        *first.hold.lock().unwrap() = Some("summary");
+        ready(&host, &ids[0]);
+        first.next();
+        host.set_recording(true);
+        turned(&host, true, true);
+        ready(&host, &ids[1]);
+        *first.hold.lock().unwrap() = None;
+        first.release.send(()).unwrap();
+        settled();
+        assert_eq!(waiting(), ids);
+        // The same engine at another host, chosen and consented to for the calls that come after it.
+        let elsewhere = second.url.replace("127.0.0.1", "localhost");
+        // As `edit_engine` saves it, but for the key of the engine's old host, which it removes from the real store.
+        {
+            let state = host.notes_state();
+            let mut settings = state.settings.lock().unwrap();
+            let (changed, _) =
+                crate::summary::edited(&settings, "custom", &elsewhere, "model").unwrap();
+            *settings = crate::summary::consented(changed, "custom");
+        }
+        super::resume(&host);
+        for id in &ids {
+            let settings = host.notes_state().settings.lock().unwrap().clone();
+            assert_eq!(super::wait_of(id, &settings), None, "nothing is coming");
+        }
+        host.set_recording(false);
+        turned(&host, false, false);
+        idle();
+        assert_eq!(second.sent.try_iter().count(), 0, "nothing goes to it");
+        assert_eq!(first.sent.try_iter().count(), 0);
+        for id in &ids {
+            assert_eq!(saved(&host, id), None);
+            assert_eq!(crate::summary_run::failure(id), None);
+        }
+        // A note saved ready after the choice goes to it.
+        ready(&host, &ids[1]);
+        idle();
+        assert!(second.sent.try_iter().count() > 0);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: summary R24 R30
@@ -2117,7 +2191,10 @@ mod tests {
         crate::summary::choose_engine(&host, Some("delia".into())).unwrap();
         super::resume_owed(&host);
         assert_eq!(waiting(), [ids[0].clone()]);
-        assert!(super::QUEUE.lock().unwrap().here.contains(&ids[0]));
+        assert_eq!(
+            super::QUEUE.lock().unwrap().bound.get(&ids[0]),
+            Some(&Destination::on_this_pc())
+        );
         // Another engine chosen: the note gets nothing, and the next launch queues nothing.
         crate::summary::choose_engine(&host, Some("custom".into())).unwrap();
         assert!(owed().is_empty());

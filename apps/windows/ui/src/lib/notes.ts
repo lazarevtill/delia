@@ -1,7 +1,7 @@
 // What the Notes page and Home show of a note and the recorder (docs/specs/recording.md, docs/specs/note.md), and the
 // shapes the shell's commands and events send.
 import notesConfig from "../../../../../shared/config/notes.json" with { type: "json" };
-import type { NoteFile, NoteListItem, ProgressView, StatusView } from "./note-file.ts";
+import type { Line, NoteFile, NoteListItem, ProgressView, StatusView } from "./note-file.ts";
 import type { Action, StepView } from "./setup.ts";
 import { S } from "./strings.ts";
 import recordingConfig from "../../../../../shared/config/recording.json" with { type: "json" };
@@ -500,6 +500,30 @@ export function activity(
 /** Note R22: Home's Recent notes, the list's first `home.recentNotes`, as the list orders them (R7). */
 export function recent<T>(notes: readonly T[]): T[] {
   return notes.slice(0, notesConfig.home.recentNotes);
+}
+
+/**
+ * Recording R34: the note being recorded with the live lines told since, those it does not have yet, each after the
+ * lines that start no later, as the shell puts them; any other note as it is.
+ */
+export function withLive(note: NoteFile, told: readonly Line[]): NoteFile {
+  if (note.status !== "recording") {
+    return note;
+  }
+  const known = new Set(note.lines.map((line) => line.id));
+  const fresh = told.filter((line) => !known.has(line.id));
+  if (fresh.length === 0) {
+    return note;
+  }
+  const lines = [...note.lines];
+  for (const line of fresh) {
+    let at = lines.length;
+    while (at > 0 && lines[at - 1].startMs > line.startMs) {
+      at--;
+    }
+    lines.splice(at, 0, line);
+  }
+  return { ...note, lines };
 }
 
 /** Recording R36: the Pause of a recording, the Resume of a paused one, or null when nothing records. */
