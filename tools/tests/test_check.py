@@ -11,7 +11,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
 import delia  # noqa: E402
-from delialib import config, docs, fixtures, notice, rules, strings  # noqa: E402
+from delialib import config, docs, fixtures, notice, rules, strings, version  # noqa: E402
 
 
 class CheckCommand(unittest.TestCase):
@@ -68,7 +68,10 @@ class CheckCommand(unittest.TestCase):
         self.write(notice.MODELS, "[]\n")
         self.write(config.APP, json.dumps({"identifier": "cloud.lazarev.delia", "displayName": "Delia", "repo": "lazarevtill/delia"}))
         self.write(config.TAURI, json.dumps({"identifier": "cloud.lazarev.delia", "productName": "Delia"}))
-        self.write(config.PROJECT, "PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia\n")
+        self.write(config.PROJECT, 'PRODUCT_BUNDLE_IDENTIFIER: cloud.lazarev.delia\nCFBundleShortVersionString: "0.1.0"\n')
+        self.write(version.CARGO, 'version = "0.2.0"\n')
+        self.write(version.PACKAGE, json.dumps({"version": "0.2.0"}))
+        self.write(version.LOCK, json.dumps({"version": "0.2.0", "packages": {"": {"version": "0.2.0"}}}))
         self.assertEqual(strings.write(self.root) + notice.write(self.root), [])
         docs.write_index(self.root)
 

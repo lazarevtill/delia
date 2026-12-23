@@ -29,27 +29,41 @@ def _changed(root, tag, paths):
     return _git(root, "rev-parse", "-q", "--verify", f"refs/tags/{tag}") == 0 and _git(root, "diff", "--quiet", tag, "--", *paths) == 1
 
 
+def _read(root, file, errors):
+    """The file's text, or None with an error line."""
+    try:
+        return (root / file).read_text(encoding="utf-8")
+    except (OSError, ValueError) as e:
+        errors.append(f"{file}: {getattr(e, 'strerror', None) or e}")
+        return None
+
+
+def _package_versions(text):
+    """The versions a package.json or package-lock.json names for the package itself."""
+    data = json.loads(text)
+    return {data.get("version"), data.get("packages", {}).get("", data).get("version")}
+
+
 def check(root):
     errors = []
     for app, (file, pattern, prefix, paths) in APPS.items():
-        if not (root / file).is_file():
+        text = _read(root, file, errors) if (root / file).is_file() else None
+        if text is None:
             continue
-        found = re.search(pattern, (root / file).read_text(encoding="utf-8"))
+        found = re.search(pattern, text)
         if not found:
             errors.append(f"{file}: no version of the form 1.2.3")
             continue
         version = found[1]
-        if file == CARGO:
-            for other in (PACKAGE, LOCK):
-                if not (root / other).is_file():
-                    continue
-                try:
-                    data = json.loads((root / other).read_text(encoding="utf-8"))
-                except ValueError as e:
-                    errors.append(f"{other}: {e}")
-                    continue
-                if {data.get("version"), data.get("packages", {}).get("", data).get("version")} != {version}:
+        for other in (PACKAGE, LOCK) if file == CARGO else ():
+            text = _read(root, other, errors) if (root / other).is_file() else None
+            if text is None:
+                continue
+            try:
+                if _package_versions(text) != {version}:
                     errors.append(f"{other}: its version is not {version}, the one of {file}")
+            except ValueError as e:
+                errors.append(f"{other}: {e}")
         if _changed(root, prefix + version, paths):
             errors.append(f"{file}: {version} was given out (tag {prefix}{version}) and {app} changed since: raise the version (docs/operations/build.md#versions)")
     return errors
