@@ -1,6 +1,6 @@
 # Summary and follow-ups
 
-Generate summaries and follow-ups with the selected engine and template, on a click or by themselves for a ready note with its title, and on Windows run the engine On this PC. Start in `apps/windows/crates/delia-core/src/summary.rs`.
+Generate summaries and follow-ups with the selected engine and template, on a click or by themselves for a ready note with its title, and run the engine On this PC, or On this Mac, on the computer itself. Start in `apps/windows/crates/delia-core/src/summary.rs`.
 
 The Linux Rust/Svelte app shares the applicable Rust rules below with Windows. Its native implementations and capability limits, including Flatpak meeting detection, desktop portals and Wayland window placement, are documented in [Linux](../platforms/linux.md). Windows OS APIs and controls named below remain Windows-specific.
 
