@@ -81,7 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
-| (this pull request) | sherpa-onnx 2.0.4 on Windows and Linux; `shared/config/libraries.json` names both versions, as the Mac diarizer stays on 2.0.1 | Nothing. The Mac takes 2.0.4 when it wants it; same onnxruntime 1.28.2. |
+| (this pull request) | sherpa-onnx 2.0.4 on Windows and Linux; `shared/config/libraries.json` names both versions, as the Mac diarizer stays on 2.0.1 | Nothing now. With 2.0.4 the diarizer clusters only voices heard long enough: Windows' `diarizer.clusterDistance` goes from 0.9 to 0.85, and the Mac's `clusterDistance` needs the same measurement when it takes 2.0.4; same onnxruntime 1.28.2. |
 | #297 | Recording R36 (Windows): another action of the Notes page, as a clip being written, holds Record and never Stop, Pause or Resume | Check that Stop works while a clip is written. |
 | #296 | Speech R5 (Windows): a word ends at most `lastWordSeconds` after its own last token, not at the next word however far, and `<unk>` is no text; a new fixture area `shared/fixtures/words/`, pending for the Mac | Port both to `wordsFromTokens`, read the fixtures and drop the pending entry: a word stretched over a pause makes a false speaker and drops a short reply as echo. |
 | #295 | Recording R34 (Windows): a live line joins the note in memory and is told to the window alone; the note is saved once a line has waited `live.saveSeconds`, a new Windows key of `shared/config/recording.json` | Nothing in shared rules: check that a long recording does not write or read its whole note at each live line. |
