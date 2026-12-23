@@ -2433,6 +2433,7 @@ mod tests {
     use delia_core::clock::Instant;
     use delia_core::detection::Rules;
     use delia_core::note::{CaptureWarning, Language, Line, Note, NoteStatus, SourceKind};
+    use delia_core::quiet::QuietClock;
     use delia_core::transcript::{TimedWord, Turn};
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
