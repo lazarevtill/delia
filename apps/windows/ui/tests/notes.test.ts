@@ -671,6 +671,8 @@ test("a clip being written holds Record and never Stop", () => {
   assert.equal(recordHeld(running, true, false), true, "its own Stop is under way");
   assert.equal(recordHeld({ ...running, saving: true }, false, false), true, "a Stop was taken");
   assert.equal(recordHeld(idle, false, false), false);
+});
+
 // spec: recording R34
 test("a live line joins the note being recorded by its start, once, and no other note", () => {
   const line = (id: string, startMs: number) => ({ id, speaker: "me", startMs, endMs: startMs + 500, text: id });
