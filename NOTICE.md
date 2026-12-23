@@ -34,7 +34,7 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 
 ## Libraries
 
-### sherpa-onnx 2.0.1
+### sherpa-onnx 2.0.4 (Windows and Linux), 2.0.1 (Mac)
 
 - URL: https://github.com/k2-fsa/sherpa-onnx
 - License: Apache-2.0
