@@ -9,7 +9,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import MicrophonePick from "./MicrophonePick.svelte";
   import { S } from "../lib/strings.ts";
-  import { clock, pauseAction, sourceLabel, warningLabel } from "../lib/notes.ts";
+  import { clock, pauseAction, recordHeld, sourceLabel, warningLabel } from "../lib/notes.ts";
   import { showsMicCard, sourceState } from "../lib/permissions.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import type { StatusView } from "../lib/note-file.ts";
@@ -19,6 +19,7 @@
     micDenied,
     into = null,
     compact = false,
+    busy = false,
     pending = $bindable(false),
     error = $bindable(null),
   }: {
@@ -26,6 +27,8 @@
     micDenied: boolean;
     into?: string | null;
     compact?: boolean;
+    /** Another action of the page runs, which holds Record and never Stop or Pause. */
+    busy?: boolean;
     pending?: boolean;
     error?: string | null;
   } = $props();
@@ -67,6 +70,7 @@
     }
   }
   const pause = $derived(pauseAction(status));
+  const held = $derived(recordHeld(status, pending, busy));
   const micCard = $derived(showsMicCard(micDenied, status.recording));
   const bare = $derived(compact && !recording && !micCard);
 
@@ -87,12 +91,12 @@
 
   // Note R7: the empty Notes page's Record starts here too, so one path starts a recording.
   export function start() {
-    return run("notes_start", { into });
+    return held ? Promise.resolve() : run("notes_start", { into });
   }
 
   // Recording R36: once a Stop is taken, Stop and Pause do nothing until the recording ends.
   function recordOrStop() {
-    if (status.saving) {
+    if (held) {
       return;
     }
     void (recording ? run("notes_stop") : start());
@@ -122,7 +126,7 @@
       type="button"
       class="record"
       onclick={recordOrStop}
-      aria-disabled={pending || status.saving === true}
+      aria-disabled={held}
       title={WINDOW.record.text}
       aria-keyshortcuts={WINDOW.record.aria}
       data-recording={recording ? "true" : undefined}

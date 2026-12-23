@@ -540,6 +540,14 @@ export function pauseAction(
     : { command: "notes_pause", label: S.recordPause(), held };
 }
 
+/**
+ * Recording R36: whether Record or Stop waits: for the control's own action (`own`) and a Stop already taken; Record,
+ * never Stop, also for another action of its page, as a clip being written (`page`).
+ */
+export function recordHeld(status: StatusView, own: boolean, page: boolean): boolean {
+  return own || status.saving === true || (page && status.recording === null);
+}
+
 /** The line that names a source of the recorder. */
 export function sourceLabel(kind: string): string {
   return kind === "microphone" ? S.recordSourceMicrophone() : S.recordSourceSystem();

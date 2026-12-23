@@ -88,7 +88,10 @@
     onSelect: (id: string) => void;
   } = $props();
 
-  let pending = $state(false);
+  // An action of the page, and one of the Record control: each holds the other's buttons, but never Stop and Pause.
+  let acting = $state(false);
+  let recordPending = $state(false);
+  const pending = $derived(acting || recordPending);
   let error = $state<string | null>(null);
 
   // Search R2: a summary written or the people of a call saved change what a search finds, as NoteSearch's `listKey`
@@ -130,14 +133,14 @@
     if (pending) {
       return;
     }
-    pending = true;
+    acting = true;
     error = null;
     try {
       await action();
     } catch (e) {
       error = String(e);
     } finally {
-      pending = false;
+      acting = false;
     }
   }
 
@@ -355,7 +358,7 @@
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. -->
 <div class="toolbar" bind:this={toolbar}>
-  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly ? null : detail)} compact bind:pending bind:error />
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly ? null : detail)} compact busy={acting} bind:pending={recordPending} bind:error />
   <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
     {S.noteNew()}
   </button>
