@@ -38,7 +38,7 @@ Non-goals:
 - Crypto.
 - Phone apps, phone links, relays, Live Activities, widgets.
 - Coding-agent sessions and approvals.
-- A Mac App Store build. Linux.
+- A Mac App Store build.
 - Slack (for now, §7.7).
 - A meeting bot, cloud sync, sharing links, team workspaces.
 - The other Coucou integrations listed in §7.10.
@@ -436,7 +436,7 @@ Each phase becomes its own plan and ends with something the owner can run.
 
 ## 12. Calls made for the owner (check these)
 
-- No Linux, and no Mac App Store build: Coucou's Notetaker was never in its App Store build.
+- No Mac App Store build: Coucou's Notetaker was never in its App Store build.
 - The docs are in English. `tools/delia.py` is Python with only the standard library.
 - **Windows UI:** Svelte 5 components with scoped styles. The logic lives in plain TypeScript modules tested with `node:test`.
 - **"ChatGPT"** means the OpenAI API with a key. A ChatGPT subscription works only through the Codex CLI, which is out.
