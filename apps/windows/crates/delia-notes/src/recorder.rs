@@ -45,10 +45,19 @@ pub(crate) struct LiveQuiet {
     /// A source's audio waiting for the live transcript holds sound, as speech not decoded yet may.
     pub(crate) audible: bool,
     pub(crate) interruptions: u64,
-    /// Detection R2, R5: how far the live transcript examined the computer's sound, none while it is not recorded.
-    pub(crate) others_examined: Option<u64>,
-    /// Detection R2, R5: the computer's sound waiting for the live transcript holds sound.
-    pub(crate) others_audible: bool,
+}
+
+/// Detection R2, R5: `Recorder::others_view`, in ms on the timeline.
+#[derive(Clone, Copy)]
+pub(crate) struct OthersView {
+    pub(crate) examined: u64,
+    pub(crate) lost: u64,
+    pub(crate) pending: u64,
+    /// The sound waiting for the live transcript holds some, as speech not decoded yet may.
+    pub(crate) audible: bool,
+    /// How often its source was interrupted or opened; `None` while it is gone, turned off or not connected, however
+    /// often its reopening fails.
+    pub(crate) breaks: Option<u64>,
 }
 
 impl Recorder {
@@ -309,17 +318,29 @@ impl Recorder {
             others_pending: system.map_or(0, |system| ms(system.live_pending())),
             audible: tracks().any(Track::live_pending_audible),
             interruptions: tracks().map(Track::breaks).sum(),
-            // Detection R2, R5: a loopback idle with all it sent examined played nothing since, as far as the
-            // microphone was examined.
-            others_examined: system.map(|system| {
-                let own = ms(system.live_examined().0);
-                if system.live_idle() {
-                    own.max(ms(examined))
-                } else {
-                    own
-                }
-            }),
-            others_audible: system.is_some_and(Track::live_pending_audible),
+        })
+    }
+
+    /// Detection R2, R5: what the quiet of the computer's sound is judged by, whatever the microphone does: how far it
+    /// is known, where the latest stretch of it never examined ended, and what waits for the live transcript. A loopback
+    /// idle with all it sent examined played nothing up to now, and a source gone, turned off or not connected, sends
+    /// nothing more, so neither holds a call's end for ever. None during a Pause and while it has no track.
+    pub(crate) fn others_view(&self) -> Option<OthersView> {
+        let system = self.system.as_ref().filter(|_| !self.paused())?;
+        let ms = |s: f64| (s * 1000.0).round() as u64;
+        let here = self.call_sound && system.status().connected;
+        let (examined, lost) = system.live_examined();
+        let pending = ms(system.live_pending());
+        Some(OthersView {
+            examined: if system.live_idle() || (!here && pending == 0) {
+                self.elapsed_ms()
+            } else {
+                ms(examined)
+            },
+            lost: ms(lost),
+            pending,
+            audible: system.live_pending_audible(),
+            breaks: here.then(|| system.breaks()),
         })
     }
 

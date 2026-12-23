@@ -271,6 +271,16 @@ pub fn run() {
                     // Quit during a call stops it as Stop does: the WAVs are finished and the note is saved as
                     // processing, so its transcript runs at the next launch (R22).
                     let _ = notes.notes.stop();
+                    // A recording a Stop took before is still being saved: Delia exits once it is, waiting off this
+                    // thread, which that save may need.
+                    if notes.notes.is_ending() {
+                        api.prevent_exit();
+                        let (app, code) = (app.clone(), code.unwrap_or_default());
+                        std::thread::spawn(move || {
+                            app.state::<notes::NotesState>().notes.wait_ended();
+                            app.exit(code);
+                        });
+                    }
                 }
             }
         });

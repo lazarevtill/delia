@@ -98,7 +98,7 @@ fn the_event_watch_wakes_and_excludes_our_own_capture() {
         let _ = send.send(());
     }))
     .unwrap();
-    assert!(watch.holding().unwrap().is_empty());
+    assert!(watch.holding().unwrap().names.is_empty());
     let device = host.default_input_device().unwrap();
     let stream = device
         .build_input_stream(
@@ -112,7 +112,7 @@ fn the_event_watch_wakes_and_excludes_our_own_capture() {
     receive
         .recv_timeout(Duration::from_secs(5))
         .expect("source output notification");
-    assert!(watch.holding().unwrap().is_empty());
+    assert!(watch.holding().unwrap().names.is_empty());
     drop(stream);
     drop(watch);
 }

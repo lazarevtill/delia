@@ -403,7 +403,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let started = Instant::now();
     let mut detector = Detector::default();
     let mut processes = Vec::new();
-    let mut read = true;
+    let (mut read, mut stale) = (true, false);
     loop {
         let recording = RECORDING.lock().unwrap().clone();
         let running = recording.recording.as_deref().map(|note| Running {
@@ -420,7 +420,10 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         if read || detector.quiet_may_end(&rules, running) {
             read = false;
             processes = match watch.holding() {
-                Ok(processes) => processes,
+                Ok(holding) => {
+                    stale = holding.stale;
+                    holding.names
+                }
                 Err(e) => return refused(&e, generation),
             };
         }
@@ -458,7 +461,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             None => {}
         }
         // Recording R45: also when an episode holding the microphone becomes a call.
-        let moment = [detector.next(&rules), detector.call_next(&rules)]
+        // R1: names of an earlier read, as Windows did not answer for their device, are read again soon.
+        let again = stale.then(|| now + rules.sustain_ms);
+        let moment = [detector.next(&rules), detector.call_next(&rules), again]
             .into_iter()
             .flatten()
             .min();
