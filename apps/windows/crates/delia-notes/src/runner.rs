@@ -203,8 +203,25 @@ fn prepare(inner: &Inner, id: &str, plan: &mut Plan) -> Option<Ev> {
     *plan = Plan::default();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
         let path = inner.store.audio_path(id, source_kind);
-        if !path.exists() {
-            continue; // the source never opened: no WAV, no list
+        match path.try_exists() {
+            Ok(true) => {}
+            // R32: the note has lines and its recording lists this source, which had a WAV: a transcript made without it
+            // would drop its side.
+            Ok(false)
+                if !note.lines.is_empty() && note.sources.iter().any(|s| s.kind == source_kind) =>
+            {
+                return Some(Ev::StepFailed {
+                    code: ErrorCode::AudioMissing,
+                    detail: String::new(),
+                });
+            }
+            Ok(false) => continue, // the source never opened: no WAV, no list
+            Err(e) => {
+                return Some(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: crate::os_detail("could not look for a WAV", &e),
+                });
+            }
         }
         // Planned one chunk's worth at a time, as decoding reads it: a long call is never held whole.
         let read = |offset, len| read_wav_range(&path, offset, len);

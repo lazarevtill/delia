@@ -1886,6 +1886,14 @@
         "windows"
       ]
     },
+    "summary.error.engine-changed": {
+      "en": "The AI engine changed meanwhile, so nothing was sent. Check where it goes and click again.",
+      "ru": "Движок ИИ успел смениться, поэтому ничего не отправлено. Проверьте, куда уйдёт запрос, и нажмите ещё раз.",
+      "es": "El motor de IA cambió mientras tanto, así que no se envió nada. Revisa adónde va y vuelve a hacer clic.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.error.running-mac": {
       "en": "This note's summary is being written already, so wait for it or click Cancel.",
       "ru": "Итоги этой заметки уже пишутся, поэтому подождите или нажмите «Отменить».",
@@ -5380,17 +5388,17 @@
       ]
     },
     "brief.sends": {
-      "en": "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.",
-      "ru": "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.",
-      "es": "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.",
+      "en": "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}:",
+      "ru": "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}:",
+      "es": "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}:",
       "platforms": [
         "windows"
       ]
     },
     "brief.on-this-pc": {
-      "en": "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.",
-      "ru": "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.",
-      "es": "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.",
+      "en": "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere:",
+      "ru": "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится:",
+      "es": "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio:",
       "platforms": [
         "windows"
       ]

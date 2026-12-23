@@ -763,7 +763,8 @@ pub fn sweep_audio(
 }
 
 /// `sweep_audio`, but a note `held` names right before its audio would go keeps it, its audio still counted, as a
-/// note whose copy is owed (R47).
+/// note whose copy is owed (R47); so does one whose file no longer reads as a ready note, as one damaged since it was
+/// listed, whose audio is then all that is left of the call.
 fn sweep_audio_holding(
     store: &NoteStore,
     notes: &[NoteHeader],
@@ -798,7 +799,10 @@ fn sweep_audio_holding(
             .iter_mut()
             .find(|n| n.id == id)
             .expect("swept from the list");
-        if held(&id) {
+        let ready = store
+            .load(&id)
+            .is_ok_and(|note| note.status == NoteStatus::Ready);
+        if held(&id) || !ready {
             note.stuck = true;
             continue;
         }

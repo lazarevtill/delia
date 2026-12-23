@@ -1166,6 +1166,12 @@ export const S = {
     const es = "Ya se está escribiendo el resumen de esta nota.";
     return pick(en, ru, es);
   },
+  summaryErrorEngineChanged(): string {
+    const en = "The AI engine changed meanwhile, so nothing was sent. Check where it goes and click again.";
+    const ru = "Движок ИИ успел смениться, поэтому ничего не отправлено. Проверьте, куда уйдёт запрос, и нажмите ещё раз.";
+    const es = "El motor de IA cambió mientras tanto, así que no se envió nada. Revisa adónde va y vuelve a hacer clic.";
+    return pick(en, ru, es);
+  },
   summaryErrorNewer(): string {
     const en = "A newer Delia wrote this note's summary; this one leaves it as it is.";
     const ru = "Резюме этой заметки записала более новая Delia; эта его не трогает.";
@@ -2769,15 +2775,15 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   briefSends(a0: string, a1: string): string {
-    const en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}.";
-    const ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}.";
-    const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}.";
+    const en = "Sends the meeting's title, people and agenda and your earlier calls with these people ({0}) to {1}:";
+    const ru = "Отправит название, участников и повестку встречи и прошлые звонки с этими людьми ({0}) на {1}:";
+    const es = "Envía el título, los asistentes y la agenda de la reunión y tus llamadas anteriores con estas personas ({0}) a {1}:";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   briefOnThisPc(a0: string): string {
-    const en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere.";
-    const ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится.";
-    const es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio.";
+    const en = "Delia writes this brief on this PC from the meeting and your earlier calls with these people ({0}), and nothing is sent anywhere:";
+    const ru = "Delia напишет этот бриф на этом компьютере по встрече и прошлым звонкам с этими людьми ({0}), и ничего никуда не отправится:";
+    const es = "Delia escribe este resumen previo en este PC a partir de la reunión y tus llamadas anteriores con estas personas ({0}) y no se envía nada a ningún sitio:";
     return fill(pick(en, ru, es), [a0]);
   },
   briefNone(): string {
