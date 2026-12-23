@@ -356,6 +356,7 @@ pub async fn ask_send(
     question: String,
     calls: Vec<String>,
     only: Option<String>,
+    endpoint: Option<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
@@ -374,6 +375,7 @@ pub async fn ask_send(
         &ids,
         &calls,
         only.is_some(),
+        endpoint.as_deref(),
     )
     .await;
     ASKING.store(false, Ordering::SeqCst);
@@ -450,6 +452,7 @@ pub async fn brief_send(
     event: String,
     page: Option<u64>,
     calls: Vec<String>,
+    endpoint: Option<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
         return Err(s::ask_error_running());
@@ -464,6 +467,7 @@ pub async fn brief_send(
                 &ids,
                 &calls,
                 false,
+                endpoint.as_deref(),
             )
             .await
         }
@@ -473,6 +477,8 @@ pub async fn brief_send(
     answer
 }
 
+/// R3: sends only where the page said the request goes, `endpoint` as `summary_engines` gave it.
+#[allow(clippy::too_many_arguments)]
 async fn send(
     state: &NotesState,
     system: &'static str,
@@ -481,8 +487,10 @@ async fn send(
     ids: &[String],
     named: &[String],
     one: bool,
+    endpoint: Option<&str>,
 ) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
+    engine.shown_as(endpoint)?;
     let (asked, calls) = bound(
         question,
         max_question,
@@ -730,5 +738,40 @@ Ship on Friday."
         )
         .unwrap();
         assert_eq!((none.0.taken, none.1.len()), (0, 0));
+    }
+
+    // spec: ask R3 R5
+    #[test]
+    fn a_question_goes_only_where_the_page_named() {
+        use crate::summary_auto::testing::{app, fake, serial};
+        use crate::summary_run::Host;
+        let _serial = serial();
+        let (named, chosen) = (fake("-"), fake("-"));
+        let (host, ids, root) = app(
+            "ask-engine-changed",
+            &named.url,
+            &[("Release", "2026-11-25 10:01", 1)],
+        );
+        let state = host.notes_state();
+        let shown = super::chosen(state).unwrap().0.endpoint();
+        crate::summary::edit_engine(&host, "custom", &chosen.url, "model").unwrap();
+        let refused = tauri::async_runtime::block_on(super::send(
+            state,
+            "system",
+            "When?",
+            2000,
+            &ids,
+            &ids,
+            false,
+            shown.as_deref(),
+        ));
+        assert_eq!(
+            refused.unwrap_err(),
+            crate::strings::s::summary_error_engine_changed()
+        );
+        assert_eq!(chosen.sent.try_iter().count(), 0);
+        assert_eq!(named.sent.try_iter().count(), 0);
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

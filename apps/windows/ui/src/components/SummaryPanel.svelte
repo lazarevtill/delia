@@ -118,6 +118,8 @@
     }
     // The note at the click: the page may show another before the saves end.
     const note = id;
+    // Where the page says it goes: an engine chosen before the saves end gets nothing.
+    const endpoint = engine?.endpoint ?? null;
     const from = document.activeElement;
     starting = true;
     error = null;
@@ -135,7 +137,7 @@
       if (!(await edits)) {
         throw S.noteChangeFailed();
       }
-      await invoke(command, { id: note, ...args });
+      await invoke(command, { id: note, endpoint, ...args });
     } catch (e) {
       refused = String(e);
     }
