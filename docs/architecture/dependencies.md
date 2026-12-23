@@ -38,7 +38,7 @@ The direct Cargo and npm versions below agree with their manifests and lockfiles
 | svelte | 5.57.3 | The front-end framework. | 2026-11-04 |
 | @sveltejs/vite-plugin-svelte | 7.3.1 | Compiles the Svelte components in the Vite build. Its `deepmerge` dependency is overridden with the vendored patch below. | 2026-11-04 |
 | deepmerge | Vendored 4.3.1 with the prototype-poisoning patch | `apps/windows/package.json` overrides the Svelte plugin's dependency with `apps/windows/vendor/deepmerge`. The retained provenance records the original tarball integrity; its MIT license and package manifest are retained. The local patch for [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) rejects `__proto__`, `constructor` and `prototype` in both merge loops, defines own data properties and fails closed on throwing property checks, without adopting a new fork. [Patch and provenance](../../apps/windows/vendor/deepmerge/PATCH.md). `apps/windows/scripts/deepmerge.test.mjs` covers the bypasses, both bundles, array replacement, callbacks and the plugin's use of the vendored copy. | 2026-11-04 |
-| vite | 8.4.4 | Builds the front end and serves it while developing. | Not recorded for this version |
+| vite | 8.4.4 | Builds the front end and serves it while developing. | 2026-12-23; published 2026-12-15 |
 | svelte-check | 4.7.8 | Type-checks the front end and its tests. | 2026-11-03 |
 | typescript | 6.0.3 | The type checker that svelte-check runs. The lockfile records svelte-check's peer range as TypeScript 5 or 6. | 2026-11-03 |
 | @types/node | 26.6.6 | Types for `node:test` and `node:assert` in the front-end tests, matching Node 26. | 2026-11-03 |
