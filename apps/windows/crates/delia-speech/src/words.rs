@@ -2,6 +2,7 @@
 // Ported from Coucou windows/src-tauri/src/speech/mod.rs (77cca6f). MIT License, Copyright (c) 2026 Louis Raillé.
 //! A model's tokens as words with their times on the recording's timeline (R5).
 
+use delia_core::text::is_cjk;
 use delia_core::transcript::TimedWord;
 
 /// The token the model gives for a sound it has no letters for.
@@ -11,7 +12,8 @@ const UNKNOWN: &str = "<unk>";
 /// `offset`, in seconds. `length` is the chunk's real length in seconds, before any padding: every token's time is
 /// clamped to it, so no word starts or ends after the audio does. A word ends at the next one's start, and at most
 /// `tail` seconds after its own last token (`lastWordSeconds` of `shared/config/speech.json`), so a pause after it is
-/// none of it. The model's mark for a sound it has no letters for is no text.
+/// none of it. The model's mark for a sound it has no letters for is no text. Each Chinese or Japanese character is a
+/// word, and so is what follows one but punctuation, as their writing has no spaces to tell words by.
 pub fn words_from_tokens(
     tokens: &[String],
     timestamps: &[f32],
@@ -31,7 +33,7 @@ pub fn words_from_tokens(
         let piece = token.trim_start_matches([' ', '▁']);
         let text = if piece == UNKNOWN { "" } else { piece };
         match (words.last_mut(), last.last_mut()) {
-            (Some(word), Some(last)) if piece.len() == token.len() => {
+            (Some(word), Some(last)) if piece.len() == token.len() && !parts(&word.text, piece) => {
                 word.text.push_str(text);
                 if !text.is_empty() {
                     *last = at;
@@ -60,6 +62,12 @@ pub fn words_from_tokens(
         next = word.start;
     }
     words.into_iter().map(|(word, _)| word).collect()
+}
+
+/// Whether `piece`, with no space before it, starts a word after `word`.
+fn parts(word: &str, piece: &str) -> bool {
+    piece.starts_with(is_cjk)
+        || (word.ends_with(is_cjk) && piece.starts_with(char::is_alphanumeric))
 }
 
 #[cfg(test)]
