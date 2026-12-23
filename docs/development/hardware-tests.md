@@ -556,7 +556,7 @@ The result has 126 words, exactly matching the lowercased English reference: fir
 
 ## Mac capture checks
 
-A check launch of the app opens no real audio device unless it opts in with `DELIA_HW_TESTS=1` or `-DeliaHardware YES` ([Mac](../platforms/mac.md#the-run-check)), so the app's capture and transcription checks below are started with `DELIA_HW_TESTS=1`. Automated guards run with ordinary package tests; the four real capture checks require `DELIA_HW_TESTS=1`, and the scale measurement requires `DELIA_SCALE_TESTS=1`. Disabled tests are skipped, not accepted on hardware. [Mac capture acceptance](../platforms/mac.md#capture-acceptance) records actual outcomes. The app wires Record/Stop, source status and workspace notifications. Pause/Resume remains a module/test API, with no user control.
+A check launch of the app opens no real audio device unless it opts in with `DELIA_HW_TESTS=1` or `-DeliaHardware YES` ([Mac](../platforms/mac.md#the-run-check)), so the app's capture and transcription checks below are started with `DELIA_HW_TESTS=1`. Automated guards run with ordinary package tests; the four real capture checks require `DELIA_HW_TESTS=1`, and the scale measurement requires `DELIA_SCALE_TESTS=1`. Disabled tests are skipped, not accepted on hardware. [Mac capture acceptance](../platforms/mac.md#capture-acceptance) records actual outcomes. The app wires Record, Stop, Pause and Resume, source status and workspace notifications; the pause test here drives the capture module itself.
 
 | Test | Opt-in and prerequisite | What it proves | Output |
 |---|---|---|---|
@@ -598,7 +598,7 @@ Owner recovery checks remain manual/required:
 
 - Unplug/reconnect while recording both sources: the other WAV continues, the affected source warns disconnected and has a silent gap, and device history includes the replacement. Repeat Stop while recovery is pending. Record both WAV sample counts, warnings, devices/rates and whether Stop cancels recovery in `_prive/capture/manual-unplug.md`.
 - AirPods: switch from output-only to microphone use; require replacement rate/channel mapping, aligned tracks and no stale-frame interpretation or crash. Record both WAV counts, old/new rates/channels and warnings in `_prive/capture/manual-airpods.md`.
-- Sleep/wake: record across actual sleep, then Stop; require silence over the gap and the original origin. Repeat while explicitly paused through the module API; wake must not reopen until Resume. Record counts, warnings, sleep gap and Stop recovery behavior in `_prive/capture/manual-sleep.md`. The app has no Pause/Resume control, so that part needs an owner-driven module harness; the short automated pause test alone does not prove sleep behavior.
+- Sleep/wake: record across actual sleep, then Stop; require silence over the gap and the original origin. Repeat while paused with Delia's Pause; wake must not reopen until Resume. Record counts, warnings, sleep gap and Stop recovery behavior in `_prive/capture/manual-sleep.md`. The short automated pause test alone does not prove sleep behavior.
 
 A blocked driver close is a hardware failure to report; it cannot move the saved Stop boundary.
 
