@@ -3,7 +3,7 @@
 //! European language it is unsure of, or as nothing; SenseVoice reads each of those again and says what language it is.
 //! This file holds the rule; `engine.rs` runs the two models.
 
-use crate::{SAMPLE_RATE, samples, seconds};
+use crate::{samples, seconds};
 use delia_core::text::is_cjk;
 use serde::Deserialize;
 use std::ops::Range;
@@ -13,6 +13,7 @@ use std::ops::Range;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChineseCfg {
     pub(crate) set: String,
+    pub(crate) frame_seconds: f64,
     pub(crate) pause_seconds: f64,
     pub(crate) quiet_share: f32,
     pub(crate) quiet_level: f32,
@@ -23,14 +24,12 @@ pub(crate) struct ChineseCfg {
     pub(crate) letters_per_second: f64,
 }
 
-/// The frame the level is read in: 20 ms.
-const FRAME: usize = SAMPLE_RATE as usize / 50;
-
-/// R13: the stretches of sound of `chunk`, in samples, between pauses longer than `pauseSeconds`. A frame is sound when
+/// R13: the stretches of sound of `chunk`, in samples, between pauses longer than `pauseSeconds`. A frame of `frameSeconds` is sound when
 /// its level is over `quietShare` of the chunk's loud level, its 95th percentile, and over `quietLevel`.
 pub(crate) fn stretches(chunk: &[f32], cfg: &ChineseCfg) -> Vec<Range<usize>> {
+    let frame = samples(cfg.frame_seconds);
     let levels: Vec<f32> = chunk
-        .chunks(FRAME)
+        .chunks(frame)
         .map(|frame| (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt())
         .collect();
     let mut sorted = levels.clone();
@@ -46,7 +45,7 @@ pub(crate) fn stretches(chunk: &[f32], cfg: &ChineseCfg) -> Vec<Range<usize>> {
         .enumerate()
         .filter(|(_, level)| **level > quiet)
     {
-        let (start, end) = (i * FRAME, ((i + 1) * FRAME).min(chunk.len()));
+        let (start, end) = (i * frame, ((i + 1) * frame).min(chunk.len()));
         match out.last_mut() {
             Some(last) if start - last.end <= pause => last.end = end,
             _ => out.push(start..end),
@@ -140,115 +139,115 @@ pub(crate) fn is_chinese(lang: &str, text: &str, len: usize, cfg: &ChineseCfg) -
 mod tests {
     use super::{Unsure, is_chinese, stretches, unsure};
     use crate::{config, samples};
+    use serde::Deserialize;
     use std::ops::Range;
 
-    /// Sound of `level` for each `(seconds, level)`.
-    fn sound(parts: &[(f64, f32)]) -> Vec<f32> {
-        parts
-            .iter()
-            .flat_map(|&(s, level)| {
-                (0..samples(s)).map(move |i| if i % 2 == 0 { level } else { -level })
-            })
-            .collect()
+    #[derive(Deserialize)]
+    struct Fixture {
+        stretches: Vec<Split>,
+        unsure: Vec<Heard>,
+        chinese: Vec<Read>,
     }
 
-    fn at(from: f64, to: f64) -> Range<usize> {
+    #[derive(Deserialize)]
+    struct Split {
+        name: String,
+        sound: Vec<(f64, f32)>,
+        stretches: Vec<(f64, f64)>,
+    }
+
+    #[derive(Deserialize)]
+    struct Heard {
+        name: String,
+        length: f64,
+        stretches: Vec<(f64, f64)>,
+        tokens: Vec<String>,
+        times: Vec<f32>,
+        confidence: Vec<f32>,
+        unsure: Vec<Part>,
+    }
+
+    #[derive(Deserialize)]
+    struct Part {
+        range: (f64, f64),
+        tokens: Vec<usize>,
+    }
+
+    #[derive(Deserialize)]
+    struct Read {
+        name: String,
+        language: String,
+        text: String,
+        seconds: f64,
+        chinese: bool,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/chinese/cases.json"
+        ))
+        .unwrap()
+    }
+
+    fn at(&(from, to): &(f64, f64)) -> Range<usize> {
         samples(from)..samples(to)
-    }
-
-    fn tokens(list: &[&str]) -> Vec<String> {
-        list.iter().map(|t| t.to_string()).collect()
     }
 
     // spec: speech R13
     #[test]
     fn a_chunk_is_split_at_its_pauses() {
-        let cfg = &config().chinese;
-        let chunk = sound(&[
-            (0.5, 0.0),
-            (1.0, 0.3),
-            (0.2, 0.001),
-            (1.0, 0.3),
-            (0.6, 0.001),
-            (2.0, 0.2),
-        ]);
-        assert_eq!(stretches(&chunk, cfg), [at(0.5, 2.7), at(3.3, 5.3)]);
-        assert!(stretches(&sound(&[(3.0, 0.001)]), cfg).is_empty(), "a hum");
-        assert!(stretches(&[], cfg).is_empty());
+        for case in fixture().stretches {
+            let chunk: Vec<f32> = case
+                .sound
+                .iter()
+                .flat_map(|&(s, level)| {
+                    (0..samples(s)).map(move |i| if i % 2 == 0 { level } else { -level })
+                })
+                .collect();
+            let want: Vec<_> = case.stretches.iter().map(at).collect();
+            assert_eq!(stretches(&chunk, &config().chinese), want, "{}", case.name);
+        }
     }
 
     // spec: speech R13
     #[test]
     fn a_stretch_with_unsure_words_or_none_is_read_again() {
-        let cfg = &config().chinese;
-        let three = [at(0.0, 2.0), at(3.0, 5.0), at(6.0, 8.0)];
-        let (sure, not) = (0.95f32.ln(), 0.4f32.ln());
-        // English, then what Parakeet made of Chinese: a word started in it keeps the token that goes on it.
-        let toks = tokens(&["▁so", "▁we", "▁dja", "ka", "▁okay"]);
-        let times = [0.5, 1.0, 3.5, 5.9, 6.5];
-        assert_eq!(
-            unsure(
-                samples(9.0),
-                &three,
-                &toks,
-                &times,
-                &[sure, sure, not, sure, sure],
-                cfg
-            ),
-            [Unsure {
-                range: at(2.9, 5.1),
-                tokens: vec![2, 3],
-            }]
-        );
-        // No word at all for the last two: one part.
-        assert_eq!(
-            unsure(
-                samples(8.0),
-                &three,
-                &toks[..2],
-                &times[..2],
-                &[sure, sure],
-                cfg
-            ),
-            [Unsure {
-                range: at(2.9, 8.0),
-                tokens: vec![],
-            }]
-        );
-        assert!(
-            unsure(
-                samples(2.0),
-                &three[..1],
-                &toks[..2],
-                &times,
-                &[sure, sure],
-                cfg
-            )
-            .is_empty()
-        );
-        assert!(
-            unsure(samples(2.0), &three[..1], &toks[..2], &times, &[], cfg).is_empty(),
-            "words with no probabilities are left as they are"
-        );
-        assert!(
-            unsure(samples(1.0), &[at(0.0, 0.3)], &[], &[], &[], cfg).is_empty(),
-            "a click"
-        );
+        for case in fixture().unsure {
+            let found = unsure(
+                samples(case.length),
+                &case.stretches.iter().map(at).collect::<Vec<_>>(),
+                &case.tokens,
+                &case.times,
+                &case.confidence.iter().map(|c| c.ln()).collect::<Vec<_>>(),
+                &config().chinese,
+            );
+            let want: Vec<Unsure> = case
+                .unsure
+                .into_iter()
+                .map(|part| Unsure {
+                    range: at(&part.range),
+                    tokens: part.tokens,
+                })
+                .collect();
+            assert_eq!(found, want, "{}", case.name);
+        }
     }
 
     // spec: speech R13
     #[test]
     fn only_dense_chinese_text_said_to_be_chinese_is_taken() {
-        let cfg = &config().chinese;
-        assert!(is_chinese("<|zh|>", "我们查过了。", samples(1.5), cfg));
-        assert!(is_chinese("<|yue|>", "好呀", samples(0.7), cfg));
-        assert!(!is_chinese("<|en|>", "我们查过了。", samples(1.5), cfg));
-        assert!(!is_chinese("<|ja|>", "我们查过了。", samples(1.5), cfg));
-        assert!(
-            !is_chinese("<|zh|>", "嗯。", samples(0.4), cfg),
-            "one sound"
-        );
-        assert!(!is_chinese("<|zh|>", "你好", samples(3.0), cfg), "a noise");
-        assert!(!is_chinese("<|zh|>", "Okay.", samples(0.5), cfg));
+        for case in fixture().chinese {
+            assert_eq!(
+                is_chinese(
+                    &case.language,
+                    &case.text,
+                    samples(case.seconds),
+                    &config().chinese
+                ),
+                case.chinese,
+                "{}",
+                case.name
+            );
+        }
     }
 }
