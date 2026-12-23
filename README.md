@@ -12,7 +12,7 @@ Delia is a meeting notetaker for Windows, Mac and Linux. It records microphone a
 | --- | --- | --- | --- |
 | Supported host | Windows 11, build 22000 or later; the documented build is x64 | macOS 26 or later on Apple Silicon | x86_64 / ARM64; native glibc 2.39+, or GNOME 51 Flatpak; [qualification matrix](docs/platforms/linux.md#packages-and-compatibility) |
 | Recording controls | Main window, tray and floating pill | Main window, menu bar and island | Main window, available tray and GTK floating panel |
-| Speech recognition | Local Parakeet Ultra through sherpa-onnx | Local Parakeet Ultra through Core ML | Local Parakeet Ultra through sherpa-onnx |
+| Speech recognition | Local Parakeet Ultra, and SenseVoice for Chinese, through sherpa-onnx | Local Parakeet Ultra through Core ML | As on Windows |
 | Calendar | Google Calendar, or any calendar by its private link, once connected | macOS Calendar, once permission is granted | Google Calendar or a private calendar link |
 
 Recording audio and transcription processing stay local, and so do the default AI engines, On this PC on Windows and Linux and Apple's on-device model on the Mac. Another AI engine you choose receives transcript and note text when you click, and also by itself when a note is ready unless you turn that off; a saved webhook receives a note only on a click. An AI client connected to Delia can have its own data flow. Read [Privacy and network](docs/architecture/privacy.md) for what goes where and when.

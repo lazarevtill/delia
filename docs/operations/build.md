@@ -62,14 +62,14 @@ From `apps/windows`, `npm run tauri build` builds the release `target\release\de
 
 ### The sherpa-onnx archive
 
-`delia-speech` links sherpa-onnx statically, from the prebuilt archive `sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2` of the k2-fsa release. The crate's build script takes it from the folder that `SHERPA_ONNX_ARCHIVE_DIR` names; without that variable it downloads the archive itself and checks nothing. So before the first `cargo test`, download it once into a folder outside the repository, check its sha256 against [Dependencies](../architecture/dependencies.md), and set the variable for your user, in PowerShell:
+`delia-speech` links sherpa-onnx statically, from the prebuilt archive `sherpa-onnx-v2.0.4-win-x64-static-MT-Release-lib.tar.bz2` of the k2-fsa release. The crate's build script takes it from the folder that `SHERPA_ONNX_ARCHIVE_DIR` names; without that variable it downloads the archive itself and checks nothing. So before the first `cargo test`, download it once into a folder outside the repository, check its sha256 against [Dependencies](../architecture/dependencies.md), and set the variable for your user, in PowerShell:
 
 ```
 $dir = "$HOME\sherpa-onnx"
-$name = "sherpa-onnx-v2.0.1-win-x64-static-MT-Release-lib.tar.bz2"
+$name = "sherpa-onnx-v2.0.4-win-x64-static-MT-Release-lib.tar.bz2"
 New-Item -ItemType Directory -Force $dir
-Invoke-WebRequest "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$name" -OutFile "$dir\$name"
-if ((Get-FileHash "$dir\$name").Hash -ne "23E7B986B197EDA0BBC47FF3D7D5C87AFD6EF2B9077214BA26B0F1EC52EF0E66") { throw "Archive checksum mismatch" }
+Invoke-WebRequest "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$name" -OutFile "$dir\$name"
+if ((Get-FileHash "$dir\$name").Hash -ne "E20324F24F74EFD6977B7B17BD21F0304E019C49F57F03FC81B40302C29A2BE3") { throw "Archive checksum mismatch" }
 [Environment]::SetEnvironmentVariable("SHERPA_ONNX_ARCHIVE_DIR", $dir, "User")
 ```
 

@@ -1,17 +1,41 @@
 // Spec: docs/specs/speech.md
-//! How a transcript is compared with its reference: normalized words and the word error count (R7).
+//! How a transcript is compared with its reference: normalized words and the word error count (R7), and how words of a
+//! script without spaces are joined (R5).
 
-/// Lowercase, `ё` as `е`, every character that is not a letter or a digit as a space, split on whitespace.
+/// Whether `c` is a character of Chinese or Japanese writing, which puts no spaces between words. Hangul does.
+pub fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
+}
+
+/// Punctuation as wide as a Chinese character, which has its own room.
+fn is_wide_mark(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}')
+}
+
+/// R5: `word` put after `text`: with a space, but for Chinese characters, or one and a digit, and after their own
+/// punctuation, which are written with none.
+pub fn push_word(text: &mut String, word: &str) {
+    if let (Some(a), Some(b)) = (text.chars().last(), word.chars().next()) {
+        let close = |c: char| is_cjk(c) || c.is_ascii_digit();
+        if !(is_wide_mark(a) || (close(a) && close(b) && (is_cjk(a) || is_cjk(b)))) {
+            text.push(' ');
+        }
+    }
+    text.push_str(word);
+}
+
+/// Lowercase, `ё` as `е`, every character that is not a letter or a digit as a space, split on whitespace, with each
+/// Chinese or Japanese character a word of its own.
 pub fn normalized_words(s: &str) -> Vec<String> {
-    let spaced: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'ё' => 'е',
-            c if c.is_alphanumeric() => c,
-            _ => ' ',
-        })
-        .collect();
+    let mut spaced = String::with_capacity(s.len());
+    for c in s.to_lowercase().chars() {
+        match c {
+            'ё' => spaced.push('е'),
+            c if is_cjk(c) => spaced.extend([' ', c, ' ']),
+            c if c.is_alphanumeric() => spaced.push(c),
+            _ => spaced.push(' '),
+        }
+    }
     spaced.split_whitespace().map(str::to_string).collect()
 }
 
@@ -34,7 +58,7 @@ pub fn word_distance(reference: &[String], hypothesis: &[String]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalized_words, word_distance};
+    use super::{normalized_words, push_word, word_distance};
 
     fn words(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_string).collect()
@@ -49,6 +73,34 @@ mod tests {
         );
         assert_eq!(normalized_words("  Twenty-1 \n"), ["twenty", "1"]);
         assert!(normalized_words(" .,— ").is_empty());
+        assert_eq!(
+            normalized_words("空15米，OK"),
+            ["空", "15", "米", "ok"],
+            "Chinese has no spaces to split at"
+        );
+    }
+
+    // spec: speech R5
+    #[test]
+    fn words_are_joined_as_their_script_writes_them() {
+        let joined = |words: &[&str]| {
+            let mut text = String::new();
+            for word in words {
+                push_word(&mut text, word);
+            }
+            text
+        };
+        assert_eq!(joined(&["So", "we", "ship."]), "So we ship.");
+        assert_eq!(
+            joined(&["净", "空", "15", "米，", "完", "工。"]),
+            "净空15米，完工。"
+        );
+        assert_eq!(
+            joined(&["用", "Delia", "录", "音。", "Okay."]),
+            "用 Delia 录音。Okay."
+        );
+        assert_eq!(joined(&["전에", "이란의"]), "전에 이란의");
+        assert_eq!(joined(&["Room", "5", "6"]), "Room 5 6");
     }
 
     #[test]

@@ -96,6 +96,30 @@
     ]
   },
   {
+    "name": "sense-voice-small-int8/model.int8.onnx",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
+    "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+    "size": 239233841,
+    "license": "FunASR Model License 1.1",
+    "origin": "SenseVoiceSmall by FunASR, the FunAudioLLM team of Alibaba, https://huggingface.co/FunAudioLLM/SenseVoiceSmall, converted to ONNX and quantized to int8 for sherpa-onnx",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "sense-voice-small-int8/tokens.txt",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt",
+    "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+    "size": 315894,
+    "license": "FunASR Model License 1.1",
+    "origin": "SenseVoiceSmall by FunASR, the FunAudioLLM team of Alibaba, https://huggingface.co/FunAudioLLM/SenseVoiceSmall, converted to ONNX and quantized to int8 for sherpa-onnx",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
     "name": "diarizer-pyannote3-campplus/segmentation.int8.onnx",
     "url": "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx",
     "sha256": "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",

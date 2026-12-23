@@ -6,7 +6,7 @@
 //! time order with the speakers named as they first speak (R21).
 
 use crate::note::{Line, Speaker};
-use crate::text::normalized_words;
+use crate::text::{normalized_words, push_word};
 use std::collections::HashMap;
 
 /// A word on the recording's timeline, in seconds.
@@ -110,8 +110,7 @@ fn lines(words: &[(String, TimedWord)], params: &BuildParams) -> Vec<Draft> {
                 && word.start - last.end < params.pause_s
                 && word.end - last.start < params.max_line_s
         }) {
-            last.text.push(' ');
-            last.text.push_str(&word.text);
+            push_word(&mut last.text, &word.text);
             last.end = word.end;
             continue;
         }
