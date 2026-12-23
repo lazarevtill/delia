@@ -4,19 +4,24 @@
 
 use delia_core::transcript::TimedWord;
 
+/// The token the model gives for a sound it has no letters for.
+const UNKNOWN: &str = "<unk>";
+
 /// R5: tokens (" Ne", " vous", " dem", "ande", "z") and their times in the chunk as words placed at the chunk's
 /// `offset`, in seconds. `length` is the chunk's real length in seconds, before any padding: every token's time is
-/// clamped to it, so no word starts or ends after the audio does. The last word ends at most `last_word` seconds
-/// after its last token (`lastWordSeconds` of `shared/config/speech.json`).
+/// clamped to it, so no word starts or ends after the audio does. A word ends at the next one's start, and at most
+/// `tail` seconds after its own last token (`lastWordSeconds` of `shared/config/speech.json`), so a pause after it is
+/// none of it. The model's mark for a sound it has no letters for is no text.
 pub fn words_from_tokens(
     tokens: &[String],
     timestamps: &[f32],
     offset: f64,
     length: f64,
-    last_word: f64,
+    tail: f64,
 ) -> Vec<TimedWord> {
     let mut words: Vec<TimedWord> = Vec::new();
-    let mut last_piece = offset;
+    // Each word's last token's time, in step with `words`.
+    let mut last: Vec<f64> = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         // A token the model placed in the padding is clamped to the real audio's end.
         let at = offset
@@ -24,35 +29,44 @@ pub fn words_from_tokens(
                 .max(0.0)
                 .min(length);
         let piece = token.trim_start_matches([' ', '▁']);
-        match words.last_mut() {
-            Some(word) if piece.len() == token.len() => word.text.push_str(piece),
+        let text = if piece == UNKNOWN { "" } else { piece };
+        match (words.last_mut(), last.last_mut()) {
+            (Some(word), Some(last)) if piece.len() == token.len() => {
+                word.text.push_str(text);
+                if !text.is_empty() {
+                    *last = at;
+                }
+            }
             // A bare space starts a word too: the pieces after it are that word, not the end of the one before.
-            _ => words.push(TimedWord {
-                text: piece.to_string(),
-                start: at,
-                end: at,
-            }),
-        }
-        if !piece.is_empty() {
-            last_piece = at;
+            _ => {
+                words.push(TimedWord {
+                    text: text.to_string(),
+                    start: at,
+                    end: at,
+                });
+                last.push(at);
+            }
         }
     }
-    words.retain(|w| !w.text.is_empty());
+    let mut words: Vec<(TimedWord, f64)> = words
+        .into_iter()
+        .zip(last)
+        .filter(|(word, _)| !word.text.is_empty())
+        .collect();
     // Each word ends at the next retained word, not at an empty word that was dropped.
-    for i in 1..words.len() {
-        words[i - 1].end = words[i].start.max(words[i - 1].start);
+    let mut next = offset + length;
+    for (word, last) in words.iter_mut().rev() {
+        word.end = (*last + tail).min(next).max(word.start);
+        next = word.start;
     }
-    if let Some(word) = words.last_mut() {
-        word.end = (last_piece + last_word)
-            .min(offset + length)
-            .max(word.start);
-    }
-    words
+    words.into_iter().map(|(word, _)| word).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::words_from_tokens;
+    use crate::transcript_params;
+    use delia_core::transcript::{Turn, build};
 
     fn toks(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -91,7 +105,7 @@ mod tests {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["It", "5", "world"]);
         assert!(
-            close(words[0].end, 3.32) && close(words[1].start, 3.32) && close(words[1].end, 3.56)
+            close(words[0].end, 3.25) && close(words[1].start, 3.32) && close(words[1].end, 3.56)
         );
         assert!(
             close(words[2].start, 3.56) && close(words[2].end, 3.9),
@@ -108,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_word_lasts_the_configured_tail() {
+    fn a_word_lasts_at_most_the_configured_tail_after_its_last_token() {
         // spec: speech R5
         let words = words_from_tokens(&toks(&["▁a"]), &[0.1], 0.0, 2.0, 0.5);
         assert!(close(words[0].end, 0.6), "{words:?}");
@@ -119,6 +133,79 @@ mod tests {
         );
     }
 
+    // spec: speech R5
+    #[test]
+    fn tokens_become_words_as_the_fixtures_say() {
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            cases: Vec<Case>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            tokens: Vec<String>,
+            times: Vec<f32>,
+            offset: f64,
+            length: f64,
+            tail: f64,
+            words: Vec<(String, f64, f64)>,
+        }
+        let fixture: Fixture = serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/words/tokens.json"
+        ))
+        .unwrap();
+        for case in fixture.cases {
+            let words = words_from_tokens(
+                &case.tokens,
+                &case.times,
+                case.offset,
+                case.length,
+                case.tail,
+            );
+            assert!(
+                words.len() == case.words.len()
+                    && words
+                        .iter()
+                        .zip(&case.words)
+                        .all(|(w, (text, start, end))| {
+                            w.text == *text && close(w.start, *start) && close(w.end, *end)
+                        }),
+                "{}: {words:?}",
+                case.name
+            );
+        }
+    }
+
+    // spec: speech R5 recording R18 R19 R20
+    #[test]
+    fn a_reply_in_the_others_pause_is_neither_an_echo_nor_a_new_person() {
+        // One voice says yes, is quiet for ten seconds and goes on; the user says yes in between.
+        let tail = crate::config().last_word_seconds;
+        let theirs = words_from_tokens(
+            &toks(&["▁yes", "▁we", "▁ship"]),
+            &[0.2, 10.2, 10.5],
+            0.0,
+            12.0,
+            tail,
+        );
+        let mine = words_from_tokens(&toks(&["▁yes"]), &[6.0], 0.0, 12.0, tail);
+        let turns = [(0.0, 0.7), (10.0, 11.0)].map(|(start, end)| Turn {
+            speaker: "S0".into(),
+            start,
+            end,
+            print: None,
+        });
+        let built = build(&mine, &theirs, &turns, &transcript_params(), "Me", &|n| {
+            format!("Person {n}")
+        });
+        let lines: Vec<(&str, &str)> = built
+            .lines
+            .iter()
+            .map(|line| (line.speaker.as_str(), line.text.as_str()))
+            .collect();
+        assert_eq!(lines, [("p2", "yes"), ("me", "yes"), ("p2", "we ship")]);
+    }
+
     #[test]
     fn empty_words_do_not_end_the_previous_word() {
         // spec: speech R5
@@ -126,7 +213,7 @@ mod tests {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["a", "b"]);
         assert!(
-            close(words[0].start, 0.0) && close(words[0].end, 0.4),
+            close(words[0].start, 0.0) && close(words[0].end, 0.25),
             "{words:?}"
         );
         assert!(
