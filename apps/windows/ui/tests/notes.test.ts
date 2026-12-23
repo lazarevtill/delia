@@ -26,6 +26,7 @@ import {
   toggleRow,
   noteWarnings,
   pauseAction,
+  recordHeld,
   progressLabel,
   recent,
   rowMeta,
@@ -658,4 +659,15 @@ test("the sidebar names a recording shown elsewhere", () => {
   assert.deepEqual(recordingElsewhere({ ...status, paused: true }, "settings", "7"), { id: "7", text: S.trayPaused("12:04") });
   assert.equal(recordingElsewhere(status, "notes", "7"), null, "Notes shows its note");
   assert.equal(recordingElsewhere({ ...status, recording: null }, "home", null), null, "no recording");
+});
+
+// spec: recording R36
+test("a clip being written holds Record and never Stop", () => {
+  const running = { ...recorderStatus, paused: false };
+  const idle = { ...running, recording: null };
+  assert.equal(recordHeld(running, false, true), false, "Stop works while a clip is written");
+  assert.equal(recordHeld(idle, false, true), true, "Record waits for the page's action");
+  assert.equal(recordHeld(running, true, false), true, "its own Stop is under way");
+  assert.equal(recordHeld({ ...running, saving: true }, false, false), true, "a Stop was taken");
+  assert.equal(recordHeld(idle, false, false), false);
 });
