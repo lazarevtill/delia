@@ -8,6 +8,9 @@
   "call-end": [
     "mac"
   ],
+  "chinese": [
+    "mac"
+  ],
   "mac-capture": [
     "windows",
     "linux"

@@ -168,6 +168,24 @@ Delia is released under the MIT License (see `LICENSE`): Copyright (c) 2026 Loui
 - Original model: parakeet-tdt-0.6b-v3 by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and quantized to int8 for sherpa-onnx
 - Allowed redirect hosts: huggingface.co, *.hf.co
 
+### sense-voice-small-int8/model.int8.onnx
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx
+- SHA-256: c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51
+- Size: 239233841 bytes
+- License: FunASR Model License 1.1
+- Original model: SenseVoiceSmall by FunASR, the FunAudioLLM team of Alibaba, https://huggingface.co/FunAudioLLM/SenseVoiceSmall, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### sense-voice-small-int8/tokens.txt
+
+- URL: https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt
+- SHA-256: f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc
+- Size: 315894 bytes
+- License: FunASR Model License 1.1
+- Original model: SenseVoiceSmall by FunASR, the FunAudioLLM team of Alibaba, https://huggingface.co/FunAudioLLM/SenseVoiceSmall, converted to ONNX and quantized to int8 for sherpa-onnx
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
 ### diarizer-pyannote3-campplus/segmentation.int8.onnx
 
 - URL: https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx

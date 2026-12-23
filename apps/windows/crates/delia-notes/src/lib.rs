@@ -22,6 +22,7 @@ use delia_core::note::{
 use delia_core::quiet::QuietClock;
 use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_core::speakers::{Merged, merge, unmerge};
+use delia_core::text::push_word;
 use delia_store::notes::NoteStore;
 use delia_store::stop_file::{StopFile, StopReason};
 use recorder::Recorder;
@@ -1626,11 +1627,10 @@ impl Notes {
                             },
                             start_ms: (first.start * 1000.0).round() as u64,
                             end_ms: (last.end * 1000.0).round() as u64,
-                            text: words
-                                .iter()
-                                .map(|w| w.text.as_str())
-                                .collect::<Vec<_>>()
-                                .join(" "),
+                            text: words.iter().fold(String::new(), |mut text, w| {
+                                push_word(&mut text, &w.text);
+                                text
+                            }),
                         };
                         next_line += 1;
                         let labels = inner.labels();

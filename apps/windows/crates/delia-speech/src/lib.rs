@@ -3,6 +3,7 @@
 //! sherpa-onnx, the audio cut into the chunks it takes at once, and the words with their times on the recording's
 //! timeline.
 
+mod chinese;
 mod chunks;
 mod diarize;
 mod engine;
@@ -36,6 +37,7 @@ struct Config {
     last_word_seconds: f64,
     cut: Cut,
     engines: Engines,
+    chinese: chinese::ChineseCfg,
     transcript: TranscriptCfg,
     diarizer: DiarizerCfg,
 }
@@ -113,6 +115,11 @@ pub fn model_set() -> &'static str {
 /// The sets the engine's set replaces: `engines.parakeet.replaces` (R12).
 pub fn replaced_sets() -> &'static [String] {
     &config().engines.parakeet.replaces
+}
+
+/// The set that reads Chinese, `chinese.set` (R13).
+pub fn chinese_set() -> &'static str {
+    &config().chinese.set
 }
 
 /// The longest chunk the engine takes at once: `engines.parakeet.maxChunkSeconds` (R2).

@@ -1,0 +1,23 @@
+{
+  "stretches": [
+    {"name": "a chunk is split at its pauses", "sound": [[0.5, 0.0], [1.0, 0.3], [0.2, 0.001], [1.0, 0.3], [0.6, 0.001], [2.0, 0.2]], "stretches": [[0.5, 2.7], [3.3, 5.3]]},
+    {"name": "a hum is no sound", "sound": [[3.0, 0.001]], "stretches": []},
+    {"name": "no audio", "sound": [], "stretches": []}
+  ],
+  "unsure": [
+    {"name": "words the engine is unsure of, with the token that goes on one of them", "length": 9.0, "stretches": [[0.0, 2.0], [3.0, 5.0], [6.0, 8.0]], "tokens": ["▁so", "▁we", "▁dja", "ka", "▁okay"], "times": [0.5, 1.0, 3.5, 5.9, 6.5], "confidence": [0.95, 0.95, 0.4, 0.95, 0.95], "unsure": [{"range": [2.9, 5.1], "tokens": [2, 3]}]},
+    {"name": "two stretches with no word are one part", "length": 8.0, "stretches": [[0.0, 2.0], [3.0, 5.0], [6.0, 8.0]], "tokens": ["▁so", "▁we"], "times": [0.5, 1.0], "confidence": [0.95, 0.95], "unsure": [{"range": [2.9, 8.0], "tokens": []}]},
+    {"name": "words it is sure of", "length": 2.0, "stretches": [[0.0, 2.0]], "tokens": ["▁so", "▁we"], "times": [0.5, 1.0], "confidence": [0.95, 0.95], "unsure": []},
+    {"name": "words with no confidence are left as they are", "length": 2.0, "stretches": [[0.0, 2.0]], "tokens": ["▁so", "▁we"], "times": [0.5, 1.0], "confidence": [], "unsure": []},
+    {"name": "a click", "length": 1.0, "stretches": [[0.0, 0.3]], "tokens": [], "times": [], "confidence": [], "unsure": []}
+  ],
+  "chinese": [
+    {"name": "Mandarin", "language": "<|zh|>", "text": "我们查过了。", "seconds": 1.5, "chinese": true},
+    {"name": "Cantonese", "language": "<|yue|>", "text": "好呀", "seconds": 0.7, "chinese": true},
+    {"name": "said to be English", "language": "<|en|>", "text": "我们查过了。", "seconds": 1.5, "chinese": false},
+    {"name": "said to be Japanese", "language": "<|ja|>", "text": "我们查过了。", "seconds": 1.5, "chinese": false},
+    {"name": "one sound", "language": "<|zh|>", "text": "嗯。", "seconds": 0.4, "chinese": false},
+    {"name": "too few characters for the time, a noise", "language": "<|zh|>", "text": "你好", "seconds": 3.0, "chinese": false},
+    {"name": "no Chinese character", "language": "<|zh|>", "text": "Okay.", "seconds": 0.5, "chinese": false}
+  ]
+}

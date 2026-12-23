@@ -3,15 +3,20 @@
 //! The speech engines and the recognizer: Parakeet through sherpa-onnx on the CPU (R1, R6), from the engine's set or,
 //! until it is installed, one it replaces (R12), and a recording transcribed chunk by chunk (R3, R4, R5).
 
+use crate::chinese::{is_chinese, stretches, unsure};
 use crate::chunks::padded;
 use crate::{
-    SAMPLE_RATE, config, cpu_threads, model_set, plan_chunks, replaced_sets, samples, seconds,
-    words_from_tokens,
+    SAMPLE_RATE, chinese_set, config, cpu_threads, model_set, plan_chunks, replaced_sets, samples,
+    seconds, words_from_tokens,
 };
+use delia_core::log::log;
 use delia_core::transcript::TimedWord;
-use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
-use std::path::Path;
-use std::sync::{PoisonError, RwLock};
+use sherpa_onnx::{
+    OfflineRecognizer, OfflineRecognizerConfig, OfflineRecognizerResult,
+    OfflineSenseVoiceModelConfig, OfflineTransducerModelConfig,
+};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError, RwLock};
 
 /// The files of the set, as sherpa-onnx's `nemo_transducer` takes them: encoder, decoder, joiner, tokens.
 const FILES: [&str; 4] = [
@@ -38,6 +43,127 @@ pub enum SpeechError {
 
 pub struct Recognizer {
     inner: OfflineRecognizer,
+    /// R13: what reads Chinese; none for the bench and the tests of the engine's own set.
+    chinese: Option<Chinese>,
+}
+
+/// R13: SenseVoice, loaded at the first stretch that needs it, so a call with no Chinese never loads it.
+struct Chinese {
+    models_dir: PathBuf,
+    state: Mutex<ChineseState>,
+}
+
+enum ChineseState {
+    NotLoaded,
+    Loaded(OfflineRecognizer),
+    Failed,
+}
+
+impl Chinese {
+    /// What SenseVoice reads in `samples`; `None` while its set is not installed, or when it does not load, which is
+    /// logged once and leaves the engine's own words.
+    fn read(&self, samples: &[f32]) -> Option<OfflineRecognizerResult> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*state, ChineseState::NotLoaded) {
+            if !delia_net::set_installed(&self.models_dir, chinese_set()) {
+                return None;
+            }
+            *state = match load_chinese(&self.models_dir.join(chinese_set())) {
+                Some(loaded) => ChineseState::Loaded(loaded),
+                None => {
+                    log("could not load the model that reads Chinese", &[]);
+                    ChineseState::Failed
+                }
+            };
+        }
+        let ChineseState::Loaded(recognizer) = &*state else {
+            return None;
+        };
+        read(recognizer, samples)
+    }
+}
+
+/// The recognizer of the set in `dir`, telling the language by itself and writing punctuation and digits.
+fn load_chinese(dir: &Path) -> Option<OfflineRecognizer> {
+    let path = |file: &str| Some(dir.join(file).to_string_lossy().into_owned());
+    let mut cfg = OfflineRecognizerConfig::default();
+    cfg.model_config.sense_voice = OfflineSenseVoiceModelConfig {
+        model: path("model.int8.onnx"),
+        language: Some("auto".into()),
+        use_itn: true,
+    };
+    cfg.model_config.tokens = path("tokens.txt");
+    cfg.model_config.num_threads = cpu_threads();
+    cfg.model_config.provider = Some("cpu".into());
+    OfflineRecognizer::create(&cfg)
+}
+
+/// One decode of 16 kHz mono audio, padded to `minDecodeSeconds` (R4). None when sherpa-onnx gives no result.
+fn read(recognizer: &OfflineRecognizer, chunk: &[f32]) -> Option<OfflineRecognizerResult> {
+    let stream = recognizer.create_stream();
+    stream.accept_waveform(
+        SAMPLE_RATE as i32,
+        &padded(chunk, samples(config().min_decode_seconds)),
+    );
+    recognizer.decode(&stream);
+    stream.get_result()
+}
+
+/// `result`'s words on the recording's timeline, its audio `len` samples from `offset` seconds (R5).
+fn timed(result: &OfflineRecognizerResult, offset: f64, len: usize) -> Vec<TimedWord> {
+    // The real length, not the padded one: no word ends after the audio does.
+    words_from_tokens(
+        &result.tokens,
+        result.timestamps.as_deref().unwrap_or(&[]),
+        offset,
+        seconds(len),
+        config().last_word_seconds,
+    )
+}
+
+/// R13: the words of a chunk, `result` being the engine's: each part the engine is unsure of that `read_again` finds
+/// to be Chinese has those words in place of the engine's.
+fn with_chinese(
+    mut result: OfflineRecognizerResult,
+    chunk: &[f32],
+    offset: f64,
+    read_again: impl Fn(&[f32]) -> Option<OfflineRecognizerResult>,
+) -> Vec<TimedWord> {
+    let cfg = &config().chinese;
+    let mut times = result.timestamps.take().unwrap_or_default();
+    times.resize(result.tokens.len(), 0.0);
+    let parts = unsure(
+        chunk.len(),
+        &stretches(chunk, cfg),
+        &result.tokens,
+        &times,
+        &result.ys_log_probs,
+        cfg,
+    );
+    let mut chinese = Vec::new();
+    let mut replaced = vec![false; result.tokens.len()];
+    for part in parts {
+        let len = part.range.len();
+        let start = offset + seconds(part.range.start);
+        let Some(again) = read_again(&chunk[part.range]) else {
+            continue;
+        };
+        if is_chinese(&again.lang, &again.text, len, cfg) {
+            chinese.extend(timed(&again, start, len));
+            for i in part.tokens {
+                replaced[i] = true;
+            }
+        }
+    }
+    let mut left = replaced.iter();
+    result.tokens.retain(|_| !left.next().expect("one each"));
+    let mut left = replaced.iter();
+    times.retain(|_| !left.next().expect("one each"));
+    result.timestamps = Some(times);
+    let mut words = timed(&result, offset, chunk.len());
+    words.extend(chinese);
+    words.sort_by(|a, b| a.start.total_cmp(&b.start));
+    words
 }
 
 /// R12: the engine's set when it is installed, else the first installed set it replaces, else none.
@@ -102,8 +228,16 @@ impl Recognizer {
     }
 
     /// The recognizer notes are transcribed with: the engine's set or, until it is installed, one it replaces (R12).
+    /// With it, what reads the Chinese in a call (R13).
     pub fn load_engine(models_dir: &Path) -> Result<Recognizer, SpeechError> {
-        with_engine_set(models_dir, |set| Recognizer::load_set(models_dir, set))
+        let engine = with_engine_set(models_dir, |set| Recognizer::load_set(models_dir, set))?;
+        Ok(Recognizer {
+            chinese: Some(Chinese {
+                models_dir: models_dir.to_path_buf(),
+                state: Mutex::new(ChineseState::NotLoaded),
+            }),
+            ..engine
+        })
     }
 
     /// The recognizer of `set` from `models_dir/<set>/` (R1, R6).
@@ -135,28 +269,21 @@ impl Recognizer {
                 dir.display()
             ))
         })?;
-        Ok(Recognizer { inner })
+        Ok(Recognizer {
+            inner,
+            chinese: None,
+        })
     }
 
     /// The words of one chunk of 16 kHz mono audio that starts `offset_seconds` into the recording, padded to
-    /// `minDecodeSeconds` for the model (R4) and timed on the recording (R5). None when sherpa-onnx gives no result.
+    /// `minDecodeSeconds` for the model (R4) and timed on the recording (R5), its Chinese read by the model that knows it
+    /// (R13). None when sherpa-onnx gives no result.
     pub fn decode(&self, chunk: &[f32], offset_seconds: f64) -> Option<Vec<TimedWord>> {
-        let stream = self.inner.create_stream();
-        stream.accept_waveform(
-            SAMPLE_RATE as i32,
-            &padded(chunk, samples(config().min_decode_seconds)),
-        );
-        self.inner.decode(&stream);
-        let result = stream.get_result()?;
-        let times = result.timestamps.as_deref().unwrap_or(&[]);
-        // The real length, not the padded one: no word ends after the audio does.
-        Some(words_from_tokens(
-            &result.tokens,
-            times,
-            offset_seconds,
-            seconds(chunk.len()),
-            config().last_word_seconds,
-        ))
+        let result = read(&self.inner, chunk)?;
+        Some(match &self.chinese {
+            Some(chinese) => with_chinese(result, chunk, offset_seconds, |part| chinese.read(part)),
+            None => timed(&result, offset_seconds, chunk.len()),
+        })
     }
 }
 
@@ -195,13 +322,82 @@ pub fn transcribe(rec: &Recognizer, samples: &[f32]) -> Option<Vec<TimedWord>> {
 mod tests {
     use super::{
         FILES, Recognizer, SETS, SpeechError, engine_set, installed_set, remove_replaced_sets,
-        threads, transcribe, with_engine_set,
+        threads, transcribe, with_chinese, with_engine_set,
     };
-    use crate::{max_chunk_seconds, model_set, replaced_sets};
+    use crate::{chinese_set, max_chunk_seconds, model_set, replaced_sets, samples};
     use delia_core::text::{normalized_words, word_distance};
     use delia_core::transcript::TimedWord;
+    use sherpa_onnx::OfflineRecognizerResult;
+    use std::cell::RefCell;
     use std::path::{Path, PathBuf};
     use std::time::Instant;
+
+    fn result(
+        lang: &str,
+        tokens: &[&str],
+        times: &[f32],
+        log_prob: f32,
+    ) -> OfflineRecognizerResult {
+        OfflineRecognizerResult {
+            text: tokens.concat(),
+            tokens: tokens.iter().map(|t| t.to_string()).collect(),
+            timestamps: Some(times.to_vec()),
+            durations: None,
+            lang: lang.into(),
+            lang_probs: Vec::new(),
+            ys_log_probs: vec![log_prob; tokens.len()],
+        }
+    }
+
+    // spec: speech R13
+    #[test]
+    fn the_chinese_of_a_chunk_takes_the_place_of_the_engines_words() {
+        // A second of sound, a second of silence, and a second of sound again, 10 s into the recording.
+        let mut chunk = vec![0.0f32; samples(3.0)];
+        for (i, s) in chunk.iter_mut().enumerate() {
+            if i < samples(1.0) || i >= samples(2.0) {
+                *s = if i % 2 == 0 { 0.3 } else { -0.3 };
+            }
+        }
+        let engine = || {
+            let mut heard = result("", &[" So", " dja", "ka"], &[0.2, 2.1, 2.5], 0.0);
+            heard.ys_log_probs = vec![-0.01, -1.0, -1.0];
+            heard
+        };
+        let texts = |words: &[TimedWord]| {
+            words
+                .iter()
+                .map(|w| (w.text.clone(), (w.start * 10.0).round() / 10.0))
+                .collect::<Vec<_>>()
+        };
+        let asked = RefCell::new(Vec::new());
+        let words = with_chinese(engine(), &chunk, 10.0, |part| {
+            asked.borrow_mut().push(part.len());
+            Some(result("<|zh|>", &["你", "好", "吗"], &[0.1, 0.3, 0.5], 0.0))
+        });
+        assert_eq!(
+            texts(&words),
+            [
+                ("So".to_string(), 10.2),
+                ("你".to_string(), 12.0),
+                ("好".to_string(), 12.2),
+                ("吗".to_string(), 12.4)
+            ]
+        );
+        assert_eq!(
+            *asked.borrow(),
+            [samples(1.1)],
+            "only the unsure part, once"
+        );
+
+        let own = [("So".to_string(), 10.2), ("djaka".to_string(), 12.1)];
+        let kept = with_chinese(engine(), &chunk, 10.0, |_| {
+            Some(result("<|ja|>", &["は", "い"], &[0.1, 0.3], 0.0))
+        });
+        assert_eq!(texts(&kept), own, "another language changes nothing");
+        let kept = with_chinese(engine(), &chunk, 10.0, |_| None);
+        assert_eq!(texts(&kept), own, "the set is not installed yet");
+    }
 
     #[test]
     fn the_warm_up_decodes_near_silence_once_at_the_floor() {
@@ -552,6 +748,56 @@ mod tests {
             wer * 100.0
         );
         assert!(wer <= 0.10, "WER {:.2} % is over 10 %", wer * 100.0);
+    }
+
+    /// A call of the English reference and then the Mandarin one, from the models folder setup filled.
+    #[test]
+    #[ignore = "hardware: loads the Parakeet and SenseVoice models from the models folder and transcribes 81 s of English and Mandarin on the CPU; DELIA_HW_TESTS=1"]
+    fn the_chinese_in_a_call_is_read() {
+        // spec: speech R13
+        drop(hardware_recognizer("the_chinese_in_a_call_is_read"));
+        let models = crate::hardware_models();
+        assert!(
+            delia_net::set_installed(&models, chinese_set()),
+            "{} is not installed in {}",
+            chinese_set(),
+            models.display()
+        );
+        let rec = Recognizer::load_engine(&models).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut audio = delia_audio::read_wav(&fixture("librispeech-6930-75918.wav")).unwrap();
+        let turn = crate::seconds(audio.len());
+        audio.extend(delia_audio::read_wav(&fixture("fleurs-zh.wav")).unwrap());
+        let started = Instant::now();
+        let words = transcribe(&rec, &audio).expect("every chunk decodes");
+        println!("transcribe {:.2} s", started.elapsed().as_secs_f64());
+        for (name, allowed, said) in [
+            (
+                "librispeech-6930-75918.txt",
+                0.06,
+                words.iter().filter(|w| w.start < turn).collect::<Vec<_>>(),
+            ),
+            (
+                "fleurs-zh.txt",
+                0.10,
+                words.iter().filter(|w| w.start >= turn).collect(),
+            ),
+        ] {
+            let reference = normalized_words(&std::fs::read_to_string(fixture(name)).unwrap());
+            let text = said
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!("{text}");
+            let share =
+                word_distance(&reference, &normalized_words(&text)) as f64 / reference.len() as f64;
+            println!(
+                "{name}: {:.2} % of {} wrong",
+                share * 100.0,
+                reference.len()
+            );
+            assert!(share <= allowed, "{name}: {:.2} %", share * 100.0);
+        }
     }
 
     /// The words normalized as R7 counts them, each with its word's start.
