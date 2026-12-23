@@ -108,6 +108,8 @@ pub struct LiveConfig {
     pub cut_search_seconds: f64,
     /// R34: how long the live transcript finds no speech on either track before the recording stops by itself.
     pub quiet_stop_minutes: u64,
+    /// R34: how long a live line may wait to be saved.
+    pub save_seconds: u64,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {

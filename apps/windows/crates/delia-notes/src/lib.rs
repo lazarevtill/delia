@@ -215,6 +215,8 @@ fn status_of(live: &Live) -> RecorderStatus {
 /// while the engine is not installed, whose download then goes first (R30, setup R17).
 pub enum NotesEvent {
     Changed(String),
+    /// R34: this live line joined the note being recorded; the first one, with the note's speakers, is `Changed`.
+    Line(String, Line),
     /// A run saved the note as ready (collections R3).
     Ready(String),
     Progress(Progress),
@@ -550,6 +552,43 @@ impl Inner {
         *held = Held::new(note, saved.is_ok());
         drop(notes);
         (self.emit)(NotesEvent::Changed(id.to_string()));
+    }
+
+    /// R34: a live line joins the note being recorded in memory alone, so a long call's transcript is neither written nor
+    /// read whole again at each one; `save_live` writes it. Answers whether it joined.
+    fn live_line(&self, id: &str, line: Line, labels: &Labels) -> bool {
+        let mut notes = self.notes.lock().unwrap();
+        let Some(note) = notes
+            .iter_mut()
+            .find(|n| n.header.id == id)
+            .and_then(|held| held.whole.as_mut())
+        else {
+            return false;
+        };
+        let first = note.speakers.is_empty();
+        if !add_live_line(note, line.clone(), labels) {
+            return false;
+        }
+        drop(notes);
+        (self.emit)(if first {
+            NotesEvent::Changed(id.to_string())
+        } else {
+            NotesEvent::Line(id.to_string(), line)
+        });
+        true
+    }
+
+    /// R34: saves the note being recorded with the live lines since its last save, for a crash.
+    fn save_live(&self, id: &str) {
+        let notes = self.notes.lock().unwrap();
+        if let Some(note) = notes
+            .iter()
+            .find(|n| n.header.id == id)
+            .and_then(|held| held.whole.as_ref())
+            && let Err(e) = self.store.save(note)
+        {
+            log("could not save a note", &[("error", &e)]);
+        }
     }
 
     /// R6: like `update`, but the changed note is saved before memory takes it: a failed save keeps the note as it
@@ -1514,6 +1553,8 @@ impl Notes {
                 let mut interruptions_seen = 0;
                 let mut decoder = None;
                 let mut next_line = 1;
+                // R34: since when a live line waits to be saved.
+                let mut unsaved: Option<Instant> = None;
                 loop {
                     if decoder.is_none() && inner.engines.installed() {
                         match inner.shared_decoder() {
@@ -1589,10 +1630,17 @@ impl Notes {
                         };
                         next_line += 1;
                         let labels = inner.labels();
-                        inner.update(&id, |note| add_live_line(note, line, &labels));
+                        if inner.live_line(&id, line, &labels) {
+                            unsaved.get_or_insert_with(Instant::now);
+                        }
                         if kind == SourceKind::System {
                             others.lines.fetch_add(1, Ordering::Relaxed);
                         }
+                    }
+                    let wait = Duration::from_secs(audio_config().live.save_seconds);
+                    if unsaved.is_some_and(|since| since.elapsed() >= wait) {
+                        inner.save_live(&id);
+                        unsaved = None;
                     }
                     // R34: once this turn's stretches are examined, the quiet the live transcript can vouch for, judged
                     // on the microphone's examined audio, as the microphone sends audio whenever it records: none during
@@ -3435,6 +3483,71 @@ mod tests {
             ))
         );
         assert_eq!(status.recording.as_deref(), Some(id.as_str()));
+        notes.stop().unwrap();
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: recording R34
+    #[test]
+    fn a_live_line_is_told_alone_and_saved_with_the_ones_after_it() {
+        let root = std::env::temp_dir().join(format!("delia-notes-line-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let labels = || Labels {
+            me: "Me".into(),
+            person: "Person {0}".into(),
+            others: "Others".into(),
+            call: vec!["Call · {0}".into()],
+            names: vec![],
+        };
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let notes = Notes::open_with(
+            NoteStore::at(root.clone()).unwrap(),
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            Arc::new(Counted::default()) as Arc<dyn Power>,
+            labels(),
+            Opening {
+                retention_bytes: u64::MAX,
+                vocabulary: Vec::new(),
+                copies: Copies::default(),
+            },
+            Arc::new({
+                let told = Arc::clone(&told);
+                move |event| match event {
+                    super::NotesEvent::Changed(_) => told.lock().unwrap().push("changed".into()),
+                    super::NotesEvent::Line(_, line) => told.lock().unwrap().push(line.id),
+                    _ => {}
+                }
+            }),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        told.lock().unwrap().clear();
+        let on_disk = || notes.store().load(&id).unwrap().lines.len();
+        for (n, start_ms) in [(1, 0), (2, 5_000), (3, 2_000)] {
+            let line = Line {
+                id: format!("live-{n}"),
+                speaker: "me".into(),
+                start_ms,
+                end_ms: start_ms + 500,
+                text: "Ship on Friday.".into(),
+            };
+            assert!(notes.inner.live_line(&id, line, &labels()));
+        }
+        // The first one brings the note's speakers, so the note is read again; the rest come alone.
+        assert_eq!(*told.lock().unwrap(), ["changed", "live-2", "live-3"]);
+        let ids: Vec<String> = notes
+            .get(&id)
+            .unwrap()
+            .lines
+            .into_iter()
+            .map(|l| l.id)
+            .collect();
+        assert_eq!(ids, ["live-1", "live-3", "live-2"]);
+        assert_eq!(on_disk(), 0, "no write at each line");
+        notes.inner.save_live(&id);
+        assert_eq!(on_disk(), 3);
         notes.stop().unwrap();
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);

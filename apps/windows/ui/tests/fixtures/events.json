@@ -5,6 +5,16 @@
   "open-note": {
     "id": "1762070400000"
   },
+  "notes-line": {
+    "id": "1762070400000",
+    "line": {
+      "id": "live-2",
+      "speaker": "others",
+      "startMs": 61000,
+      "endMs": 62500,
+      "text": "Ship on Friday."
+    }
+  },
   "notes-progress": {
     "id": "1762070400000",
     "stage": "microphone",
