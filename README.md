@@ -22,5 +22,5 @@ Recording audio and transcription processing stay local, and so do the default A
 - **Understand the app:** [A tour of Delia](docs/development/project-tour.md) follows a call from recording to a saved note and shows where each piece lives.
 - **Build or contribute:** [Getting started](docs/development/getting-started.md), then [Build](docs/operations/build.md) and the [repository rules](AGENTS.md).
 - **Build Linux:** [Linux](docs/platforms/linux.md) covers the shared Rust/Svelte desktop, Arch/Manjaro, Ubuntu/Debian, RPM, AppImage and Flatpak packages for x86_64 and ARM64, with the exact automated and hardware validation boundaries.
-- **Fix a problem:** [Troubleshooting](docs/operations/troubleshooting.md), then the [Windows](docs/platforms/windows.md) or [Mac](docs/platforms/mac.md) guide.
+- **Fix a problem:** [Troubleshooting](docs/operations/troubleshooting.md), then the [Windows](docs/platforms/windows.md), [Mac](docs/platforms/mac.md) or [Linux](docs/platforms/linux.md) guide.
 - **Verify exact behavior:** the [documentation index](docs/README.md) links to each feature contract, component, and test guide. [Plans](plans/README.md) describe future work and open checks, not shipped behavior.
