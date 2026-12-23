@@ -1364,14 +1364,16 @@ mod tests {
     // spec: recording R16 R17 R39
     #[test]
     fn a_microphone_that_stops_sending_is_reopened_and_a_quiet_loopback_is_not() {
+        // Just past the limit: a clock that starts at boot may not go hours back.
+        let silent = crate::config().microphone_stall_ms + 1_000;
         for (source, last_ms, reopened) in [
             // Sent its last packet before a sleep, and nothing since the wake.
-            (Source::Microphone, Some(8 * 3_600_000), true),
+            (Source::Microphone, Some(silent), true),
             // Never sent one since it opened.
             (Source::Microphone, None, true),
             (Source::Microphone, Some(100), false),
             // Nothing plays.
-            (Source::System, Some(8 * 3_600_000), false),
+            (Source::System, Some(silent), false),
         ] {
             let path = temp_path("stalled.wav");
             let mut track = Track::new(source, Instant::now(), &path).unwrap();
@@ -1379,7 +1381,7 @@ mod tests {
             track.capture = Some(Capture::recording("mic"));
             track.opened = Some("mic".into());
             track.connected = true;
-            track.last_attempt -= Duration::from_secs(9 * 3_600);
+            track.last_attempt -= Duration::from_millis(silent + 1_000);
             let opened = track.last_attempt;
             crate::lock(&track.meter).last =
                 last_ms.map(|ms| Instant::now() - Duration::from_millis(ms));
