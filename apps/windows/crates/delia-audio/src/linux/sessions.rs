@@ -17,9 +17,20 @@ impl SessionWatch {
             )?,
         })
     }
-    pub fn holding(&mut self) -> io::Result<Vec<String>> {
-        self.server.state().map(|s| s.holding())
+    /// The server answers for every source at once, or not at all.
+    pub fn holding(&mut self) -> io::Result<Holding> {
+        self.server.state().map(|s| Holding {
+            names: s.holding(),
+            stale: false,
+        })
     }
+}
+
+/// What a read found: the names, and whether some are of an earlier read, which is never so here.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Holding {
+    pub names: Vec<String>,
+    pub stale: bool,
 }
 
 pub fn process_name(pid: u32) -> Option<String> {

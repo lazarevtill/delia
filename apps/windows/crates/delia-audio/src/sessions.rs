@@ -9,9 +9,10 @@
 use delia_core::detection::same_name;
 use delia_core::log::log;
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
     AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive,
@@ -23,6 +24,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CO_MTA_USAGE_COOKIE, CoCreateInstance, CoDecrementMTAUsage, CoIncrementMTAUsage,
+    CoTaskMemFree,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -36,6 +38,51 @@ use windows::core::{BOOL, GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result,
 /// Called on a thread of Windows' own when the capture sessions may have changed.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
+/// What `SessionWatch::holding` read: the names, each once, and whether Windows did not answer whole for a device that has
+/// some, so the owner reads again though nothing may wake it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Holding {
+    pub names: Vec<String>,
+    pub stale: bool,
+}
+
+/// One read of an active capture device.
+struct DeviceRead {
+    id: String,
+    names: Vec<String>,
+    whole: bool,
+}
+
+/// Each active capture device's names at its last whole read, by endpoint id, and since when its reads failed.
+#[derive(Default)]
+struct LastRead(HashMap<String, (Vec<String>, Option<Instant>)>);
+
+impl LastRead {
+    /// R1: the names of `reads`, taken at `now`: a device not read whole also has those of its last whole read, for at
+    /// most `keep` from the first read that failed. A device not in `reads`, as one unplugged, is forgotten.
+    fn take(&mut self, reads: Vec<DeviceRead>, now: Instant, keep: Duration) -> Holding {
+        let mut before = std::mem::take(&mut self.0);
+        let mut holding = Holding::default();
+        for read in reads {
+            holding.names.extend(read.names.iter().cloned());
+            let last = if read.whole {
+                (read.names, None)
+            } else {
+                let (names, failing) = before.remove(&read.id).unwrap_or_default();
+                let since = failing.unwrap_or(now);
+                holding.stale |= !read.names.is_empty();
+                if now.duration_since(since) < keep {
+                    holding.stale |= !names.is_empty();
+                    holding.names.extend(names.iter().cloned());
+                }
+                (names, Some(since))
+            };
+            self.0.insert(read.id, last);
+        }
+        holding
+    }
+}
+
 /// Registered for the capture devices' and sessions' notifications from `start` until it drops.
 pub struct SessionWatch {
     enumerator: IMMDeviceEnumerator,
@@ -47,6 +94,7 @@ pub struct SessionWatch {
     sessions: Vec<(IAudioSessionControl, IAudioSessionEvents)>,
     /// The capture sessions Windows reported made, kept until they expire.
     made: Arc<Mutex<Vec<IAudioSessionControl>>>,
+    last: LastRead,
     /// Last, so it drops after everything that lives in the apartment.
     _mta: Mta,
 }
@@ -77,6 +125,7 @@ impl SessionWatch {
                 managers: Vec::new(),
                 sessions: Vec::new(),
                 made: Arc::default(),
+                last: LastRead::default(),
                 _mta: mta,
             })
         }
@@ -84,27 +133,42 @@ impl SessionWatch {
 
     /// The executable names, without `.exe`, of the other processes with an active capture session on an active
     /// capture device, each once. Every device's and session's notification is registered anew first, so a change
-    /// after the read always calls the waker. A device that answers nothing, as one removed meanwhile, is left out;
-    /// its removal calls the waker.
-    pub fn holding(&mut self) -> Result<Vec<String>> {
+    /// after the read always calls the waker. A device Windows could not be asked about whole keeps the names of its
+    /// last whole read (`LastRead`), so a read that failed is never a let-go; one no longer active is left out.
+    pub fn holding(&mut self) -> Result<Holding> {
         self.release();
-        let mut found = Vec::new();
+        // Each active device: its endpoint id, the names read and whether every question about it was answered.
+        let mut reads: Vec<DeviceRead> = Vec::new();
+        // Each session found, with its device's place in `reads`; none for one reported made.
+        let mut found: Vec<(IAudioSessionControl, Option<usize>)> = Vec::new();
         // SAFETY: COM calls on objects of this apartment; each client registered is kept until it is unregistered.
         unsafe {
             let devices = self
                 .enumerator
                 .EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
             for index in 0..devices.GetCount()? {
-                let Ok(manager) = devices
-                    .Item(index)
-                    .and_then(|device| device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None))
+                let Ok((device, id)) = devices.Item(index).and_then(|device| {
+                    let id = device.GetId()?;
+                    // Windows' string, copied and given back.
+                    let text = String::from_utf16_lossy(id.as_wide());
+                    CoTaskMemFree(Some(id.0 as *const _));
+                    Ok((device, text))
+                }) else {
+                    continue;
+                };
+                let at = reads.len();
+                reads.push(DeviceRead {
+                    id,
+                    names: Vec::new(),
+                    whole: false,
+                });
+                // Windows sends a manager's session notifications only once its sessions were listed.
+                let Ok(manager) = device
+                    .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                    .and_then(|manager| manager.GetSessionEnumerator().map(|_| manager))
                 else {
                     continue;
                 };
-                // Windows sends a manager's session notifications only once its sessions were listed.
-                if manager.GetSessionEnumerator().is_err() {
-                    continue;
-                }
                 let made: IAudioSessionNotification = Made {
                     waker: Arc::clone(&self.waker),
                     made: Arc::clone(&self.made),
@@ -114,12 +178,19 @@ impl SessionWatch {
                     continue;
                 }
                 self.managers.push((manager.clone(), made));
-                let Ok(list) = manager.GetSessionEnumerator() else {
+                let Ok((list, count)) = manager
+                    .GetSessionEnumerator()
+                    .and_then(|list| list.GetCount().map(|count| (list, count)))
+                else {
                     continue;
                 };
-                found.extend(
-                    (0..list.GetCount().unwrap_or(0)).filter_map(|at| list.GetSession(at).ok()),
-                );
+                reads[at].whole = true;
+                for index in 0..count {
+                    match list.GetSession(index) {
+                        Ok(session) => found.push((session, Some(at))),
+                        Err(_) => reads[at].whole = false,
+                    }
+                }
             }
         }
         // The sessions reported made, which the enumeration may have missed; an expired one goes.
@@ -129,16 +200,24 @@ impl SessionWatch {
             made.retain(|session| {
                 unsafe { session.GetState() }.is_ok_and(|state| state != AudioSessionStateExpired)
             });
-            found.extend(made.iter().cloned());
+            found.extend(made.iter().map(|session| (session.clone(), None)));
         }
         let own = std::process::id();
         let mut seen: Vec<IUnknown> = Vec::new();
-        let mut names = Vec::new();
+        let mut made_names = Vec::new();
+        // A session only reported made is active, but its end would never be told.
+        let mut made_untold = false;
         // Read once, and only when a WebView2 process holds the microphone.
         let parents = OnceCell::new();
-        for session in found {
+        for (session, device) in found {
+            let mut unread = || {
+                if let Some(at) = device {
+                    reads[at].whole = false;
+                }
+            };
             // A session listed and reported made is one object: COM gives it one IUnknown.
             let Ok(identity) = session.cast::<IUnknown>() else {
+                unread();
                 continue;
             };
             if seen.contains(&identity) {
@@ -151,32 +230,52 @@ impl SessionWatch {
             .into();
             // SAFETY: COM calls on a session of this apartment; the client is kept until it is unregistered.
             unsafe {
-                if session.RegisterAudioSessionNotification(&events).is_err() {
-                    continue;
+                let told = session.RegisterAudioSessionNotification(&events).is_ok();
+                if told {
+                    self.sessions.push((session.clone(), events));
                 }
-                self.sessions.push((session.clone(), events));
                 // Read after the registration, so a change between them still calls the waker.
-                if session.GetState() != Ok(AudioSessionStateActive) {
-                    continue;
+                match session.GetState() {
+                    Ok(state) if state != AudioSessionStateActive => continue,
+                    Ok(_) if told => {}
+                    // Active but its end would never be told, or not answered: the device is read again.
+                    Ok(_) => unread(),
+                    Err(_) => {
+                        unread();
+                        continue;
+                    }
                 }
-                let Some(pid) = session
+                let Ok(pid) = session
                     .cast::<IAudioSessionControl2>()
                     .and_then(|session| session.GetProcessId())
-                    .ok()
-                    .filter(|&pid| pid != 0 && pid != own)
                 else {
+                    unread();
                     continue;
                 };
+                if pid == 0 || pid == own {
+                    continue;
+                }
                 let parent = |pid| parents.get_or_init(parents_now).get(&pid).copied();
                 if let Some((pid, name)) = host(pid, process_name, parent, started)
                     && pid != own
-                    && !names.contains(&name)
                 {
-                    names.push(name);
+                    match device {
+                        Some(at) => reads[at].names.push(name),
+                        None => {
+                            made_untold |= !told;
+                            made_names.push(name);
+                        }
+                    }
                 }
             }
         }
-        Ok(names)
+        let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
+        let mut holding = self.last.take(reads, Instant::now(), keep);
+        holding.names.extend(made_names);
+        holding.stale |= made_untold;
+        let mut seen = HashSet::new();
+        holding.names.retain(|name| seen.insert(name.clone()));
+        Ok(holding)
     }
 
     /// Unregisters every session's and manager's client.
@@ -402,7 +501,8 @@ impl IAudioSessionEvents_Impl for States_Impl {
 #[cfg(test)]
 mod tests {
     use super::{
-        Devices, Made, SessionWatch, States, Waker, host, parents_now, process_name, started,
+        DeviceRead, Devices, Holding, LastRead, Made, SessionWatch, States, Waker, host,
+        parents_now, process_name, started,
     };
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -491,6 +591,55 @@ mod tests {
         assert_eq!(process_name(4), None);
     }
 
+    // spec: detection R1 R2
+    #[test]
+    fn a_device_windows_does_not_answer_for_keeps_its_last_names_for_a_while() {
+        let read = |id: &str, names: &[&str], whole| DeviceRead {
+            id: id.into(),
+            names: names.iter().map(|name| name.to_string()).collect(),
+            whole,
+        };
+        let holding = |names: &[&str], stale| Holding {
+            names: names.iter().map(|name| name.to_string()).collect(),
+            stale,
+        };
+        let (start, keep) = (Instant::now(), Duration::from_secs(300));
+        let at = |s| start + Duration::from_secs(s);
+        let mut last = LastRead::default();
+        // Never read whole: nothing to keep.
+        let first = last.take(vec![read("usb", &[], false)], at(0), keep);
+        assert_eq!(first, holding(&[], false));
+        let call = last.take(
+            vec![read("usb", &["zoom"], true), read("web", &[], true)],
+            at(1),
+            keep,
+        );
+        assert_eq!(call, holding(&["zoom"], false));
+        // Hours later both the read and the one that confirms it fail: Zoom still holds it.
+        for s in [9_000, 9_020, 9_299] {
+            let failed = vec![read("usb", &[], false), read("web", &[], true)];
+            assert_eq!(last.take(failed, at(s), keep), holding(&["zoom"], true));
+        }
+        // Not for ever.
+        let failed = last.take(vec![read("usb", &[], false)], at(9_300), keep);
+        assert_eq!(failed, holding(&[], false));
+        // An app seen on it now is read again however long Windows has failed, as nothing may tell of its end.
+        let seen = last.take(vec![read("usb", &["zoom"], false)], at(9_301), keep);
+        assert_eq!(seen, holding(&["zoom"], true));
+        // A whole read is what it says, and a device gone is forgotten.
+        last.take(vec![read("usb", &["zoom"], true)], at(9_400), keep);
+        assert_eq!(
+            last.take(vec![read("usb", &[], true)], at(9_401), keep),
+            holding(&[], false)
+        );
+        last.take(vec![read("usb", &["zoom"], true)], at(9_402), keep);
+        assert_eq!(last.take(Vec::new(), at(9_403), keep), holding(&[], false));
+        assert_eq!(
+            last.take(vec![read("usb", &[], false)], at(9_404), keep),
+            holding(&[], false)
+        );
+    }
+
     // spec: detection R1 R7
     #[test]
     fn the_watch_reads_the_capture_sessions_and_never_names_its_own_process() {
@@ -500,7 +649,7 @@ mod tests {
         let own = own.file_stem().unwrap().to_string_lossy().into_owned();
         // Twice: the second read unregisters what the first registered.
         for _ in 0..2 {
-            let names = watch.holding().unwrap();
+            let names = watch.holding().unwrap().names;
             assert!(!names.contains(&own), "{names:?}");
         }
     }
@@ -538,7 +687,7 @@ mod tests {
         let mut watch = SessionWatch::start(waker).unwrap();
         let exe = std::env::current_exe().unwrap();
         let name = exe.file_stem().unwrap().to_string_lossy().into_owned();
-        assert!(!watch.holding().unwrap().contains(&name));
+        assert!(!watch.holding().unwrap().names.contains(&name));
         let kept = watch.made.lock().unwrap().len();
         let before = count.load(Ordering::SeqCst);
         let mut child = std::process::Command::new(&exe)
@@ -555,7 +704,9 @@ mod tests {
         let started = Instant::now();
         let mut seen = None;
         while started.elapsed() < Duration::from_secs(10) {
-            if count.load(Ordering::SeqCst) != before && watch.holding().unwrap().contains(&name) {
+            if count.load(Ordering::SeqCst) != before
+                && watch.holding().unwrap().names.contains(&name)
+            {
                 seen = Some(started.elapsed());
                 break;
             }
@@ -572,7 +723,9 @@ mod tests {
         let ended = Instant::now();
         let mut gone = None;
         while ended.elapsed() < Duration::from_secs(5) {
-            if count.load(Ordering::SeqCst) != woken && !watch.holding().unwrap().contains(&name) {
+            if count.load(Ordering::SeqCst) != woken
+                && !watch.holding().unwrap().names.contains(&name)
+            {
                 gone = Some(ended.elapsed());
                 break;
             }

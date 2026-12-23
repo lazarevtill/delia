@@ -27,6 +27,7 @@ import {
   noteWarnings,
   pauseAction,
   recordHeld,
+  withLive,
   progressLabel,
   recent,
   rowMeta,
@@ -48,7 +49,7 @@ import {
   warningLabel,
   warningsLabel,
 } from "../src/lib/notes.ts";
-import type { NoteFile, NoteListItem, NotesChanged, ProgressView, StatusView } from "../src/lib/note-file.ts";
+import type { NoteFile, NoteListItem, NotesChanged, NotesLine, ProgressView, StatusView } from "../src/lib/note-file.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 import { S } from "../src/lib/strings.ts";
 import events from "./fixtures/events.json" with { type: "json" };
@@ -670,4 +671,15 @@ test("a clip being written holds Record and never Stop", () => {
   assert.equal(recordHeld(running, true, false), true, "its own Stop is under way");
   assert.equal(recordHeld({ ...running, saving: true }, false, false), true, "a Stop was taken");
   assert.equal(recordHeld(idle, false, false), false);
+// spec: recording R34
+test("a live line joins the note being recorded by its start, once, and no other note", () => {
+  const line = (id: string, startMs: number) => ({ id, speaker: "me", startMs, endMs: startMs + 500, text: id });
+  const recording: NoteFile = { ...fixture(), status: "recording", lines: [line("live-1", 0), line("live-3", 5000)] };
+  const ids = (note: NoteFile) => note.lines.map((l) => l.id);
+  const told = [line("live-3", 5000), line("live-2", 2000), line("live-4", 9000), line("live-5", 5000)];
+  assert.deepEqual(ids(withLive(recording, told)), ["live-1", "live-2", "live-3", "live-5", "live-4"]);
+  assert.equal(withLive(recording, [line("live-1", 0)]), recording, "nothing new");
+  const ready = fixture();
+  assert.equal(withLive(ready, told), ready);
+  assert.equal(events["notes-line"].line.id satisfies NotesLine["line"]["id"], "live-2");
 });

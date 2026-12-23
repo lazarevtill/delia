@@ -86,6 +86,12 @@ export interface NotesChanged {
   id: string;
 }
 
+/** The payload of `notes-line`: a live line that joined the note being recorded (recording R34). */
+export interface NotesLine {
+  id: string;
+  line: Line;
+}
+
 /** The progress of a note being transcribed, as `notes-progress` sends it. */
 export interface ProgressView {
   id: string;

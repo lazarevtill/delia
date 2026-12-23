@@ -22,8 +22,9 @@ Windows integrates speech into recording and notes. Mac implements Parakeet infe
 - **R4** A chunk shorter than `minDecodeSeconds` is padded with digital silence to that length before decoding; it is never dropped. Mac Parakeet uses its own configured floor of 0.3 s.
 - **R5** Words carry times on the recording's timeline: the chunk's offset plus the token's time. The word helper first clamps the token's time to the chunk's real audio, before any padding (R4), so a word never starts or ends outside it. Mac Parakeet passes the token start times from the attempt FluidAudio returns to this helper with the chunk offset once and its real, unpadded length; tail trimming preserves the chunk origin and needs no time shift; it does not use FluidAudio's `buildWordTimings`.
   - A token that starts with a space or `▁` starts a word.
-  - Missing token timestamps default to zero. A word ends at the next word's start, but not before its own start. These ends are computed after dropping empty words, so a dropped empty word never ends the word before it.
+  - Missing token timestamps default to zero. A word ends at the next word's start, but not before its own start; on Windows also at most `lastWordSeconds` after its own last token, so the pause after it is none of it, for the line it is in, the voice it is given and the echo it is compared with ([Recording and transcription](recording.md) R18 to R20). These ends are computed after dropping empty words, so a dropped empty word never ends the word before it.
   - The last word ends at `max(word.start, min(lastToken + tail, chunkEnd))`, where `tail` is `lastWordSeconds`.
+  - On Windows a token `<unk>`, the model's mark for a sound it has no letters for, is no text, alone or inside a word: a word of nothing else is dropped as an empty one.
 - **R6** A missing model file gives `model-missing`. A recognizer that can't be created gives `decode-failed`, with the reason. The Mac presence helper requires every row of the set to be a regular file of its manifest size; a set with no rows is missing too. The Mac decoder pool gives a missing set as `ModelAvailabilityError.unavailable` and an engine it cannot create as `loadFailed`, each naming the set, and keeps no lease for it.
 - **R7** On the English reference (`shared/fixtures/speech/`), Parakeet's word error rate is at most 6 %, counted on `normalized_words`.
 - **R8** Both apps run Parakeet Ultra, moondream's post-training of Parakeet TDT 0.6B v3, for every language, Russian included. On Windows it is sherpa-onnx's int8 export. On the Mac, the selected Russian engine is Parakeet Ultra through Core ML, with the same 14.96 s chunk limit as English and Spanish, and the app's runs use it for every language.
@@ -44,7 +45,7 @@ Windows transcribes both recording sources with its one engine; a chunk that mix
 |---|---|---|
 | `threads` | 4 | The CPU threads sherpa-onnx uses, at most the logical processors (R1). |
 | `minDecodeSeconds` | 0.25 | The shortest chunk the model is given; a shorter one is padded with silence (R4). |
-| `lastWordSeconds` | 0.25 | How long the last word of a chunk lasts after its last token, at most (R5). |
+| `lastWordSeconds` | 0.25 | How long the last word of a chunk lasts after its last token, at most, and on Windows every word (R5). |
 | `cut.quietWindowSeconds` | 0.1 | The window whose energy decides where a long stretch is cut (R2). |
 | `cut.searchSeconds` | 8 | How far before the chunk limit the cut is looked for (R2). |
 | `engines.parakeet.set` | `parakeet-tdt-0.6b-ultra-int8` | The Windows engine's model set in `shared/config/models.json` (R8). |

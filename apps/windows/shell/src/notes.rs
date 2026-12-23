@@ -9,7 +9,7 @@ use crate::strings::s;
 use delia_core::calendar::Event;
 use delia_core::log::log;
 use delia_core::markdown::MarkdownLabels;
-use delia_core::note::NoteHeader;
+use delia_core::note::{Line, NoteHeader};
 use delia_notes::{
     ActionError, Copies, HandOver, Labels, Notes, NotesEvent, Opening, Progress, RecorderStatus,
     SpeechEngines, StartError, SystemRequired, TrashError,
@@ -47,6 +47,10 @@ pub fn open(
     let emit = Arc::new(move |event: NotesEvent| match event {
         NotesEvent::Changed(id) => {
             let _ = handle.emit("notes-changed", &Changed { id: &id });
+            crate::island::note_changed(&handle, &id);
+        }
+        NotesEvent::Line(id, line) => {
+            let _ = handle.emit("notes-line", &line_view(&id, &line));
             crate::island::note_changed(&handle, &id);
         }
         NotesEvent::Progress(progress) => {
@@ -152,6 +156,20 @@ fn newer(told: &mut u64, seq: u64) -> bool {
 #[derive(Serialize)]
 pub(crate) struct Changed<'a> {
     pub(crate) id: &'a str,
+}
+
+/// The payload of `notes-line`: a live line that joined the note being recorded (recording R34).
+fn line_view(id: &str, line: &Line) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "line": {
+            "id": line.id,
+            "speaker": line.speaker,
+            "startMs": line.start_ms,
+            "endMs": line.end_ms,
+            "text": line.text,
+        },
+    })
 }
 
 /// One note as the list shows it.
@@ -969,6 +987,7 @@ mod tests {
     use super::{
         Changed, SourceView, StatusView, export_file_name, list_item, progress_view, saved_summary,
     };
+    use delia_core::note::Line;
     use delia_notes::{Progress, ProgressStage};
     use delia_store::note_file::parse_note;
     use delia_store::notes::NoteStore;
@@ -1042,6 +1061,14 @@ mod tests {
             serde_json::to_value(Changed { id }).unwrap(),
             fixture["open-note"]
         );
+        let line = Line {
+            id: "live-2".into(),
+            speaker: "others".into(),
+            start_ms: 61_000,
+            end_ms: 62_500,
+            text: "Ship on Friday.".into(),
+        };
+        assert_eq!(super::line_view(id, &line), fixture["notes-line"]);
         let progress = progress_view(&Progress {
             id: id.into(),
             stage: ProgressStage::Microphone,

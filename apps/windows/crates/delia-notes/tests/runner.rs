@@ -4,8 +4,8 @@
 
 use delia_audio::{SAMPLE_RATE, WavWriter};
 use delia_core::note::{
-    CaptureWarning, ErrorCode, Language, Line, Note, NoteStatus, SourceInfo, SourceKind, Speaker,
-    VoicePrint,
+    CaptureWarning, ErrorCode, Language, Line, Note, NoteError, NoteStatus, SourceInfo, SourceKind,
+    Speaker, VoicePrint,
 };
 use delia_core::transcript::{TimedWord, Turn};
 use delia_notes::{
@@ -1017,6 +1017,22 @@ fn a_ready_note_keeps_its_audio_under_the_budget() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R31 note R6
+#[test]
+fn a_sweep_keeps_the_audio_of_a_note_whose_file_no_longer_reads() {
+    let (root, store) = temp_store("sweep-damaged");
+    let id = store.create(1000).unwrap();
+    store.save(&note(&id, NoteStatus::Ready)).unwrap();
+    let mic = store.audio_path(&id, SourceKind::Microphone);
+    write_wav(&mic, 1.0, 0.1);
+    let listed = store.list().notes;
+    // Cut short after it was listed, as by a sync tool.
+    std::fs::write(root.join(&id).join("note.json"), b"{\"schemaVersion\"").unwrap();
+    delia_notes::sweep_audio(&store, &listed, 1, None, |_| panic!("nothing is swept")).unwrap();
+    assert!(mic.exists(), "the audio is all that is left of the call");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R31
 #[test]
 fn audio_past_the_budget_is_swept_oldest_first() {
@@ -1509,6 +1525,79 @@ fn audio_is_kept_only_while_every_source_of_the_recording_has_its_wav() {
     assert!(notes.wait_idle(IDLE));
     assert_eq!(notes.get(&id).unwrap().lines, ready.lines);
     let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R22 R32
+#[test]
+fn a_transcript_with_both_sides_is_never_replaced_from_one_wav() {
+    let line = |id: &str, speaker: &str, start_ms| Line {
+        id: id.into(),
+        speaker: speaker.into(),
+        start_ms,
+        end_ms: start_ms + 500,
+        text: "Ship on Friday.".into(),
+    };
+    // Cut off while recording, while written again, and failed then retried, each with one WAV gone since.
+    for (status, gone) in [
+        (NoteStatus::Recording, SourceKind::System),
+        (NoteStatus::Processing, SourceKind::Microphone),
+        (NoteStatus::Failed, SourceKind::System),
+    ] {
+        let (root, store) = temp_store(&format!("one-side-{}", status.as_str()));
+        let id = store.create(1000).unwrap();
+        let mut both = note(&id, status);
+        if status == NoteStatus::Failed {
+            both.error = Some(NoteError {
+                code: ErrorCode::DecodeFailed,
+                detail: String::new(),
+            });
+        }
+        both.speakers = vec![
+            me_speaker(),
+            Speaker {
+                id: "p2".into(),
+                name: "Ana".into(),
+                color: 1,
+                is_me: false,
+                voice_print: None,
+            },
+        ];
+        both.lines = vec![line("l1", "me", 0), line("l2", "p2", 600)];
+        both.sources = [SourceKind::Microphone, SourceKind::System]
+            .map(|kind| SourceInfo {
+                kind,
+                devices: vec!["Device".into()],
+                received: true,
+                peak_permille: 10,
+                warnings: Vec::new(),
+            })
+            .into();
+        store.save(&both).unwrap();
+        for kind in [SourceKind::Microphone, SourceKind::System] {
+            if kind != gone {
+                write_wav(&store.audio_path(&id, kind), 1.0, 0.1);
+            }
+        }
+        let notes = open(store, FakeEngines::new());
+        if status == NoteStatus::Failed {
+            notes.retry(&id).unwrap();
+        }
+        assert!(notes.wait_idle(IDLE));
+        let after = notes.get(&id).unwrap();
+        assert_eq!(after.status, NoteStatus::Failed, "{gone:?}");
+        assert_eq!(
+            after.error.as_ref().map(|e| e.code),
+            Some(ErrorCode::AudioMissing)
+        );
+        assert_eq!(after.lines, both.lines, "both sides stay");
+        let kept = NoteStore::at(root.clone()).unwrap();
+        let left = [SourceKind::Microphone, SourceKind::System]
+            .into_iter()
+            .filter(|kind| kept.audio_path(&id, *kind).exists())
+            .count();
+        assert_eq!(left, 1, "the audio left stays");
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 // spec: recording R2
