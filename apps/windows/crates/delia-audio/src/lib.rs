@@ -73,6 +73,8 @@ pub struct Config {
     pub align_tolerance_ms: u64,
     pub max_capture_latency_ms: u64,
     pub loopback_idle_ms: u64,
+    /// R16: how long an open microphone may send nothing before it is reopened.
+    pub microphone_stall_ms: u64,
     pub max_warnings_per_source: usize,
     pub probe_seconds: f64,
     /// R31: the most kept audio of finished notes on the computer.
