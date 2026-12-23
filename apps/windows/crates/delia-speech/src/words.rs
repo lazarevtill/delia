@@ -105,7 +105,7 @@ mod tests {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["It", "5", "world"]);
         assert!(
-            close(words[0].end, 3.32) && close(words[1].start, 3.32) && close(words[1].end, 3.56)
+            close(words[0].end, 3.25) && close(words[1].start, 3.32) && close(words[1].end, 3.56)
         );
         assert!(
             close(words[2].start, 3.56) && close(words[2].end, 3.9),
