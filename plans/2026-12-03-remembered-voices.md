@@ -185,7 +185,7 @@ Rules:
 > - **R7** The voices Delia remembers are one file in the data folder, `voices.json`: `{"version": 1, "voices": [{"id",
 >   "name", "prints": [{"note", "speaker", "startMs", "model", "q15"}]}]}`. A voice's `id` is a UUID; its `name` is
 >   trimmed, not blank, at most `people.maxNameChars` characters and unlike every other voice's name compared as
->   [People and the meeting](people.md) R1 compares names; it has at least one print. A print is a speaker's stored print
+>   [People and the meeting](../docs/specs/people.md) R1 compares names; it has at least one print. A print is a speaker's stored print
 >   (R4) with the note it came from, the speaker's id there and the call's start; a voice has at most one print from a
 >   note. A voice's centroid for a model is the mean of its prints of that model, each read as `q15 / 32767`, with equal
 >   weight, scaled to unit length; it has none with no print of that model or a zero mean. Prints of a model other than
@@ -193,8 +193,8 @@ Rules:
 >   newline, through a temp file; one this version cannot read is set aside as `voices.json.bad`, replacing an earlier
 >   one, and is no voices; one a newer version wrote is left as it is, read as no voices and never written over. Windows
 >   and the Mac each keep their own and never read the other's.
-> - **R8** When the user gives a speaker of a ready note a name ([Note file](note.md) R19: a rename, a suggestion of
->   [Summary and follow-ups](summary.md) R23 or a guess's Yes, R10), once the note is saved, the print that came from
+> - **R8** When the user gives a speaker of a ready note a name ([Note file](../docs/specs/note.md) R19: a rename, a suggestion of
+>   [Summary and follow-ups](../docs/specs/summary.md) R23 or a guess's Yes, R10), once the note is saved, the print that came from
 >   that note and that speaker leaves its voice, and a voice left with no print is forgotten. Then, while Remember voices
 >   is on, when the speaker is not Me, has a stored print of the app's model, its lines add up to at least
 >   `minSpeechSeconds` and its new name is not one Delia gives it (summary R23 says which those are on each app), its
@@ -202,7 +202,7 @@ Rules:
 >   print from the same note, the voice drops its prints of other models and keeps its newest `maxPrints` by `startMs`,
 >   ties by note id. Past `maxVoices`, the voice whose newest print is oldest is forgotten. Nothing else stores a print:
 >   no guess, follow-up or transcript does, and names given before this rule are not taken in.
-> - **R9** When a call's transcript is built ([Recording and transcription](recording.md) R32, R33), after its speakers
+> - **R9** When a call's transcript is built ([Recording and transcription](../docs/specs/recording.md) R32, R33), after its speakers
 >   and before the note is saved ready, in the same save, while Remember voices is on and `voices.json` can be read,
 >   each speaker that is not Me, has a stored print of the app's model and whose lines add up to at least
 >   `minSpeechSeconds` is scored against every voice with a centroid of that model: their cosine, plus `inviteeBonus`
@@ -213,7 +213,7 @@ Rules:
 >   voices: not a live transcript, not a timer, not a change of the library, which leaves the guesses made as they are.
 > - **R10** A speaker's guess is shown while its voice is in `voices.json`, Remember voices is on, the speaker still
 >   has the name Delia gave it and no other speaker of the note has the voice's name. Wherever the app shows the
->   speaker's name (the transcript, Speaker insights and the Notes search, [Search](search.md) R4) it shows `<name>?`
+>   speaker's name (the transcript, Speaker insights and the Notes search, [Search](../docs/specs/search.md) R4) it shows `<name>?`
 >   (`note.speaker.suggestion`), in the speaker's colour without the weight of a given name, and VoiceOver and screen
 >   readers say `note.speaker.guess-spoken`, "Maybe <name>". On the speaker's first line the transcript shows, Yes
 >   (`note.speaker.guess-yes`) gives the speaker the voice's name as a rename of note R19, which sets the note's edited
@@ -241,7 +241,7 @@ the note and is logged as `voices-save-failed`."
 ### note.md
 
 - **R19, Mac.** Replace "and goes into no other note and no voice print" with: "and goes into no other note; it moves the
-  speaker's print between remembered voices ([Voice prints](voice-prints.md) R8). While Remember voices is on and the
+  speaker's print between remembered voices ([Voice prints](../docs/specs/voice-prints.md) R8). While Remember voices is on and the
   speaker can be remembered (not Me, a print, enough speech), the field's line is `note.speaker.hint-voices`, else
   `note.speaker.hint`. A guessed speaker's field opens with the guess's name (voice-prints R10)."
 - **Schema row.** `speakers` is `{"id", "name", "color", "isMe", "voicePrint", "guess"}`. `guess` is null or a
@@ -253,14 +253,14 @@ the note and is logged as `voices-save-failed`."
 
 ### summary.md R23
 
-Add: "A speaker whose guess is shown ([Voice prints](voice-prints.md) R10) counts as named: it gets no suggestion and
+Add: "A speaker whose guess is shown ([Voice prints](../docs/specs/voice-prints.md) R10) counts as named: it gets no suggestion and
 does not offer Suggest speaker names, and the guess's name is taken as a speaker's name is. After No, this rule applies
 to it again."
 
 ### search.md
 
 > - **R4** A person's words. The person list (R2) also holds the name of every remembered voice ([Voice
->   prints](voice-prints.md) R7) while Remember voices is on. With a person set, a call passes also when one of its
+>   prints](../docs/specs/voice-prints.md) R7) while Remember voices is on. With a person set, a call passes also when one of its
 >   speakers is the person, by its name or its shown guess (voice-prints R10), compared as R2 compares. In such a call
 >   the words are looked for only in that speaker's transcript lines, each read as its text alone: the call matches
 >   when every word is in them, and its snippets are the lines that hold a word, up to `search.personLines`, cut as R1
@@ -279,7 +279,7 @@ settings table gains `search.personLines` 3.
 ### people.md
 
 Intro, after "the voices detected in its recording are separate inputs": "A remembered voice's name joins the Notes
-person list, and the call's people favour their own voices in a guess ([Voice prints](voice-prints.md) R9); no voice or
+person list, and the call's people favour their own voices in a guess ([Voice prints](../docs/specs/voice-prints.md) R9); no voice or
 guess adds anyone to the meeting file."
 
 ### insights.md
