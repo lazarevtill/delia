@@ -73,6 +73,8 @@ pub struct Config {
     pub align_tolerance_ms: u64,
     pub max_capture_latency_ms: u64,
     pub loopback_idle_ms: u64,
+    /// R16: how long an open microphone may send nothing before it is reopened.
+    pub microphone_stall_ms: u64,
     /// Detection R1: how long a capture device Windows cannot be asked about keeps the names it was last read with.
     pub sessions_unread_seconds: u64,
     pub max_warnings_per_source: usize,
