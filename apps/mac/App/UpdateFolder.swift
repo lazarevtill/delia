@@ -10,7 +10,7 @@ import Security
 
 /// `shared/config/updates.json`, whose `publicKey` is Windows' alone, and `shared/config/updates-mac.json`.
 struct UpdatesConfig: Decodable { let checkHours: Double, retryMinutes: Double, manifestMaxBytes: Int }
-struct UpdatesMacConfig: Decodable { let toolSeconds: Double }
+struct UpdatesMacConfig: Decodable { let toolSeconds: Double, reopenPollSeconds: Double }
 
 enum UpdateFailure: String, Error { case list, image, tool, app, swap }
 
@@ -18,7 +18,7 @@ struct UpdateFolder: Sendable {
     let root: URL
     /// The version of the app that runs.
     let running: String
-    let toolSeconds: Double
+    let tools: UpdatesMacConfig
     /// R2: whether the disk image or app at a path is signed as this app is.
     let genuine: @Sendable (URL) -> Bool
     private var list: URL { root.appending(path: "latest.json") }
@@ -86,7 +86,7 @@ struct UpdateFolder: Sendable {
         process.standardInput = FileHandle.nullDevice; process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
         process.terminationHandler = { _ in ended.signal() }
         try process.run()
-        guard ended.wait(timeout: .now() + toolSeconds) == .success else { process.terminate(); throw UpdateFailure.tool }
+        guard ended.wait(timeout: .now() + tools.toolSeconds) == .success else { process.terminate(); throw UpdateFailure.tool }
         guard process.terminationStatus == 0 else { throw UpdateFailure.tool }
     }
 
@@ -101,16 +101,17 @@ struct UpdateFolder: Sendable {
         var arguments = CommandLine.arguments.map { strdup($0) } + [nil]
         execv(executable.path, &arguments)
         // This process is the old version inside the new one's folder: it ends, and the new one starts by itself.
-        reopenOnceEnded(app)
+        reopenOnceEnded(app, tools)
         exit(0)
     }
 }
 
 /// Starts `app` again once this process ended, so the new one finds no Delia running.
-func reopenOnceEnded(_ app: URL) {
+func reopenOnceEnded(_ app: URL, _ tools: UpdatesMacConfig) {
     let waiter = Process()
     waiter.executableURL = URL(filePath: "/bin/sh")
-    waiter.arguments = ["-c", "while /bin/kill -0 \"$0\" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open \"$1\"", String(getpid()), app.path]
+    waiter.arguments = ["-c", "while /bin/kill -0 \"$0\" 2>/dev/null; do /bin/sleep \"$2\"; done; exec /usr/bin/open \"$1\"", String(getpid()), app.path,
+                        String(tools.reopenPollSeconds)]
     do { try waiter.run() } catch { appLog.error("update-reopen-failed") }
 }
 
@@ -123,7 +124,7 @@ func updateServer(_ info: [String: Any]?) -> URL? {
 func updateSource(data: URL, tools: UpdatesMacConfig) -> (server: URL, folder: UpdateFolder)? {
     let info = Bundle.main.infoDictionary
     guard let server = updateServer(info), let running = info?["CFBundleShortVersionString"] as? String, let requirement = ownRequirement() else { return nil }
-    return (server, UpdateFolder(root: data.appending(path: "updates", directoryHint: .isDirectory), running: running, toolSeconds: tools.toolSeconds,
+    return (server, UpdateFolder(root: data.appending(path: "updates", directoryHint: .isDirectory), running: running, tools: tools,
                                  genuine: { meets(requirement, $0) }))
 }
 /// R3: whether an app can put another in its place: its folder and itself can be changed, as neither can on a disk image, or where

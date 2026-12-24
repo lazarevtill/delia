@@ -28,6 +28,8 @@ struct UpdateOperations {
     var sleep: @Sendable (Duration) async -> Void
     /// R4: marks the update to be tried again, then quits as Quit does.
     var restart: @MainActor () -> Void
+    /// Starts Delia again once this process has ended.
+    var reopen: @MainActor () -> Void
 }
 
 @MainActor @Observable final class Updates {
@@ -40,8 +42,9 @@ struct UpdateOperations {
     var phase = Phase.idle
     /// Why Restart to update did nothing, until the next click.
     private(set) var problem: String?
-    /// R4: Restart to update was clicked: Delia starts again once it has quit.
+    /// R4: Restart to update was clicked: Delia starts again once it has quit (`quitting`).
     private(set) var restarting = false
+    func quitting() { if restarting { operations.reopen() } }
     /// R3: Delia cannot replace itself where it is, so it looks for nothing and Settings says where it can.
     let stuck: Bool
     private let config: UpdatesConfig
@@ -167,7 +170,8 @@ extension UpdateOperations {
             watch: watchConnection,
             // The clock goes on while the Mac sleeps, so a look due meanwhile runs at its wake.
             sleep: { try? await Task.sleep(for: $0, tolerance: $0 / 10, clock: .continuous) },
-            restart: { folder.tryAgain(); quit() })
+            restart: { folder.tryAgain(); quit() },
+            reopen: { reopenOnceEnded(Bundle.main.bundleURL, folder.tools) })
     }
 }
 
@@ -175,7 +179,7 @@ extension UpdateOperations {
     /// The UI check's, which sets the phase itself: no server, no download and no restart.
     static func held() -> UpdateOperations {
         UpdateOperations(running: "0", list: { throw UpdateFailure.list }, download: { _, _ in }, cancel: { _ in }, staged: { nil }, makeRoom: { _ in },
-                         keep: { _ in }, clear: {}, watch: { _ in {} }, sleep: { _ in }, restart: {})
+                         keep: { _ in }, clear: {}, watch: { _ in {} }, sleep: { _ in }, restart: {}, reopen: {})
     }
 }
 

@@ -34,7 +34,7 @@ Only a build made for it updates itself: one built with the update server's addr
 | `retryMinutes` | 30 | How long after a look that did not end the next one starts (R1). |
 | `manifestMaxBytes` | 65536 | The largest list read (R2). |
 
-`shared/config/updates-mac.json` has `toolSeconds` 60: how long the Mac's `hdiutil` may take to open or close the image (R3).
+`shared/config/updates-mac.json` has `toolSeconds` 60, how long the Mac's `hdiutil` may take to open or close the image (R3), and `reopenPollSeconds` 0.2, how often the Mac looks whether Delia has quit before it opens it again (R4).
 
 `autoUpdate` of `settings.json` is R5's switch.
 
