@@ -43,8 +43,9 @@ public func modelRedirect(from: URL, location: String, allowed: [String]) -> URL
     return url
 }
 /// R1 and the manifest's name rules for `rows` together: canonical nested paths, commit-pinned https URLs, and no two
-/// destinations or staging names that alias after NFC and case folding, or that are a folder of another.
-public func validateDownloadRows(_ rows: [DownloadRow]) throws {
+/// destinations or staging names that alias after NFC and case folding, or that are a folder of another. Only an update's
+/// disk image, which the update server names by its version, is not `pinned` to a commit.
+public func validateDownloadRows(_ rows: [DownloadRow], pinned: Bool = true) throws {
     var names: Set<String>=[]
     func folded(_ s:String)->String {s.precomposedStringWithCanonicalMapping.folding(options:.caseInsensitive,locale:Locale(identifier:"en_US_POSIX"))}
     for row in rows {
@@ -52,7 +53,7 @@ public func validateDownloadRows(_ rows: [DownloadRow]) throws {
         guard parts.count>=2, !row.name.contains("\\"), !row.name.contains(":"), !row.name.contains("\0"),
               parts.allSatisfy({!$0.isEmpty && $0 != "." && $0 != ".." && !$0.hasSuffix(".") && !$0.hasSuffix(" ")}),
               row.url.scheme=="https", row.url.user==nil, row.url.password==nil,
-              row.url.path.split(separator:"/").contains(where:{$0.count==40 && $0.allSatisfy{$0.isASCII && $0.isHexDigit}}),
+              !pinned || row.url.path.split(separator:"/").contains(where:{$0.count==40 && $0.allSatisfy{$0.isASCII && $0.isHexDigit}}),
               row.size>0, row.sha256.count==64, row.sha256.allSatisfy({("0"..."9").contains($0) || ("a"..."f").contains($0)}),
               names.insert(folded(row.name)).inserted else {throw ModelDownloadError.manifest}
     }
@@ -76,16 +77,16 @@ public actor ModelDownloader {
     private let move: (@Sendable (URL,URL)throws->Void)?
     private let syncFolder: @Sendable (Int32)->Int32
     private var jobs: [String:Task<Void,Error>]=[:]
-    private let testOrigin: URL?
-    public init(root:URL,config:DownloadConfig) {
-        self.root=root;self.config=config;testOrigin=nil
+    private let testOrigin: URL?,pinned: Bool
+    public init(root:URL,config:DownloadConfig,pinned:Bool=true) {
+        self.root=root;self.config=config;self.pinned=pinned;testOrigin=nil
         move=nil;syncFolder={fsync($0)}
     }
     // Test-target-only seam: no product caller can enable HTTP or replace a destination. Requests go to `testOrigin`
     // plus the last path part of the https URL being fetched; redirects are still checked against the https URL.
-    init(root:URL,config:DownloadConfig,testOrigin:URL,move:(@Sendable(URL,URL)throws->Void)?=nil,
+    init(root:URL,config:DownloadConfig,pinned:Bool=true,testOrigin:URL,move:(@Sendable(URL,URL)throws->Void)?=nil,
          syncFolder:@escaping @Sendable(Int32)->Int32={fsync($0)}) {
-        self.root=root;self.config=config;self.testOrigin=testOrigin;self.move=move;self.syncFolder=syncFolder
+        self.root=root;self.config=config;self.pinned=pinned;self.testOrigin=testOrigin;self.move=move;self.syncFolder=syncFolder
     }
     /// Verifies or fetches `row`, reporting the bytes of it on disk; a second call for the same row joins the first.
     /// Throws a `ModelDownloadError`, or `CancellationError` after `cancel`.
@@ -156,7 +157,7 @@ public actor ModelDownloader {
         guard syncFolder(d.fd)==0 else {throw ModelDownloadError.rename}
     }
     private func download(_ row:DownloadRow,progress:@escaping @Sendable(Int) async->Void) async throws {
-        try validateDownloadRows([row])
+        try validateDownloadRows([row],pinned:pinned)
         guard config.bufferBytes>0,config.renameAttempts>0,config.connectSeconds>0,config.readSeconds>0,config.connectSeconds.isFinite,config.readSeconds.isFinite,config.redirects>=0,config.renameRetryMs>=0 else {throw ModelDownloadError.manifest}
         let d=try Destination(root:root,name:row.name)
         if try await verified(d,d.name,row) {await progress(row.size);return}

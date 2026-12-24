@@ -88,5 +88,103 @@
       "running": "0.99.99",
       "newer": true
     }
+  ],
+  "macLists": [
+    {
+      "name": "a disk image",
+      "list": {
+        "version": "0.4.0",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": "0.4.0"
+    },
+    {
+      "name": "no file for this platform",
+      "list": {
+        "version": "0.4.0",
+        "windows-x86_64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a file name that leaves the folder",
+      "list": {
+        "version": "0.4.0",
+        "macos-arm64": {
+          "file": "../evil.dmg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a file that is no disk image",
+      "list": {
+        "version": "0.4.0",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.pkg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a version that is not three numbers",
+      "list": {
+        "version": "0.4",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a version with a word",
+      "list": {
+        "version": "0.4.x",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 24,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a file of no bytes",
+      "list": {
+        "version": "0.4.0",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 0,
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      },
+      "version": null
+    },
+    {
+      "name": "a sha256 that is none",
+      "list": {
+        "version": "0.4.0",
+        "macos-arm64": {
+          "file": "Delia_0.4.0_arm64.dmg",
+          "size": 24,
+          "sha256": "ab"
+        }
+      },
+      "version": null
+    }
   ]
 }
