@@ -283,7 +283,9 @@ The installed/signed app's denial and fresh-authorization behavior requires the 
 
 ## Signing
 
-`apps/mac/Base.xcconfig` signs the app to run on the Mac that built it. To sign it with your own Apple Development certificate, copy `apps/mac/Signing.example.xcconfig` to `Signing.xcconfig` next to it and put your team id in it; git ignores the copy, and `Base.xcconfig` includes it when it exists. The build signs the code inside the app with the same identity: `Contents/MacOS/delia-mcp` and each file of `Contents/Helpers/llama`. Developer ID signing and notarization are not set up. Xcode signs the files of `Contents/Helpers/llama` keeping the identifier and flags they came with in the release tarball, so turning on Hardened Runtime for the app also needs the runtime flag on them, `llama-server` above all, for example signed again with `--options runtime` in a script phase; until then `apps/mac/scripts/check-llama-server.py` fails, because their flags differ from the app's.
+`apps/mac/Base.xcconfig` signs the app to run on the Mac that built it. To sign it with your own Apple Development certificate, copy `apps/mac/Signing.example.xcconfig` to `Signing.xcconfig` next to it and put your team id in it; git ignores the copy, and `Base.xcconfig` includes it when it exists. The build signs the code inside the app with the same identity: `Contents/MacOS/delia-mcp` and each file of `Contents/Helpers/llama`. Xcode signs the files of `Contents/Helpers/llama` keeping the identifier and flags they came with in the release tarball, so turning on Hardened Runtime in the project would leave them without it, and `apps/mac/scripts/check-llama-server.py` fails when their flags differ from the app's.
+
+A version for others is made by `tools/release.py build` alone ([Give a version out](../operations/updates.md)): it signs the Release app again from the inside out with the owner's Developer ID and Hardened Runtime, with the microphone's and the calendar's entitlements of `apps/mac/Delia.entitlements`, which Hardened Runtime asks for, and has Apple notarize its disk image. Only such a build updates itself ([Updates](../specs/updates.md)): macOS keeps an app's permissions by its signature, and a build signed ad hoc is a new app to it each time.
 
 ## Speech baseline
 
@@ -607,6 +609,8 @@ The app is accepted provisionally, as the transcription was: these owner checks 
 | One person told apart as two: Same person as… in Rename speaker gives every line to the one chosen, Undo takes it back; a real long call has fewer false speakers than before the voice merge | PENDING |
 | Name the call: with Apple Intelligence, More's Name the call names a call the user had named; Rewrite summary renames a call only while its title is Delia's | PENDING |
 | A meeting's Brief lists the earlier calls by title and start before Send, with Apple Intelligence and with an engine on another computer | PENDING |
+| The first Developer ID version, from `tools/release.py build` ([Give a version out](../operations/updates.md)): downloaded in a browser, its image opens and Delia starts from Applications with no warning beyond macOS's own question about a downloaded app; macOS asks for the microphone, the call's sound and the calendar and each works; On this Mac writes a summary; an AI app reads a call | PENDING |
+| An update: with that version installed, the next one published: Settings says it is ready within a day or after Check for updates, Restart to update comes back as the new version, macOS asks for no permission again, and launch at login stays on; the same for one that installs at the next launch with no click | PENDING |
 
 ## Speech reference accuracy
 

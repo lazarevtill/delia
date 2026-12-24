@@ -93,6 +93,8 @@ targets:
       properties:
         CFBundleIconFile: Delia
         CFBundleShortVersionString: "0.1.0"
+        # The update server, which only `tools/release.py build` names (docs/specs/updates.md R1).
+        DeliaUpdateURL: $(DELIA_UPDATE_URL)
         LSUIElement: true
         NSMicrophoneUsageDescription: "Delia records your microphone to transcribe your meetings on this Mac."
         NSAudioCaptureUsageDescription: "Delia records the computer’s sound to transcribe your meetings on this Mac."

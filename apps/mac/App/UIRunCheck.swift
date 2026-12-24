@@ -425,10 +425,28 @@ struct UICheckConfig: Decodable {
         try await fits(settings)
         try accessibilityTree(settings).write(to: report.appending(path: "settings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(settings).write(to: report.appending(path: "settings.png"))
+        try await updates(settings, w)
         try await summaries(settings)
         try await aiApps(settings)
         settings.performClose(nil)
         try await until("settings-close") { settingsWindow() == nil }
+    }
+    /// Delia's own updates as a build that has them shows them (updates R1, R4, R5), over stand-ins that ask no server: Check for
+    /// updates and the switch at rest, how far a download is, and once it is ready Restart to update in Settings and the sidebar.
+    private func updates(_ settings: NSWindow, _ w: NSWindow) async throws {
+        guard let updates = runtime.updates else { throw UICheckFailure.step("updates-stand-in") }
+        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        try require(shows(settings, S.updateCheck()) && read(accessibilityNodes(settings)).contains { $0.role == "AXCheckBox" && $0.label == S.updateAuto() }, "updates")
+        try require(!shows(settings, S.updateRestart()) && !shows(w, S.updateRestart()), "updates-none")
+        updates.phase = .downloading(version: "9.9.9", percent: 40)
+        try await until("updates-downloading") { shows(settings, S.updateDownloading("9.9.9", "40")) }
+        updates.phase = .ready(version: "9.9.9")
+        try await until("updates-ready") { shows(settings, S.updateReadyMac("9.9.9"), S.updateRestart()) && shows(w, S.updateRestart()) }
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-update.png"))
+        try windowImage(w).write(to: report.appending(path: "sidebar-update.png"))
+        updates.phase = .idle
+        try await until("updates-idle") { !shows(settings, S.updateRestart()) && !shows(w, S.updateRestart()) }
     }
     /// Settings fits the screen it is on: it scrolls instead.
     private func fits(_ settings: NSWindow) async throws {

@@ -5,6 +5,8 @@ import worker from "./worker.js";
 
 const NAME = "Delia_0.4.0_x64-setup.exe";
 const list = JSON.stringify({ release: JSON.stringify({ version: "0.4.0", "windows-x86_64": { file: NAME } }), signature: "ab" });
+const IMAGE = "Delia_0.2.0_arm64.dmg";
+const macList = JSON.stringify({ version: "0.2.0", "macos-arm64": { file: IMAGE } });
 const bucket = (files) => ({
   head: async (key) => (key in files ? { size: files[key].length } : null),
   get: async (key, { range } = {}) =>
@@ -12,7 +14,7 @@ const bucket = (files) => ({
       ? { body: files[key].slice(range?.offset ?? 0), json: async () => JSON.parse(files[key]) }
       : null,
 });
-const RELEASES = bucket({ "latest.json": list, [`files/${NAME}`]: "0123456789", secret: "no" });
+const RELEASES = bucket({ "latest.json": list, [`files/${NAME}`]: "0123456789", "latest-mac.json": macList, [`files/${IMAGE}`]: "image", secret: "no" });
 const ask = (path, init, env = { RELEASES }) => worker.fetch(new Request(`https://updates.example${path}`, init), env);
 
 test("the list is served as signed and never cached", async () => {
@@ -25,6 +27,16 @@ test("/download leads to the newest installer", async () => {
   const answer = await ask("/download");
   assert.equal(answer.status, 302);
   assert.equal(answer.headers.get("location"), `/files/${NAME}`);
+});
+
+test("the Mac has its own list, download and disk image", async () => {
+  const answer = await ask("/latest-mac.json");
+  assert.deepEqual([answer.headers.get("cache-control"), await answer.text()], ["no-cache", macList]);
+  assert.equal((await ask("/download/mac")).headers.get("location"), `/files/${IMAGE}`);
+  assert.equal(await (await ask(`/files/${IMAGE}`)).text(), "image");
+  const windowsOnly = { RELEASES: bucket({ "latest.json": list }) };
+  assert.equal((await ask("/latest-mac.json", {}, windowsOnly)).status, 404);
+  assert.equal((await ask("/download/mac", {}, windowsOnly)).status, 404);
 });
 
 test("an installer comes whole, or from the byte a resumed download asks for", async () => {

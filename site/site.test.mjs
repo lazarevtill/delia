@@ -11,11 +11,13 @@ const lost = read("public/404.html");
 const style = read("public/style.css");
 const NAME = "Delia_0.4.0_x64-setup.exe";
 const list = (version) => JSON.stringify({ release: JSON.stringify({ version, "windows-x86_64": { file: NAME } }), signature: "ab" });
+const IMAGE = "Delia_0.2.0_arm64.dmg";
+const macList = JSON.stringify({ version: "0.2.0", "macos-arm64": { file: IMAGE } });
 const bucket = (files) => ({
   head: async (key) => (key in files ? { size: files[key].length } : null),
   get: async (key) => (key in files ? { body: files[key], json: async () => JSON.parse(files[key]) } : null),
 });
-const RELEASES = bucket({ "latest.json": list("0.4.0"), [`files/${NAME}`]: "0123456789" });
+const RELEASES = bucket({ "latest.json": list("0.4.0"), [`files/${NAME}`]: "0123456789", "latest-mac.json": macList, [`files/${IMAGE}`]: "image" });
 const ask = (path, init) => worker.fetch(new Request(`https://delia.example${path}`, init), { RELEASES });
 
 test("the page offers a version only when the owner does and there is one", async () => {
@@ -31,15 +33,17 @@ test("the page offers a version only when the owner does and there is one", asyn
 test("installed apps find the update server under /updates", async () => {
   assert.equal(await (await ask("/updates/latest.json")).text(), list("0.4.0"));
   assert.equal(await (await ask(`/updates/files/${NAME}`)).text(), "0123456789");
+  assert.equal(await (await ask("/updates/latest-mac.json")).text(), macList);
+  assert.equal(await (await ask(`/updates/files/${IMAGE}`)).text(), "image");
   assert.equal((await ask("/updates/latest.json", { method: "PUT", body: "x" })).status, 405);
   assert.equal((await ask("/updates/secret")).status, 404);
 });
 
 test("/download leads to the newest installer, whatever the page offers", async () => {
-  for (const path of ["/download", "/updates/download"]) {
+  for (const [path, file] of [["/download", NAME], ["/updates/download", NAME], ["/download/mac", IMAGE], ["/updates/download/mac", IMAGE]]) {
     const answer = await ask(path);
     assert.equal(answer.status, 302);
-    assert.equal(answer.headers.get("location"), `/updates/files/${NAME}`);
+    assert.equal(answer.headers.get("location"), `/updates/files/${file}`);
   }
 });
 

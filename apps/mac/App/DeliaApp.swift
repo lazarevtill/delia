@@ -93,6 +93,8 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
     let heldOnThisMac: HeldOnThisMac?
     /// The note page's summary file; a check launch of any kind opens no link and leaves the pasteboard alone.
     private(set) lazy var noteSummary = NoteSummary(store: recording.store, launch: ProcessInfo.processInfo.arguments)
+    /// Delia's own updates, in a build that has them; the UI check's runtime shows them over stand-ins (docs/specs/updates.md).
+    let updates: Updates?
     /// The UI check's runtime (`-DeliaUICheck`, docs/platforms/mac.md): no setup steps until the check fails one, and no
     /// permission probes or requests, login registration, island bridges or global hot key; the check drives the app itself.
     let synthetic: Bool
@@ -106,7 +108,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                  markLimits: MarkLimits, settingsWork: SettingsWork, collections: NoteCollections, vocabulary: VocabularySettings, importer: Importer,
                  engines: SummaryEngines, templates: NoteTemplates, summaries: SummaryRunner, auto: SummaryAuto, launchReads: [Task<Bool, Never>],
                  ask: AskRunner, aiApps: AiApps, people: NotePeople, calendar: CalendarWatch, onThisMac: OnThisMac, heldOnThisMac: HeldOnThisMac?,
-                 synthetic: Bool) {
+                 updates: Updates?, synthetic: Bool) {
         self.gate = gate; self.setup = setup; self.permissions = permissions; self.recording = recording; self.mascot = mascot
         self.transcription = transcription; self.library = library; self.search = search; self.webhook = webhook; self.feed = feed
         self.saver = saver; self.liveVisibility = liveVisibility; self.timings = timings; self.island = island; self.ready = ready
@@ -117,7 +119,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
         self.vocabulary = vocabulary; self.importer = importer; self.synthetic = synthetic
         self.engines = engines; self.templates = templates; self.summaries = summaries; self.ask = ask; self.aiApps = aiApps; self.people = people
         self.auto = auto; self.launchReads = launchReads
-        self.calendar = calendar; self.onThisMac = onThisMac; self.heldOnThisMac = heldOnThisMac
+        self.calendar = calendar; self.onThisMac = onThisMac; self.heldOnThisMac = heldOnThisMac; self.updates = updates
     }
     /// Keeps an observation bridge for the life of the app.
     func install(_ observed: Observed) { observations.append(observed) }
@@ -172,6 +174,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let dir: DataDir
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
+            // Before anything of the data folder is read: an update downloaded earlier takes this app's place (updates R3).
+            let updateConfig: UpdatesConfig, updateTools: UpdatesMacConfig
+            do { updateConfig = try bundled("updates"); updateTools = try bundled("updates-mac") } catch { throw StartupFailure.checkConfiguration }
+            let update = candidate == nil && !synthetic && !isCheckLaunch(ProcessInfo.processInfo.arguments)
+                ? updateSource(data: dir.root, tools: updateTools) : nil
+            if let update, canReplace(Bundle.main.bundleURL), let executable = Bundle.main.executableURL {
+                update.folder.atLaunch(app: Bundle.main.bundleURL, executable: executable)
+            }
             // A check launch's notes go to a Trash in its own data folder, never the user's.
             let limit = config.mac.headerLimitBytes, liveSave = config.live.saveSeconds
             let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: limit, liveSaveSeconds: liveSave)
@@ -353,6 +363,12 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },
                                          sleep: { try await Task.sleep(for: .milliseconds($0)) }, dayEnd: localDayEnd)
+            let recordingOn = { recording.state != .idle }, callOn = { transcription.callOn }
+            let updates: Updates? = if let update {
+                Updates(stuck: !canReplace(Bundle.main.bundleURL), config: updateConfig, settings: appSettings,
+                        operations: .real(server: update.server, data: dir.root, folder: update.folder, maxBytes: updateConfig.manifestMaxBytes,
+                                          net: try net.config(storage: bundled("storage")), quit: { NSApp.terminate(nil) }), callOn: callOn, recording: recordingOn)
+            } else if synthetic { Updates(config: updateConfig, settings: appSettings, operations: .held(), callOn: callOn, recording: recordingOn) } else { nil }
             // A meeting about to start is the island's offer too, one prompt at a time (calendar R12).
             connectHeadsUp(island, calendar: calendar, recording: recording)
             return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
@@ -365,7 +381,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),
                               engines: engines, templates: templates, summaries: summaries, auto: auto, launchReads: [templatesRead, collectionsRead],
                               ask: ask, aiApps: aiApps, people: people, calendar: calendar, onThisMac: onThisMac, heldOnThisMac: heldOnThisMac,
-                              synthetic: synthetic)
+                              updates: updates, synthetic: synthetic)
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -444,6 +460,7 @@ private struct TrayLabel: View {
         let synthetic = runtime.synthetic
         if !synthetic { runtime.setup.start() }
         runtime.installHotKey()
+        if !synthetic, let updates = runtime.updates { Task { await updates.follow() } } // updates R1
         // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
         // A check launch over its own data folder never registers the build it tests.
         if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
@@ -555,6 +572,7 @@ private struct TrayLabel: View {
     func applicationWillTerminate(_ notification: Notification) {
         // Quit does not wait for a Connect; the AI apps' programs and the login shell it started are stopped now.
         AppRuntime.shared.aiApps.endPrograms()
+        AppRuntime.shared.updates?.quitting() // updates R4
         if let instanceCheckTask {
             // Termination may exit before the cancelled task gets another turn.
             RunCheckReport.shared.fail(.checkCancelled)

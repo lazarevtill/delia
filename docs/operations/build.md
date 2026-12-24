@@ -23,7 +23,7 @@ Windows and Linux share one version, in `apps/windows/Cargo.toml`, `package.json
 
 1. **Raise it** in the first pull request that changes the app after a version was given out. New or changed abilities raise the middle number and set the last to 0 (0.2.0 to 0.3.0); fixes alone raise the last (0.2.0 to 0.2.1). A later pull request before the next build raises the middle one if it brings the first new ability. On Windows, `cargo update --workspace` then brings `Cargo.lock` along.
 2. **Build** what is given out from a commit of `main`.
-3. **Tag** that commit once the build is given to anyone, the owner's own computers included, and push the tag; `tools/release.py publish` does it for Windows ([Give a version out](updates.md)). By hand: `git tag v0.2.0 <commit>` for Windows and Linux, `git tag mac-v0.1.0 <commit>` for the Mac. A tag is never moved.
+3. **Tag** that commit once the build is given to anyone, the owner's own computers included, and push the tag; `tools/release.py publish` does it ([Give a version out](updates.md)). By hand: `git tag v0.2.0 <commit>` for Windows and Linux, `git tag mac-v0.1.0 <commit>` for the Mac. A tag is never moved.
 
 `python tools/delia.py check` refuses an app that differs from the tag of its own version, so `check-all.mjs` and `check-all.sh` stop a pull request that forgot step 1. Markdown, `shared/fixtures/` and the front-end tests are not the app. The check compares only with the tags of the checkout, so run `git fetch --tags` first; CI has none. No test build needs a tag.
 

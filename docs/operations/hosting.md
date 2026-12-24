@@ -11,8 +11,8 @@ The server is finished. Deploy the files of one commit on `main` unchanged, reco
 | Path | What answers |
 |---|---|
 | `/` and every other path | the website, `site/public/` |
-| `/updates/latest.json`, `/updates/files/<installer>` | the update server, which installed apps ask |
-| `/download` | the newest Windows installer, for a person's browser |
+| `/updates/latest.json`, `/updates/latest-mac.json`, `/updates/files/<installer>` | the update server, which installed apps ask |
+| `/download`, `/download/mac` | the newest Windows installer and the newest Mac disk image, for a person's browser |
 
 | | |
 |---|---|
@@ -32,14 +32,14 @@ The server is finished. Deploy the files of one commit on `main` unchanged, reco
 
 A setting of the whole zone can break the server. Exempt only this address, and ask the owner when a setting cannot be exempted.
 
-- **`/updates/`:** the app sends `User-Agent: Delia`, runs no script and cannot answer a challenge. Bot protection, browser checks and challenge rules must let it through. `/updates/latest.json` is signed text for text, so nothing may change it, cache it or redirect it.
+- **`/updates/`:** the app sends `User-Agent: Delia`, runs no script and cannot answer a challenge. Bot protection, browser checks and challenge rules must let it through. `/updates/latest.json` is signed text for text, so nothing may change it, cache it or redirect it, nor the Mac's `/updates/latest-mac.json`.
 - **The website:** nothing may add to the page or change it: analytics, script loaders, email hiding, tag managers. The content policy blocks what they add, and the page promises that there is no tracking.
 
 ## The upload token
 
-`tools/release.py publish` runs on the owner's PC and uploads with Wrangler, which reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Give it the narrowest token with which `wrangler r2 object put delia-releases/<file> --remote` works, for that bucket only, kept in the account's secret store.
+`tools/release.py publish` runs on the owner's PC and the owner's Mac and uploads with Wrangler, which reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Give it the narrowest token with which `wrangler r2 object put delia-releases/<file> --remote` works, for that bucket only, kept in the account's secret store.
 
-Whoever hosts the server never makes, asks for or stores the signing key, never writes `latest.json`, and never publishes a version: an update goes to every user.
+Whoever hosts the server never makes, asks for or stores a signing key, never writes `latest.json` or `latest-mac.json`, and never publishes a version: an update goes to every user.
 
 ## Check it
 
@@ -51,13 +51,13 @@ Before the first version there is no list, so use a test file `files/test.exe` i
 | the page's HTML | `site/public/index.html`, but for the address in `og:image` and one added canonical link |
 | `GET /fonts/google-sans-flex-rounded.woff2` | 200, `immutable` |
 | `GET /nope` | 404, the page of `site/public/404.html` |
-| `GET /updates/latest.json` | 404, `text/plain`, until the first version |
+| `GET /updates/latest.json`, `GET /updates/latest-mac.json` | 404, `text/plain`, until the first version for Windows and for the Mac |
 | `GET /updates/files/test.exe` | 200, the same SHA-256 as the file |
 | the same with `Range: bytes=1000-` | 206, `Content-Range`, the bytes from 1000 on |
 | `HEAD /updates/files/test.exe` | 200, `Content-Length`, no body |
 | `PUT /updates/latest.json` | 405 |
 | `GET /updates/anything-else` | 404, `text/plain` |
-| `GET /download` | 404, `text/plain`, until the first version |
+| `GET /download`, `GET /download/mac` | 404, `text/plain`, until the first version for each |
 
 Open the website once, light and dark: the browser's console shows no error.
 
@@ -68,7 +68,7 @@ Open the website once, light and dark: the browser's console shows no error.
 - how the owner loads the two token values for one session in PowerShell, without printing them
 - the change that sets `OFFER_DOWNLOAD` to `yes`
 
-The owner's next step is step 3 of [Give a version out](updates.md#once).
+The owner's next steps are [Windows, once](updates.md#windows-once) and [Mac, once](updates.md#mac-once).
 
 ## Source reference
 

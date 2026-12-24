@@ -23,7 +23,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Shortcuts](specs/shortcuts.md) — Use and change recording shortcuts, and troubleshoot key conflicts. Start in `apps/windows/crates/delia-core/src/shortcut.rs`.
 - [Speech to text](specs/speech.md) — Find the local speech engine, its inputs, timestamps, and known limits. Start in `shared/config/speech.json`.
 - [Summary and follow-ups](specs/summary.md) — Generate summaries and follow-ups with the selected engine and template, on a click or by themselves for a ready note with its title, and run the engine On this PC, or On this Mac, on the computer itself. Start in `apps/windows/crates/delia-core/src/summary.rs`.
-- [Updates](specs/updates.md) — Bring a newer Delia to a Windows PC by itself, checked and without interrupting a call. Start in `apps/windows/shell/src/update.rs`.
+- [Updates](specs/updates.md) — Bring a newer Delia to a Windows PC or a Mac by itself, checked and without interrupting a call. Start in `apps/windows/shell/src/update.rs` or `apps/mac/App/Updates.swift`.
 - [Vocabulary](specs/vocabulary.md) — Teach Delia how to write names and terms in new transcriptions. Start in `apps/windows/crates/delia-core/src/vocabulary.rs`.
 - [Voice prints](specs/voice-prints.md) — Understand speaker grouping, saved voice prints, and unverified identity suggestions. Start in `apps/windows/crates/delia-core/src/voice.rs`.
 - [Webhook](specs/webhook.md) — Send a ready note to a chosen destination and understand exactly what is shared. Start in `apps/windows/crates/delia-net/src/webhook.rs`.
@@ -51,7 +51,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Host the server](operations/hosting.md) — Put Delia's website and update server on a Cloudflare account, under one address, by hand or as infrastructure code. Start in `site/wrangler.jsonc`.
 - [The website](operations/site.md) — Change, check and publish Delia's one-page website. Start in `site/public/index.html`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.
-- [Give a version out](operations/updates.md) — Set up the update server once, then give each Windows version out with two commands. Start in `tools/release.py`.
+- [Give a version out](operations/updates.md) — Set up the update server once, then give each Windows or Mac version out with two commands. Start in `tools/release.py`.
 
 ## development
 

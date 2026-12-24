@@ -16,7 +16,8 @@ struct MainWindow: View {
         Group {
             if welcomed {
                 NavigationSplitView(columnVisibility: Binding(get: { runtime.ui.sidebarColumns }, set: { runtime.ui.sidebarColumns = $0 })) {
-                    Sidebar(library: library, transcription: runtime.transcription, search: runtime.search, collections: runtime.collections, ui: runtime.ui)
+                    Sidebar(library: library, transcription: runtime.transcription, search: runtime.search, collections: runtime.collections, ui: runtime.ui,
+                            updates: runtime.updates)
                         .navigationSplitViewColumnWidth(min: sidebarWidth.min, ideal: sidebarWidth.ideal, max: sidebarWidth.max)
                 } detail: {
                     Group {
