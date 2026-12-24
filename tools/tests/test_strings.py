@@ -88,6 +88,7 @@ class Generated(StringsTree):
         self.assertIn("pub fn setup_progress(a0: &str, a1: &str) -> String", rust)
         self.assertIn("trayOpen()", ts)
         self.assertIn("static func trayOpen() -> String", swift)
+        self.assertIn("static func each<T>(_ text: () -> T) -> [T]", swift)
         self.assertIn("pub fn tray_open() -> String", rust)
         self.assertIn("setupStepOsVersion()", ts)
         self.assertIn("pub fn setup_step_os_version() -> String", rust)

@@ -3,7 +3,17 @@
 import Foundation
 
 enum S {
+    /// The language `each` asks for while it calls its accessors; none otherwise.
+    @TaskLocal private static var asked: String?
+
+    /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever the
+    /// Mac's own: for a rule that must know a text in every language, as the names Delia gave speakers.
+    static func each<T>(_ text: () -> T) -> [T] {
+        ["en", "ru", "es"].map { $asked.withValue($0, operation: text) }
+    }
+
     private static func lang() -> String {
+        if let asked { return asked }
         let first = (Locale.preferredLanguages.first ?? "en").lowercased()
         return first.hasPrefix("ru") ? "ru" : first.hasPrefix("es") ? "es" : "en"
     }
@@ -1044,6 +1054,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryErrorNoTitle() -> String {
+        let en = "The engine wrote no title, so the call keeps its name."
+        let ru = "Движок не написал название, поэтому у звонка осталось прежнее."
+        let es = "El motor no escribió un título, así que la llamada conserva su nombre."
+        return pick(en, ru, es)
+    }
+
     static func summaryErrorNothingMac() -> String {
         let en = "This note has no transcript or notes to summarize."
         let ru = "В этой заметке нет ни расшифровки, ни заметок, чтобы подвести итоги."
@@ -1905,6 +1922,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteTitleWrite() -> String {
+        let en = "Name the call"
+        let ru = "Назвать звонок"
+        let es = "Nombrar la llamada"
+        return pick(en, ru, es)
+    }
+
+    static func noteTitleWriteTip() -> String {
+        let en = "Writes the call's name from its summary"
+        let ru = "Пишет название звонка по его резюме"
+        let es = "Escribe el nombre de la llamada a partir de su resumen"
+        return pick(en, ru, es)
+    }
+
     static func noteMore() -> String {
         let en = "More"
         let ru = "Ещё"
@@ -1930,6 +1961,27 @@ enum S {
         let en = "Rename speaker"
         let ru = "Изменить имя"
         let es = "Cambiar nombre del hablante"
+        return pick(en, ru, es)
+    }
+
+    static func noteSpeakerMerged(_ a0: String, _ a1: String) -> String {
+        let en = "{0} is now {1}."
+        let ru = "{0} теперь {1}."
+        let es = "{0} ahora es {1}."
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func noteSpeakerSame() -> String {
+        let en = "Same person as…"
+        let ru = "Это тот же человек, что и…"
+        let es = "Es la misma persona que…"
+        return pick(en, ru, es)
+    }
+
+    static func noteSpeakerUndo() -> String {
+        let en = "Undo"
+        let ru = "Отменить"
+        let es = "Deshacer"
         return pick(en, ru, es)
     }
 
@@ -2864,6 +2916,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func calendarMeetingsReading() -> String {
+        let en = "Reading your calendar…"
+        let ru = "Читаю ваш календарь…"
+        let es = "Leyendo tu calendario…"
+        return pick(en, ru, es)
+    }
+
     static func calendarMeetingsNone() -> String {
         let en = "No more meetings today."
         let ru = "Сегодня встреч больше нет."
@@ -2976,6 +3035,62 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func meetingsEarlier() -> String {
+        let en = "Show earlier calls"
+        let ru = "Показать более ранние звонки"
+        let es = "Mostrar llamadas anteriores"
+        return pick(en, ru, es)
+    }
+
+    static func meetingsViewList() -> String {
+        let en = "List"
+        let ru = "Список"
+        let es = "Lista"
+        return pick(en, ru, es)
+    }
+
+    static func meetingsMonthPrevious() -> String {
+        let en = "Previous month"
+        let ru = "Предыдущий месяц"
+        let es = "Mes anterior"
+        return pick(en, ru, es)
+    }
+
+    static func meetingsMonthNext() -> String {
+        let en = "Next month"
+        let ru = "Следующий месяц"
+        let es = "Mes siguiente"
+        return pick(en, ru, es)
+    }
+
+    static func meetingsDayNone() -> String {
+        let en = "No meetings on this day."
+        let ru = "В этот день встреч нет."
+        let es = "No hay reuniones este día."
+        return pick(en, ru, es)
+    }
+
+    static func meetingsNoCalls() -> String {
+        let en = "No calls recorded in the last month."
+        let ru = "За последний месяц записанных звонков нет."
+        let es = "No hay llamadas grabadas en el último mes."
+        return pick(en, ru, es)
+    }
+
+    static func meetingsPeople() -> String {
+        let en = "Edit people"
+        let ru = "Изменить участников"
+        let es = "Editar personas"
+        return pick(en, ru, es)
+    }
+
+    static func meetingsPeopleLabel(_ a0: String) -> String {
+        let en = "Edit the people of {0}"
+        let ru = "Изменить участников: {0}"
+        let es = "Editar las personas de {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func meetingsReadFailed() -> String {
         let en = "Delia couldn't read your calendar just now."
         let ru = "Delia не удалось прочитать ваш календарь."
@@ -3040,16 +3155,16 @@ enum S {
     }
 
     static func briefStaysMac(_ a0: String) -> String {
-        let en = "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}."
-        let ru = "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}."
-        let es = "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}."
+        let en = "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people ({0}):"
+        let ru = "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками ({0}):"
+        let es = "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes ({0}):"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func briefOnThisMacMac(_ a0: String) -> String {
-        let en = "Delia writes this on this Mac from this meeting and your earlier calls with its people: {0}."
-        let ru = "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}."
-        let es = "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}."
+        let en = "Delia writes this on this Mac from this meeting and your earlier calls with its people ({0}):"
+        let ru = "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками ({0}):"
+        let es = "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes ({0}):"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -3061,16 +3176,16 @@ enum S {
     }
 
     static func briefSendsThisMacMac(_ a0: String) -> String {
-        let en = "Sends this meeting and your earlier calls with its people to the AI server on this Mac: {0}."
-        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками на сервер ИИ на этом Mac: {0}."
-        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes al servidor de IA de este Mac: {0}."
+        let en = "Sends this meeting and your earlier calls with its people ({0}) to the AI server on this Mac:"
+        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками ({0}) на сервер ИИ на этом Mac:"
+        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes ({0}) al servidor de IA de este Mac:"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func briefSendsMac(_ a0: String, _ a1: String) -> String {
-        let en = "Sends this meeting and your earlier calls with its people to {1}: {0}."
-        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками на {1}: {0}."
-        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes a {1}: {0}."
+        let en = "Sends this meeting and your earlier calls with its people ({0}) to {1}:"
+        let ru = "Отправит эту встречу и ваши прошлые звонки с её участниками ({0}) на {1}:"
+        let es = "Envía esta reunión y tus llamadas anteriores con sus asistentes ({0}) a {1}:"
         return fill(pick(en, ru, es), [a0, a1])
     }
 

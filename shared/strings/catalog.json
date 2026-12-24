@@ -1923,7 +1923,8 @@
       "ru": "Движок не написал название, поэтому у звонка осталось прежнее.",
       "es": "El motor no escribió un título, así que la llamada conserva su nombre.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "summary.error.nothing": {
@@ -3242,7 +3243,8 @@
       "ru": "Назвать звонок",
       "es": "Nombrar la llamada",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.title.write.tip": {
@@ -3250,7 +3252,8 @@
       "ru": "Пишет название звонка по его резюме",
       "es": "Escribe el nombre de la llamada a partir de su resumen",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.share": {
@@ -3310,7 +3313,8 @@
       "ru": "{0} теперь {1}.",
       "es": "{0} ahora es {1}.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.speaker.same": {
@@ -3318,7 +3322,8 @@
       "ru": "Это тот же человек, что и…",
       "es": "Es la misma persona que…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.speaker.undo": {
@@ -3326,7 +3331,8 @@
       "ru": "Отменить",
       "es": "Deshacer",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "note.speaker.name": {
@@ -5140,7 +5146,8 @@
       "ru": "Читаю ваш календарь…",
       "es": "Leyendo tu calendario…",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "calendar.meetings-none": {
@@ -5293,7 +5300,8 @@
       "ru": "Показать более ранние звонки",
       "es": "Mostrar llamadas anteriores",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.view-list": {
@@ -5301,7 +5309,8 @@
       "ru": "Список",
       "es": "Lista",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.month-previous": {
@@ -5309,7 +5318,8 @@
       "ru": "Предыдущий месяц",
       "es": "Mes anterior",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.month-next": {
@@ -5317,7 +5327,8 @@
       "ru": "Следующий месяц",
       "es": "Mes siguiente",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.day-none": {
@@ -5325,7 +5336,8 @@
       "ru": "В этот день встреч нет.",
       "es": "No hay reuniones este día.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.no-calls": {
@@ -5333,7 +5345,8 @@
       "ru": "За последний месяц записанных звонков нет.",
       "es": "No hay llamadas grabadas en el último mes.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.people": {
@@ -5341,7 +5354,8 @@
       "ru": "Изменить участников",
       "es": "Editar personas",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.people-label": {
@@ -5349,7 +5363,8 @@
       "ru": "Изменить участников: {0}",
       "es": "Editar las personas de {0}",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "meetings.not-connected": {
@@ -5458,17 +5473,17 @@
       ]
     },
     "brief.stays-mac": {
-      "en": "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
-      "ru": "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
-      "es": "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "en": "Apple Intelligence writes this on this Mac from this meeting and your earlier calls with its people ({0}):",
+      "ru": "Apple Intelligence напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками ({0}):",
+      "es": "Apple Intelligence lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes ({0}):",
       "platforms": [
         "mac"
       ]
     },
     "brief.on-this-mac-mac": {
-      "en": "Delia writes this on this Mac from this meeting and your earlier calls with its people: {0}.",
-      "ru": "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками: {0}.",
-      "es": "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes: {0}.",
+      "en": "Delia writes this on this Mac from this meeting and your earlier calls with its people ({0}):",
+      "ru": "Delia напишет это на этом Mac по этой встрече и вашим прошлым звонкам с её участниками ({0}):",
+      "es": "Delia lo escribe en este Mac a partir de esta reunión y tus llamadas anteriores con sus asistentes ({0}):",
       "platforms": [
         "mac"
       ]
@@ -5482,17 +5497,17 @@
       ]
     },
     "brief.sends-this-mac-mac": {
-      "en": "Sends this meeting and your earlier calls with its people to the AI server on this Mac: {0}.",
-      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на сервер ИИ на этом Mac: {0}.",
-      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes al servidor de IA de este Mac: {0}.",
+      "en": "Sends this meeting and your earlier calls with its people ({0}) to the AI server on this Mac:",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками ({0}) на сервер ИИ на этом Mac:",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes ({0}) al servidor de IA de este Mac:",
       "platforms": [
         "mac"
       ]
     },
     "brief.sends-mac": {
-      "en": "Sends this meeting and your earlier calls with its people to {1}: {0}.",
-      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками на {1}: {0}.",
-      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes a {1}: {0}.",
+      "en": "Sends this meeting and your earlier calls with its people ({0}) to {1}:",
+      "ru": "Отправит эту встречу и ваши прошлые звонки с её участниками ({0}) на {1}:",
+      "es": "Envía esta reunión y tus llamadas anteriores con sus asistentes ({0}) a {1}:",
       "platforms": [
         "mac"
       ]
