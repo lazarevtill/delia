@@ -45,7 +45,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var retentionUnknown = false
     /// The webhook's format, nil for JSON (webhook R1); never its address, which only the Keychain holds.
     var webhookFormat: WebhookFormat?
-    /// The engine summaries are written by, nil for Apple's on-device model; an id no config names reads as that too
+    /// The engine summaries are written by, nil until one is chosen: On this Mac where it is listed, else Apple's on-device model
     /// (summary R12, `SummaryEngines`).
     var summaryEngine: String?
     /// Each server engine's address and AI as the user set them, by its id; one not set is the config's (summary R12).
@@ -60,7 +60,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// The entries of `summaryAuto` this version cannot read, as the JSON they parsed to: written back with that value through
     /// every save and off for their engine, until `setAuto` replaces one.
     private(set) var summaryAutoHeld: [String: HeldJSON] = [:]
-    /// The ready notes Apple's model still owes an automatic summary, in their queue order, kept across a quit; written only
+    /// The ready notes Apple's model or On this Mac still owes an automatic summary, in their queue order, kept across a quit; written only
     /// while there is one (summary R24, `SummaryAuto`).
     var summaryAutoWaiting: [String] = []
     init() {}

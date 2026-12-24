@@ -3,6 +3,7 @@
 // serves on no port, and the waits a call and the download make. No socket opens and no program starts.
 import DeliaCore
 import DeliaNet
+import DeliaNotes
 import DeliaStore
 import Foundation
 import Synchronization
@@ -43,6 +44,39 @@ import Testing
     #expect(model.maxRequestChars == 60_000 && model.languages == nil)
     #expect(engines.auto(shown), "R25: it writes by itself with no choice made, as Apple's model does")
     #expect(engineName(SummaryEngines.delia) == S.summaryEngineDeliaMac())
+}
+
+// spec: summary R12 R25: with nothing chosen, a Mac that lists On this Mac writes with it by itself and any other Mac with Apple's
+// model; choosing Apple Intelligence is saved, so it stays chosen; an id no config names is still Apple's model
+@MainActor @Test(.timeLimit(.minutes(1))) func nothingChosenIsOnThisMacWhereItIsListedAndAChoiceOfAppleStays() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), engines = runtime.engines
+    #expect(engines.chosen.id == SummaryEngines.apple, "a Mac without the memory keeps Apple's model")
+    runtime.onThisMac.listed = true
+    #expect(engines.chosen.id == SummaryEngines.delia && engines.auto(engines.chosen) && runtime.appSettings.value.summaryEngine == nil)
+    guard case .success(.onDevice(let model)) = engines.snapshot(), model.engine == SummaryEngines.delia else { Issue.record("not On this Mac"); return }
+    #expect(await engines.choose(SummaryEngines.apple))
+    #expect(engines.chosen.id == SummaryEngines.apple && runtime.appSettings.value.summaryEngine == SummaryEngines.apple)
+    let again = try AppRuntime(dir: dir, reconcileModels: false)
+    again.onThisMac.listed = true
+    #expect(again.engines.chosen.id == SummaryEngines.apple, "kept at the next launch")
+    try await again.appSettings.update { $0.summaryEngine = "mistral" }
+    #expect(again.engines.chosen.id == SummaryEngines.apple)
+}
+
+// spec: summary R25: Apple's automatic summaries turned off with nothing chosen stay off once nothing chosen is On this Mac, so a
+// ready note is never written by itself
+@MainActor @Test(.timeLimit(.minutes(1))) func aSwitchTurnedOffStaysOffWhenOnThisMacBecomesTheEngine() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryAuto": {"apple": {"host": null, "on": false}}}"#.utf8)
+        .write(to: dir.root.appending(path: "settings.json"))
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+    runtime.onThisMac.listed = true
+    #expect(runtime.engines.chosen.id == SummaryEngines.delia && !runtime.engines.auto(runtime.engines.chosen))
+    let auto = autoQueue(runtime), id = try await readySummaryNote(runtime)
+    runtime.heldOnThisMac.land(); await runtime.onThisMac.load()
+    madeReady(auto, try await runtime.recording.store.load(id))
+    #expect(auto.waiting.isEmpty && auto.current == nil)
 }
 
 // MARK: R28, R29: the request
@@ -267,6 +301,52 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(other.steps.isEmpty && !unchosen.asked && unchosen.line == .idle)
 }
 
+// spec: summary R30: the download waits for setup's own speech downloads, reading not even the connection, starts by itself once
+// they end, and stops, keeping its bytes, when one of them starts again
+@MainActor @Test(.timeLimit(.minutes(1))) func theDownloadStartsByItselfOnceSetupsSpeechDownloadsEnd() async throws {
+    let held = HeldOnThisMac(), local = local(held), setup = SpeechDownloads()
+    local.follow { setup.running }
+    await local.load()
+    #expect(held.steps.isEmpty && local.asked && local.line == .waiting)
+    #expect(onThisMacSentence(local) == S.summaryLocalWaitingMac(SetupController.gigabytesText(5_000_000_000)))
+    local.download()
+    #expect(held.steps.isEmpty && local.line == .waiting, "a click waits for them too")
+    setup.running = false
+    try await waitUntil { held.downloading }
+    #expect(held.steps == ["watch", "download"] && local.percent == 40)
+    setup.running = true // a speech set gone missing downloads again
+    try await waitUntil { held.steps.last == "cancel" && local.line == .waiting && local.percent == nil }
+    setup.running = false
+    try await waitUntil { held.downloading }
+    held.land()
+    try await waitUntil { local.line == .ready }
+    #expect(!held.steps.contains("remove"))
+}
+/// Whether setup's speech downloads run, observed as setup's own state is.
+@MainActor @Observable private final class SpeechDownloads { var running = true }
+
+// spec: summary R30: setup's speech downloads have ended once each download step is done or skipped; opening the sets, checking one in
+// place again, as each launch does, or a permission macOS still asks for, holds nothing; one that is gone downloads again
+@MainActor @Test func setupsSpeechDownloadsEndWithEachStepDoneOrSkipped() throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let steps = [ModelStep(id: "model-a", set: "a", load: false), ModelStep(id: "load-a", set: "a", load: true), ModelStep(id: "model-b", set: "b", load: false)]
+    let setup = try SetupController(dir: dir, config: SetupConfig(maxParallel: 9, minFreeDiskBytes: 0, minVersions: .init(macos: "26.0.0")), modelSteps: steps)
+    setup.modelStart = { _ in true }
+    #expect(setup.speechDownloading, "not started")
+    setup.start(); setup.modelEvent(.finished("os-version")); setup.modelEvent(.finished("disk-space"))
+    setup.modelEvent(.finished("model-a")); setup.modelEvent(.failed("model-b", "no network"))
+    #expect(setup.speechDownloading, "a failed one is not here yet")
+    setup.skip("model-b")
+    #expect(!setup.speechDownloading && !setup.isComplete, "the set still opens and macOS still asks")
+    setup.modelEvent(.finished("load-a"))
+    for state: ModelState in [.queued, .downloading, .loading, .ready] {
+        setup.modelAvailability("a", state: state)
+        #expect(!setup.speechDownloading, "a set in place is only checked: \(state)")
+    }
+    setup.rerun("model-a")
+    #expect(setup.speechDownloading, "gone, so it downloads again")
+}
+
 // spec: summary R30: Remove stops the download and waits for its stop before it deletes the file
 @MainActor @Test(.timeLimit(.minutes(1))) func removeWaitsForTheDownloadsStopBeforeItDeletes() async throws {
     let held = HeldOnThisMac(), local = local(held)
@@ -296,7 +376,7 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     await local.remove()
     #expect(runtime.summaries.running[id] == nil && runtime.summaries.problems[id] == nil, "stopped as Cancel stops it")
     #expect(held.steps.suffix(3) == ["stop", "remove", "open"] && !local.inPlace && local.line == .idle)
-    #expect(runtime.engines.chosen.id == SummaryEngines.apple && runtime.appSettings.value.summaryEngine == nil && saves.value == 1)
+    #expect(runtime.engines.chosen.id == SummaryEngines.apple && runtime.appSettings.value.summaryEngine == SummaryEngines.apple && saves.value == 1)
     #expect(runtime.appSettings.value.autoChoice(SummaryEngines.apple)?.on == true)
 }
 
@@ -469,6 +549,29 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     let again = try AppRuntime(dir: dir, reconcileModels: false)
     again.onThisMac.listed = true
     #expect(autoQueue(again, open: false).waiting == [id])
+}
+
+// spec: summary R12 R24: on a fresh install with nothing chosen, a note saved ready waits for On this Mac's file and is written and
+// named once it lands; a note Apple's model owed at the last quit is written by On this Mac when nothing chosen is that now
+@MainActor @Test(.timeLimit(.minutes(1))) func withNothingChosenAReadyNoteWaitsForTheFileAndIsWrittenOnceItLands() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let before = try AppRuntime(dir: dir, reconcileModels: false), owed = try await readySummaryNote(before)
+    try await before.appSettings.update { $0.summaryAutoWaiting = [owed] }
+    let model = FakeTextModel(engine: SummaryEngines.delia, state: .downloading, maxRequestChars: 60_000)
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, local: model)
+    runtime.onThisMac.listed = true
+    await runtime.onThisMac.load()
+    try await waitUntil { runtime.heldOnThisMac.downloading }
+    let auto = autoQueue(runtime), id = try await readySummaryNote(runtime)
+    #expect(auto.waiting == [owed])
+    madeReady(auto, try await runtime.recording.store.load(id))
+    #expect(auto.waiting == [owed, id] && auto.current == nil && model.requests.isEmpty)
+    runtime.heldOnThisMac.land()
+    try await waitUntil { runtime.appSettings.value.summaryAutoWaiting.isEmpty && auto.current == nil }
+    for note in [owed, id] {
+        guard case .file(let file) = try await runtime.recording.store.summary(note) else { Issue.record("no summary of \(note)"); continue }
+        #expect(file.summary?.preset == SummaryEngines.delia)
+    }
 }
 
 // spec: summary R26: On this Mac's program missing or damaged, or failing to start on the processor too, pauses; its file not in

@@ -1109,24 +1109,37 @@ struct UICheckConfig: Decodable {
 
     // MARK: On this Mac
 
-    /// On this Mac (summary R28 to R30) over the check launch's stand-in, which downloads nothing and starts no program: the Mac
-    /// made one that lists it, Settings › Summaries lists it first and, chosen, says nothing is sent and how far its file's
-    /// download is, at the stand-in's fixed share, with its bar; a note's Write summary waits with how far and Cancel; Ask on
-    /// Home shows that sentence in place of its field; a call says the download waits and a clicked run waits for its end; the
+    /// On this Mac (summary R12, R28 to R30) over the check launch's stand-in, which downloads nothing and starts no program: the
+    /// Mac made one that lists it and nothing chosen, as a fresh settings file has it, Settings › Summaries has it first and
+    /// selected with no click, says nothing is sent and that its download waits for setup's speech downloads, still to come since
+    /// the failed step; those ended, it starts by itself, and Settings says how far it is, at the stand-in's fixed share, with its
+    /// bar; a note's Write summary waits with how far and Cancel; Home says it in its getting-ready line, and Ask there in place of
+    /// its field; a call says the download waits and a clicked run waits for its end; the
     /// file landed says it can write, with Remove, and Ask names this Mac; Remove chooses Apple Intelligence again.
     private func onThisMac() async throws {
         step = "on-this-mac"
-        let engines = runtime.engines, local = runtime.onThisMac, work = runtime.settingsWork, runner = runtime.summaries
+        let engines = runtime.engines, local = runtime.onThisMac, runner = runtime.summaries
         guard let held = runtime.heldOnThisMac, let model = engines.local?.model as? FakeTextModel, model.engine == SummaryEngines.delia else {
             throw UICheckFailure.step("on-this-mac-stand-in")
         }
         try require(!engines.list.contains { $0.id == SummaryEngines.delia }, "on-this-mac-unlisted")
+        try await runtime.appSettings.update { $0.summaryEngine = nil }
         local.listed = true
-        try require(engines.list.first?.id == SummaryEngines.delia, "on-this-mac-first")
+        try require(engines.list.first?.id == SummaryEngines.delia && engines.chosen.id == SummaryEngines.delia, "on-this-mac-first")
+        await local.load() // as a launch does
         showSettings(try await settingsAction())
         let settings = try await settingsOpened()
         func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
-        work.run { await engines.choose(SummaryEngines.delia) }
+        try await until("on-this-mac-waiting") {
+            shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), S.summaryLocalWaitingMac(SetupController.gigabytesText(local.size)))
+        }
+        try require(!held.steps.contains("watch") && !held.steps.contains("download"), "on-this-mac-held") // earlier steps' calls are told too
+        try require(scrollToAccessibilityElement(settings, label: S.summaryEngineMac()), "on-this-mac-waiting-scroll")
+        await frame(settings)
+        try windowImage(settings).write(to: report.appending(path: "settings-on-this-mac-waiting.png"))
+        // Setup's speech downloads end, then its other automatic steps: the download starts with no click.
+        runtime.setup.retry("model-parakeet")
+        for id in ["model-parakeet", "model-diarizer", "load-parakeet", "load-diarizer"] { runtime.setup.modelEvent(.finished(id)) }
         let size = local.size, done = Int64(Double(size) * held.share)
         let downloading = S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(size))
         try await until("on-this-mac-chosen") {
@@ -1147,11 +1160,13 @@ struct UICheckConfig: Decodable {
         let preparing = S.summaryLocalPreparingMac(String(done * 100 / size))
         try await until("on-this-mac-preparing") { UIRunCheckRules.shows(nodes(), preparing) && UIRunCheckRules.shows(nodes(), S.summaryCancel()) }
         try await images(w, "note-on-this-mac")
-        // Ask on Home shows Settings' sentence in place of its field and Ask.
+        // Home says how far in its getting-ready line, once "Ready" has faded, and Ask shows Settings' sentence in place of its
+        // field and Ask.
+        runtime.ui.readyFaded = true
         runtime.library.selection = .page(.home)
         try await until("on-this-mac-ask-waits") {
             let all = nodes()
-            return UIRunCheckRules.shows(all, downloading) && !all.contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() }
+            return UIRunCheckRules.shows(all, preparing) && UIRunCheckRules.shows(all, downloading) && !all.contains { $0.role == "AXTextField" && $0.label == S.askPlaceholder() }
         }
         try windowImage(w).write(to: report.appending(path: "home-ask-on-this-mac-waits.png"))
         // A call: the download waits for its end, and the clicked run for the call's.

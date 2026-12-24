@@ -1878,6 +1878,14 @@
         "mac"
       ]
     },
+    "summary.local.waiting-mac": {
+      "en": "Delia downloads what it needs to write summaries on this Mac, {0}, once it is ready to write notes.",
+      "ru": "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда будет готова писать заметки.",
+      "es": "Delia descarga lo que necesita para escribir resúmenes en este Mac, {0}, cuando esté lista para escribir notas.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "summary.local.call-mac": {
       "en": "Delia downloads what it needs to write summaries on this Mac, {0}, once the call ends.",
       "ru": "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда звонок закончится.",

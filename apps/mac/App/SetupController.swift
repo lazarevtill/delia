@@ -92,6 +92,14 @@ final class SetupController {
     /// The steps that are done or skipped (R8).
     var done: Int { states.count(where: { $0.1 == .done || $0.1 == .skipped }) }
 
+    /// Whether a speech download of setup's has not ended: a download step neither done nor skipped, by the runner's own state, as
+    /// a done set only checked again at a launch downloads nothing. On this Mac's file waits for them (summary R30).
+    var speechDownloading: Bool {
+        runner.states.contains { id, state in
+            state != .done && state != .skipped && modelSteps.contains { $0.id == id && !$0.load }
+        }
+    }
+
     func modelAvailability(_ set: String, state: ModelState) {
         modelHealth[set] = state
         if state != .downloading { modelPercent[set] = nil } // a new download starts from its own first report

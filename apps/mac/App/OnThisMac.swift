@@ -1,7 +1,7 @@
 // Spec: docs/specs/summary.md
 // On this Mac's file and program (R28 to R30's Mac lines): whether this Mac lists it, by its memory; its file's download, the
-// set `gemma-4-e4b-it` of `shared/config/models.json`, while On this Mac is the engine chosen, from a click (the choice,
-// Download or Download anyway), with the connection's cost read from `NWPathMonitor` only while the download wants to run, the
+// set `gemma-4-e4b-it` of `shared/config/models.json`, while On this Mac is the engine, chosen or with nothing chosen, by itself
+// at launch once setup's speech downloads have ended, or from a click (the choice, Download or Download anyway), with the connection's cost read from `NWPathMonitor` only while the download wants to run, the
 // free space checked first, and none during a call; the program ended at once when a call starts; Remove, and Quit. No timer
 // and no poll. The log gets codes only.
 
@@ -84,11 +84,11 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
 }
 
 @MainActor @Observable final class OnThisMac {
-    /// What Settings says under On this Mac, and what a waiting note and Ask say in its place: `space`'s `free` is nil when
-    /// macOS does not say; `interrupted`, a transfer the connection cut, goes on by itself at the connection's next change;
+    /// What Settings says under On this Mac, and what a waiting note and Ask say in its place: `waiting` for setup's speech
+    /// downloads; `space`'s `free` is nil when macOS does not say; `interrupted`, a transfer the connection cut, goes on by itself at the connection's next change;
     /// `failed` and `unsaved` wait for Download.
     enum Line: Equatable {
-        case ready, running(done: Int64, total: Int64), metered, call, space(need: Int64, free: Int64?), interrupted, failed, unsaved, idle
+        case ready, running(done: Int64, total: Int64), waiting, metered, call, space(need: Int64, free: Int64?), interrupted, failed, unsaved, idle
     }
     /// R29: this Mac lists On this Mac: it has at least `download.minMemoryBytes` installed. A check launch's stand-in says no
     /// until the UI check's own step says yes.
@@ -107,8 +107,8 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     private(set) var short: (need: Int64, free: Int64?)?
     /// Why the last download ended without its file, until the next one starts or a click asks again.
     private(set) var failure: ModelDownloadError?
-    /// A click asked for the download in this launch: the choice of On this Mac, Download or Download anyway; a failure, the
-    /// space or Remove takes it back.
+    /// The download was asked for in this launch, by the launch itself while On this Mac is the engine, by choosing it, or by
+    /// Download or Download anyway; a failure, the space or Remove takes it back.
     private(set) var asked = false
     /// The program served a request in this launch, so Quit waits for its end.
     var used = false
@@ -118,7 +118,7 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     let size: Int64, reserve: Int64
     /// The model's state, told each time it changes (`LlamaTextModel.feed`).
     @ObservationIgnored var stateChanged: (TextModelState) -> Void = { _ in }
-    /// Whether On this Mac is the engine chosen now.
+    /// Whether On this Mac is the engine now, chosen or with nothing chosen.
     @ObservationIgnored var chosen: () -> Bool = { false }
     /// Remove's second step: every run on it stops as Cancel stops it.
     @ObservationIgnored var stopRuns: () -> Void = {}
@@ -127,6 +127,9 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     @ObservationIgnored var chooseApple: () async -> Bool = { true }
     /// Where a failure's code goes: the app's log, or a test's record.
     @ObservationIgnored var log: (String) -> Void = { appLog.error("\($0, privacy: .public)") }
+    /// Whether setup's own speech downloads still run (`SetupController.speechDownloading`), followed by `follow`.
+    @ObservationIgnored private var held: () -> Bool = { false }
+    @ObservationIgnored private var following: Observed?
     @ObservationIgnored private let operations: OnThisMacOperations
     /// Whether a call is on (`TranscriptionApp.callOn`), read again when one ends.
     @ObservationIgnored private let callOn: () -> Bool
@@ -158,6 +161,7 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     var line: Line {
         if inPlace { return .ready }
         if let progress { return .running(done: progress.done, total: progress.total) }
+        if asked && held() { return .waiting }
         if call && asked { return .call }
         if asked && connection == false && !anyway { return .metered }
         if let short, !asked { return .space(need: short.need, free: short.free) }
@@ -169,9 +173,17 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         }
     }
 
-    /// At launch, once: whether the file is in place, by its size alone, so a launch hashes nothing (models R6); when On this
-    /// Mac is the engine chosen and its file is not in place, its download goes on by itself, as choosing it asked for it
-    /// (R30). Also when a request finds the file gone, so the engine waits for it again.
+    /// The whole percent of the file downloaded while it downloads.
+    var percent: Int? { progress.flatMap { $0.total > 0 ? Int($0.done * 100 / $0.total) : nil } }
+
+    /// R30: the download waits while `held` says setup's own speech downloads run, so the two never share the connection and
+    /// recording is ready first; `held` is read under observation, so their end starts it.
+    func follow(_ held: @escaping () -> Bool) {
+        self.held = held
+        following = Observed { [weak self] in _ = held(); Task { self?.pump() } }
+    }
+    /// At launch, once: whether the file is in place, by its size alone, so a launch hashes nothing (models R6); while On this
+    /// Mac is the engine and its file is not in place, its download starts, or goes on, by itself (R30). Also when a request finds the file gone, so the engine waits for it again.
     func load() async {
         inPlace = await operations.installed()
         stateChanged(state)
@@ -238,10 +250,10 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         if used, ending == nil { ending = step { await stop(true) } }
     }
 
-    /// The download runs while this Mac lists On this Mac, it is the engine chosen, a click asked, the file is not in place, no
-    /// call is on, the connection allows it or Download anyway was clicked, and there is room for the bytes still missing.
+    /// The download runs while this Mac lists On this Mac, it is the engine, the launch or a click asked, the file is not in
+    /// place, setup's speech downloads have ended, no call is on, the connection allows it or Download anyway was clicked, and there is room for the bytes still missing.
     private func pump() {
-        guard listed, chosen(), asked, !inPlace, !call else { stopDownload(); stopWatching(); return }
+        guard listed, chosen(), asked, !inPlace, !held(), !call else { stopDownload(); stopWatching(); return }
         if unwatch == nil {
             let id = UUID()
             watching = id; connection = nil
@@ -324,6 +336,7 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     return switch local.line {
     case .ready: S.summaryLocalReadyMac(size)
     case .running(let done, let total): S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(total))
+    case .waiting: S.summaryLocalWaitingMac(size)
     case .metered: S.summaryLocalMeteredMac(size)
     case .call: S.summaryLocalCallMac(size)
     case .space(let need, let free?): S.summaryLocalSpaceMac(SetupController.gigabytesText(need), SetupController.gigabytesText(free))

@@ -1,6 +1,6 @@
 // Spec: docs/specs/summary.md
-// The engines a summary can be written by on the Mac (R7, R9, R12, R13, R16): Apple's on-device model, the default, then
-// the seven of `shared/config/summary.json`; the one chosen, each server engine's address and AI saved before they are
+// The engines a summary can be written by on the Mac (R7, R9, R12, R13, R16): On this Mac, the default on a Mac with the memory
+// for it, Apple's on-device model, the default on any other, then the seven of `shared/config/summary.json`; the one chosen, each server engine's address and AI saved before they are
 // taken, its key in the Keychain only, and Check's one fixed line. The window learns whether a key is saved for the
 // address shown, never the key.
 
@@ -119,13 +119,14 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         self.work = work; makeKeys = keys; self.send = send
     }
 
-    /// R12: the one chosen; nothing chosen, an id no config names, and On this Mac on a Mac that does not list it, are Apple's
-    /// model.
+    /// R12: the one chosen; nothing chosen is On this Mac on a Mac that lists it, and otherwise, as an id no config names and On
+    /// this Mac on a Mac that does not list it, Apple's model.
     var chosen: EngineView { view(chosenID) }
     /// R29: On this Mac first on a Mac that lists it, then Apple's model, then the config's engines in its order.
     var list: [EngineView] { ((listsLocal ? [Self.delia] : []) + [Self.apple] + config.presets.map(\.id)).map(view) }
     private var chosenID: String {
-        settings.value.summaryEngine.flatMap { preset($0) != nil || $0 == Self.delia && listsLocal ? $0 : nil } ?? Self.apple
+        let id = settings.value.summaryEngine ?? Self.delia
+        return preset(id) != nil || id == Self.delia && listsLocal ? id : Self.apple
     }
     private var listsLocal: Bool { local?.listed() == true }
     /// The model on this Mac engine `id` writes with: Apple's, On this Mac's, or none for a server.
@@ -215,7 +216,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         do {
             try await settings.update {
                 let before = $0
-                $0.summaryEngine = id == Self.apple ? nil : id
+                $0.summaryEngine = id
                 if let consent { $0.setAuto(id, consent) } // R25: choosing an engine is consent, in the same save
                 changed = $0 != before
             }

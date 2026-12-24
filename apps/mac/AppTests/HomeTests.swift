@@ -81,6 +81,19 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: false) == .hidden)
 }
 
+// spec: setup R13, summary R30: On this Mac's download shows in the same line, only once setup's own line is over: after "Ready"
+// faded, or at once at a launch that was ready; never over a failed step's card
+@MainActor @Test func onThisMacsDownloadShowsOnceSetupsLineIsOver() {
+    let running = steps(["model-parakeet": .running, "load-parakeet": .pending]), done = steps([:])
+    #expect(readyLine(steps: running, percent: { _ in nil }, readyAtLaunch: false, summaries: 40) == .preparing(4.0 / 6))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, summaries: 40) == .ready)
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, faded: true, summaries: 40) == .summaries(40))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: true, summaries: 40) == .summaries(40))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, faded: true) == .hidden)
+    let failed = steps(["load-parakeet": .failed(S.setupFailModelOpen())])
+    #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: true, summaries: 40) == .hidden)
+}
+
 // spec: setup R13: closing the main window while Settings is open keeps Delia in the Dock, and closing the last one leaves it
 @MainActor @Test func theDockStaysWhileTheMainWindowOrSettingsIsOpen() {
     func titled() -> NSWindow {

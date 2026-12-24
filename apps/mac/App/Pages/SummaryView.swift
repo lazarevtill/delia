@@ -182,8 +182,7 @@ struct SummaryView: View {
     /// R28, R30: what a run On this Mac waits for says: the call's end, how far its file's download is, or Settings' sentence.
     private func localWaiting(_ state: TextModelState) -> String {
         if state == .call { return S.summaryLocalCallWaitMac() }
-        guard case .running(let done, let total) = runtime.onThisMac.line, total > 0 else { return onThisMacSentence(runtime.onThisMac) }
-        return S.summaryLocalPreparingMac(String(done * 100 / total))
+        return runtime.onThisMac.percent.map { S.summaryLocalPreparingMac(String($0)) } ?? onThisMacSentence(runtime.onThisMac)
     }
     private var appleButton: (label: String, action: () -> Void) {
         (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })

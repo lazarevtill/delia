@@ -984,6 +984,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func summaryLocalWaitingMac(_ a0: String) -> String {
+        let en = "Delia downloads what it needs to write summaries on this Mac, {0}, once it is ready to write notes."
+        let ru = "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда будет готова писать заметки."
+        let es = "Delia descarga lo que necesita para escribir resúmenes en este Mac, {0}, cuando esté lista para escribir notas."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryLocalCallMac(_ a0: String) -> String {
         let en = "Delia downloads what it needs to write summaries on this Mac, {0}, once the call ends."
         let ru = "Delia скачает всё нужное, чтобы писать итоги на этом Mac, {0}, когда звонок закончится."
