@@ -403,13 +403,14 @@ struct UICheckConfig: Decodable {
         try await until(name) { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
     }
     /// Settings is its own window, opened by the sidebar's Settings button, found in the window's accessibility tree and
-    /// pressed through its own action: Recording, Shortcut, General and Troubleshooting, whose steps stay closed away
+    /// pressed through its own action: the version (setup R25), Recording, Shortcut, General and Troubleshooting, whose steps stay closed away
     /// while none failed.
     private func settings() async throws {
         guard let w = window() else { throw UICheckFailure.step("settings-sidebar") }
         try require(pressAccessibilityElement(w, label: S.pageSettings()), "settings-sidebar")
         let settings = try await settingsOpened()
-        let texts = [S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { throw UICheckFailure.step("settings-version") }
+        let texts = [S.appName() + " " + version, S.settingsRecording(), S.recordSourceMicrophone(), S.settingsCallSound(), S.settingsDetectMeetings(), S.settingsDetectMeetingsDetail(),
                      S.settingsRecordMeetings(), S.settingsRecordMeetingsDetail(), S.settingsShortcutSection(), S.settingsShortcut(),
                      runtime.recordShortcut.display, S.settingsShortcutDetail(), S.settingsShortcutHint(), S.settingsGeneral(), S.settingsLaunchAtLogin(),
                      S.settingsLaunchAtLoginStatus(loginStatusText(runtime.login.status)), S.settingsReadyNotification(), S.settingsTroubleshooting()]
