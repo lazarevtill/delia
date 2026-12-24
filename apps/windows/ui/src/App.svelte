@@ -650,6 +650,11 @@
     text-align: left;
     text-wrap: balance;
   }
+  .activity + .error {
+    margin: 0;
+    padding: 0 12px 6px 16px;
+    font: 12px/16px var(--font-text);
+  }
   .activity:hover {
     background: var(--fill-subtle-hover);
   }
