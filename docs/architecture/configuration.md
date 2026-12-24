@@ -75,6 +75,7 @@ The Rust readers, including the Linux desktop, use `include_str!` and the Window
 | `diarization.minPrintSeconds`, `printMaxSeconds` | 1.5, 10 | The shortest turn with a print, and the most of a turn a print is taken from ([Voice prints](../specs/voice-prints.md) R1). |
 | `diarization.fragmentLongestSeconds`, `fragmentTotalSeconds`, `fragmentShare` | 3, 20, 0.1 | The fragment merge ([Voice prints](../specs/voice-prints.md) R2). |
 | `diarization.linkSimilarity` | 0.5 | How alike two parts' voices must be to be one person ([Voice prints](../specs/voice-prints.md) R6). |
+| `diarization.mergeSimilarity` | 0.85 | How alike two persons of a source must be to be one ([Voice prints](../specs/voice-prints.md) R10). |
 | `diarization.quietWindowSeconds`, `cutSearchSeconds` | 0.1, 8 | Where a part is cut: the middle of the quietest window of its last seconds. |
 | `diarization.segmentationBatch`, `embeddingBatch`, `clusteringThreshold`, `warmStartFa`, `warmStartFb`, `embeddingMinimum`, `segmentationStepRatio`, `reembedZeroVotes` | 8, 8, 0.15, 0.12, 0.3, 0.4, 0.1, false | FluidAudio's diarizer settings, decoded with the rest; only the rejected diagnostic FluidAudio adapter uses them. |
 | `diarizerAccepted` | true | Whether the diarizer is accepted: every attribution gate passes, and its one person-count miss, on the boundary meeting, is an accepted limitation ([Mac](../platforms/mac.md#diarizer-qualification)). `TranscriptionSettings` composes a run only while it is true. |

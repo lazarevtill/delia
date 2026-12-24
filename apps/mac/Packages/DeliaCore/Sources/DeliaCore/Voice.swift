@@ -1,4 +1,4 @@
-// Voice prints, the merging of voices and remembered voices (docs/specs/voice-prints.md R1 to R9): pure math over
+// Voice prints, the merging of voices and remembered voices (docs/specs/voice-prints.md R1 to R10): pure math over
 // whatever vectors the caller's embedding model gives. Vectors of different sizes are never compared.
 import Foundation
 
@@ -94,6 +94,24 @@ public func linkingParts(_ parts: [[VoiceTurn]], similarity: Double) -> [VoiceTu
         all += part.map { t in var t = t; t.speaker = joined[t.speaker] ?? "\(index):\(t.speaker)"; return t }
     }
     return all
+}
+/// R10: persons whose centroids are at least `similarity` alike are one person, as the diarizer can split one voice into
+/// several on a call's own sound: the most alike pair first, ties by name, under the name that sorts first, its centroid taken
+/// again from all its turns before the next pair, until no two are that alike. A person with no centroid is never merged;
+/// turn times and prints never change.
+public func mergingAlike(_ turns: [VoiceTurn], similarity: Double) -> [VoiceTurn] {
+    var turns = turns
+    while true {
+        let centers = Set(turns.map(\.speaker)).sorted().compactMap { name in voiceCentroid(turns,speaker:name).map { (name: name,center: $0) } }
+        var best: (score: Double,kept: String,merged: String)?
+        for (i,a) in centers.enumerated() {
+            for b in centers[(i+1)...] {
+                if let score = voiceCosine(a.center,b.center), score >= similarity, best.map({ score > $0.score }) ?? true { best = (score,a.name,b.name) }
+            }
+        }
+        guard let best else { return turns }
+        for i in turns.indices where turns[i].speaker == best.merged { turns[i].speaker = best.kept }
+    }
 }
 /// R4: each component × 32767, rounded half away from zero and clamped to −32767…32767.
 public func quantizeQ15(_ values: [Float]) -> [Int] { values.map { Int(max(-32767,min(32767,(Double($0)*32767).rounded(.toNearestOrAwayFromZero)))) } }

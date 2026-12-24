@@ -262,7 +262,7 @@ struct AccuracyValidationTests {
 /// Configuration 25 of the bounded FluidAudio search (docs/platforms/mac.md, Diarizer qualification).
 private let fluidCandidate = DiarizationParameters(
     partSeconds: 1800, minSeconds: 2, minPrintSeconds: 1.5, printMaxSeconds: 10, fragmentLongestSeconds: 3,
-    fragmentTotalSeconds: 20, fragmentShare: 0.1, linkSimilarity: 0.5, segmentationBatch: 8, embeddingBatch: 8,
+    fragmentTotalSeconds: 20, fragmentShare: 0.1, linkSimilarity: 0.5, mergeSimilarity: 0.85, segmentationBatch: 8, embeddingBatch: 8,
     clusteringThreshold: 0.15, warmStartFa: 0.12, warmStartFb: 0.3, embeddingMinimum: 0.4, segmentationStepRatio: 0.1,
     reembedZeroVotes: false, quietWindowSeconds: 0.1, cutSearchSeconds: 8)
 

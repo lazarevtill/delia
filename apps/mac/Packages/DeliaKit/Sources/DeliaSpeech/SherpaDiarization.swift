@@ -107,7 +107,8 @@ func segmentTurn(speaker:Int32,start:Float,end:Float,partSeconds:Double) throws-
 }
 /// R33: the recording cut into parts of at most `partSeconds`, where a chunk is cut; each part that is not silent and
 /// lasts at least `minSeconds` goes to `part`, its turns, overlaps kept, move onto the recording and are merged
-/// (voice-prints R2), and the parts are joined into persons (voice-prints R6). A silent recording never calls `part`;
+/// (voice-prints R2), the parts are joined into persons (voice-prints R6), and persons whose prints are alike are one
+/// (voice-prints R10). A silent recording never calls `part`;
 /// a part's error fails the whole run.
 func diarizeParts(total:Int,read:@Sendable(Int,Int)throws->[Float],parameters p:DiarizationParameters,
     progress:@Sendable(Int,Int)async->Void,part:([Float])async throws->[VoiceTurn]) async throws->[VoiceTurn] {
@@ -124,5 +125,5 @@ func diarizeParts(total:Int,read:@Sendable(Int,Int)throws->[Float],parameters p:
         }
         await progress(chunk.offset+chunk.count,total)
     }
-    return linkingParts(parts,similarity:p.linkSimilarity)
+    return mergingAlike(linkingParts(parts,similarity:p.linkSimilarity),similarity:p.mergeSimilarity)
 }
