@@ -1,0 +1,13 @@
+{
+  "rules": [
+    "R2",
+    "R3"
+  ],
+  "publicKey": "00297f5f4a1a5256f45d411fd2744a8bc5ff9811598d8ac59612a192cdb8eeae",
+  "file": "Delia_0.4.0_x64-setup.exe",
+  "bytes": "an installer",
+  "list": {
+    "release": "{\"version\":\"0.4.0\",\"windows-x86_64\":{\"file\":\"Delia_0.4.0_x64-setup.exe\",\"size\":12,\"sha256\":\"b2b3a11c02f14e36f2a5c148db1b5924fa96141da4b2fbfb262a469df53f6750\"}}",
+    "signature": "7ccd80225adc1094389695a4303c72013afcb17c0e13929eea2ec0823157fb2802d48106accc506213950b2711bcc860d6595940f88d819a89e0b490db0ca80c"
+  }
+}

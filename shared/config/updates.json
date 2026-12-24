@@ -1,0 +1,6 @@
+{
+  "publicKey": "",
+  "checkHours": 24,
+  "retryMinutes": 30,
+  "manifestMaxBytes": 65536
+}

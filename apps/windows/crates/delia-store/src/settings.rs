@@ -48,6 +48,8 @@ pub struct Settings {
     pub webhook_format: Option<String>,
     /// Fillers R2: transcripts are shown and exported without filler words; on until the user turns it off.
     pub hide_fillers: bool,
+    /// Updates R5: Delia looks for its updates and downloads them by itself; on until the user turns it off.
+    pub auto_update: bool,
     /// R43: the audio budget in gigabytes the user chose; none for `audioRetentionBytes`.
     pub audio_budget_gb: Option<u32>,
     /// R43: the days a ready note's audio is kept; none for no limit.
@@ -108,6 +110,7 @@ impl Default for Settings {
             mcp_server: false,
             webhook_format: None,
             hide_fillers: true,
+            auto_update: true,
             audio_budget_gb: None,
             keep_audio_days: None,
             audio_budget_unlimited: false,
@@ -237,6 +240,9 @@ struct File {
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     hide_fillers: bool,
+    /// Missing in a file written before the field: on.
+    #[serde(default = "shown")]
+    auto_update: bool,
     /// Missing in a file written before the field, or not a whole number this version reads: the default budget.
     #[serde(default)]
     audio_budget_gb: Option<serde_json::Value>,
@@ -382,6 +388,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
                 .webhook_format
                 .and_then(|v| v.as_str().map(str::to_string)),
             hide_fillers: file.hide_fillers,
+            auto_update: file.auto_update,
             audio_budget_gb: offered(file.audio_budget_gb, &RETENTION.budget_choices_gb),
             keep_audio_days: offered(file.keep_audio_days, &RETENTION.keep_days_choices),
             audio_budget_unlimited: file
@@ -469,6 +476,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         mcp_server: Some(settings.mcp_server),
         webhook_format: settings.webhook_format.clone().map(Into::into),
         hide_fillers: settings.hide_fillers,
+        auto_update: settings.auto_update,
         audio_budget_gb: settings.audio_budget_gb.map(Into::into),
         keep_audio_days: settings.keep_audio_days.map(Into::into),
         audio_budget_unlimited: settings.audio_budget_unlimited.then_some(true.into()),
@@ -555,7 +563,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.root().join("settings.json")).unwrap();
         assert_eq!(
             text,
-            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"tipHeadphonesDismissed\": false,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false,\n  \"summaryAutoWaiting\": []\n}\n"
+            "{\n  \"version\": 1,\n  \"launchAtLoginRegistered\": true,\n  \"recordShortcut\": \"Ctrl+Alt+Shift+R\",\n  \"showPill\": true,\n  \"detectMeetings\": true,\n  \"recordMeetings\": false,\n  \"summaryEngine\": null,\n  \"summaryEngines\": {},\n  \"summaryTemplate\": null,\n  \"summaryAuto\": {},\n  \"mcpServer\": false,\n  \"webhookFormat\": null,\n  \"hideFillers\": true,\n  \"autoUpdate\": true,\n  \"audioBudgetGb\": null,\n  \"keepAudioDays\": null,\n  \"readyNotification\": true,\n  \"microphone\": null,\n  \"recordCallSound\": true,\n  \"tipHeadphonesDismissed\": false,\n  \"theme\": null,\n  \"language\": null,\n  \"summaryDefaultPending\": false,\n  \"summaryUsePending\": false,\n  \"summaryAutoWaiting\": []\n}\n"
         );
         std::fs::write(dir.root().join("settings.json"), "not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
@@ -788,6 +796,7 @@ mod tests {
                 mcp_server: true,
                 webhook_format: None,
                 hide_fillers: true,
+                auto_update: true,
                 audio_budget_gb: None,
                 keep_audio_days: None,
                 audio_budget_unlimited: false,
@@ -914,6 +923,7 @@ mod tests {
                     mcp_server: true,
                     webhook_format: None,
                     hide_fillers: true,
+                    auto_update: true,
                     audio_budget_gb: None,
                     keep_audio_days: None,
                     audio_budget_unlimited: false,

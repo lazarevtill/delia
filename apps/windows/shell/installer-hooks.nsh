@@ -22,6 +22,8 @@
 ; starts it again. The name is the second binary's file name in shell/src/bin.
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CheckIfAppIsRunning "$INSTDIR\delia-mcp.exe" "${PRODUCTNAME}"
+  ; The engine On this PC ends with Delia; an update that starts as Delia exits may come first (docs/specs/updates.md R4).
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\llama\llama-server.exe" "${PRODUCTNAME}"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

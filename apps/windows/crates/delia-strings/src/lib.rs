@@ -923,6 +923,69 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn update_auto() -> String {
+        let en = "Update Delia automatically";
+        let ru = "Обновлять Delia автоматически";
+        let es = "Actualizar Delia automáticamente";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_check() -> String {
+        let en = "Check for updates";
+        let ru = "Проверить обновления";
+        let es = "Buscar actualizaciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_checking() -> String {
+        let en = "Checking for updates…";
+        let ru = "Проверяем обновления…";
+        let es = "Buscando actualizaciones…";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_current() -> String {
+        let en = "You have the newest version.";
+        let ru = "У вас самая новая версия.";
+        let es = "Tienes la versión más reciente.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_downloading(a0: &str, a1: &str) -> String {
+        let en = "Downloading version {0}: {1} %";
+        let ru = "Загружаем версию {0}: {1} %";
+        let es = "Descargando la versión {0}: {1} %";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn update_ready(a0: &str) -> String {
+        let en = "Version {0} is ready. It installs the next time Delia starts.";
+        let ru = "Версия {0} готова. Она установится при следующем запуске Delia.";
+        let es = "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn update_restart() -> String {
+        let en = "Restart to update";
+        let ru = "Перезапустить и обновить";
+        let es = "Reiniciar para actualizar";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_failed() -> String {
+        let en = "Delia could not get the update. It tries again later.";
+        let ru = "Не удалось получить обновление. Delia попробует ещё раз позже.";
+        let es = "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_recording() -> String {
+        let en = "Stop the recording first, then restart to update.";
+        let ru = "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.";
+        let es = "Detén primero la grabación y luego reinicia para actualizar.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn settings_ready_notification() -> String {
         let en = "Show a notification when notes are ready";
         let ru = "Показывать уведомление, когда заметки готовы";

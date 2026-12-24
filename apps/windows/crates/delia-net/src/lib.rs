@@ -8,6 +8,7 @@ pub mod google;
 pub mod link;
 mod manifest;
 pub mod summary;
+pub mod update;
 pub mod webhook;
 
 pub use download::{

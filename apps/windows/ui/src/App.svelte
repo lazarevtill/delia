@@ -14,6 +14,7 @@
   import { activity, latest, newerStatus, recordingElsewhere, withLive } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
+  import type { UpdateView } from "./lib/update.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
   import type { Page } from "./lib/view.ts";
@@ -81,6 +82,18 @@
   const recordingFoot = $derived(recordingElsewhere(status, page, notesListAlone() ? null : (shownDetail?.id ?? null)));
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
+
+  // Updates R4: the version downloaded and ready to install, offered at the sidebar's foot.
+  let update = $state<string | null>(null);
+  let updateError = $state<string | null>(null);
+  async function readUpdate() {
+    const { phase } = await invoke<UpdateView>("update_get");
+    update = phase.kind === "ready" ? phase.version : null;
+  }
+  function restartToUpdate() {
+    updateError = null;
+    invoke("update_install").catch((e: unknown) => (updateError = String(e)));
+  }
 
   // Collections R5: the user's collections, for the sidebar and the Notes list, and the Notes list's collection filter
   // ("" for every note), which the sidebar's collections set; it goes when the window leaves Notes, as the other
@@ -285,6 +298,7 @@
       // Calendar R12: a heads-up of meetings starting together opens Home, where each has its Record.
       listen("open-home", () => (location.hash = "#home")),
       listen("collections-changed", () => void readCollections()),
+      listen("update-changed", () => void readUpdate()),
     ];
     void Promise.all(unlistens).then(() => {
       void invoke<StepView[]>("setup_view").then((view) => {
@@ -294,6 +308,7 @@
       });
       void reloadList();
       void readCollections();
+      void readUpdate();
       refreshStatus();
       if (selected !== null) {
         void openDetail(selected);
@@ -439,6 +454,13 @@
   {#if busy !== null}
     {@const { note, text } = busy}
     <button type="button" class="activity" title={note.title} onclick={() => openNote(note.id)}>{text}</button>
+  {/if}
+  <!-- Updates R4: quiet, and only once the update is ready. -->
+  {#if update !== null}
+    <button type="button" class="activity" title={S.updateReady(update)} onclick={restartToUpdate}>{S.updateRestart()}</button>
+    {#if updateError !== null}
+      <p class="error" role="alert">{updateError}</p>
+    {/if}
   {/if}
 </nav>
 
@@ -612,7 +634,8 @@
   .paused .dot {
     background: transparent;
   }
-  .recording + .activity {
+  .recording + .activity,
+  .activity + .activity {
     margin-top: 0;
   }
   /* Note R24: a quiet line in Caption type, as wide as the pane and wrapping, at its foot. */
