@@ -239,7 +239,12 @@ struct OnThisMacLine: View {
                     Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
                     if settings { remove }
                 }
-            case .idle, .space, .interrupted, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
+            case .interrupted:
+                HStack {
+                    Button(S.summaryLocalDownload()) { local.download() }
+                    if settings { remove }
+                }
+            case .idle, .space, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
             case .waiting: EmptyView()
             }
         }

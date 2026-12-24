@@ -64,19 +64,21 @@ import Testing
     #expect(again.engines.chosen.id == SummaryEngines.apple)
 }
 
-// spec: summary R25: Apple's automatic summaries turned off with nothing chosen stay off once nothing chosen is On this Mac, so a
-// ready note is never written by itself
-@MainActor @Test(.timeLimit(.minutes(1))) func aSwitchTurnedOffStaysOffWhenOnThisMacBecomesTheEngine() async throws {
-    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryAuto": {"apple": {"host": null, "on": false}}}"#.utf8)
-        .write(to: dir.root.appending(path: "settings.json"))
-    let runtime = try AppRuntime(dir: dir, reconcileModels: false)
-    runtime.onThisMac.listed = true
-    #expect(runtime.engines.chosen.id == SummaryEngines.delia && !runtime.engines.auto(runtime.engines.chosen))
-    let auto = autoQueue(runtime), id = try await readySummaryNote(runtime)
-    runtime.heldOnThisMac.land(); await runtime.onThisMac.load()
-    madeReady(auto, try await runtime.recording.store.load(id))
-    #expect(auto.waiting.isEmpty && auto.current == nil)
+// spec: summary R12 R25 R30: a settings file from before On this Mac was the default whose user had chosen Apple Intelligence, removed On
+// this Mac's file or turned Apple's switch off keeps Apple's model, and nothing downloads against that choice
+@MainActor @Test(.timeLimit(.minutes(1))) func anEarlierChoiceOfAppleOrRemoveKeepsAppleAndDownloadsNothing() async throws {
+    for (auto, on) in [(#"{"apple": {"host": null, "on": true}}"#, true), // chosen
+                       (#"{"apple": {"host": null, "on": true}, "delia": {"host": null, "on": true}}"#, true), // On this Mac, then Remove
+                       (#"{"apple": {"host": null, "on": false}}"#, false)] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        try Data(#"{"version": 1, "launchAtLoginRegistered": false, "mcpServer": true, "summaryEngine": null, "summaryAuto": \#(auto)}"#.utf8)
+            .write(to: dir.root.appending(path: "settings.json"))
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), engines = runtime.engines
+        runtime.onThisMac.listed = true
+        await runtime.onThisMac.load()
+        #expect(engines.chosen.id == SummaryEngines.apple && engines.auto(engines.chosen) == on, "\(auto)")
+        #expect(runtime.heldOnThisMac.steps.isEmpty && !runtime.onThisMac.asked, "\(auto)")
+    }
 }
 
 // MARK: R28, R29: the request
