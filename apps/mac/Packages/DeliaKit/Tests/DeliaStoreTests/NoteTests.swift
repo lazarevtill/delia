@@ -522,6 +522,61 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try await store.load(id) == stopped)
 }
 
+// spec: recording R34: a live line is in the note at once, with nothing read or written, and in its file with the next change of
+// the note, as a rename or Stop
+@Test func aLiveLineWaitsToBeSavedAndEveryOtherChangeSavesIt() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144, liveSaveSeconds: 3600)
+    let id = try await store.create(startMs: 1, title: "test", startLocal: "test").header.id
+    let recording = try await store.beginCapture(id, generation: "cap")
+    func live(_ count: Int, endingAt end: Int64 = 100) async throws -> StoredNote? {
+        let lines = (0..<count).map { NoteLine(id: "live-microphone-\($0)", speaker: "me", startMs: Int64($0), endMs: end, text: "w\($0)") }
+        return try await store.replaceLive(id, captureGeneration: "cap", languageRevision: 0, sequence: count, source: .microphone,
+                                           lines: lines, speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)])
+    }
+    let first = try #require(try await live(1))
+    #expect(try await store.load(id) == first && first.body.lines.count == 1)
+    #expect(try store.read(id) == recording, "the file has no live line yet")
+    let parses = ParseCount()
+    let second = try #require(try await NoteCodec.$parses.withValue(parses) { try await live(2) })
+    #expect(parses.value.withLock { $0 } == 0 && second.body.lines.count == 2)
+    // A line no save would take is refused at once and leaves the note as it was, so Stop can still save it.
+    await #expect(throws: NoteFileError.self) { try await live(3, endingAt: 0) }
+    #expect(try await store.load(id) == second)
+    let renamed = try await store.rename(id, to: "Budget")
+    #expect(try renamed.body == second.body && store.read(id) == renamed)
+    _ = try await live(4)
+    let stopped = try await store.update(id) { $0.header.endMs = 200; $0.header.stopSamples = 1 }
+    #expect(try stopped.body.lines.count == 4 && store.read(id) == stopped)
+    #expect(try await live(5) == nil)
+}
+
+// spec: recording R34: once a line has waited, the next live window saves; one that cannot leaves the note as it was, in memory too
+@Test func aLiveSaveThatFailsAddsNothing() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Mutex(false)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, atomicWrite: { data, url in
+        if failing.withLock({ $0 }) { throw POSIXError(.ENOSPC) }
+        try writeAtomic(data, to: url)
+    })
+    let id = try await store.create(startMs: 1, title: "test", startLocal: "test").header.id
+    _ = try await store.beginCapture(id, generation: "cap")
+    func live(_ sequence: Int) async throws -> StoredNote? {
+        try await store.replaceLive(id, captureGeneration: "cap", languageRevision: 0, sequence: sequence, source: .microphone,
+                                    lines: [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 0, endMs: 1, text: "w\(sequence)")],
+                                    speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)])
+    }
+    let first = try #require(try await live(1))
+    #expect(try store.read(id) == first)
+    failing.withLock { $0 = true }
+    await #expect(throws: POSIXError.self) { try await live(2) }
+    #expect(try await store.load(id) == first)
+    failing.withLock { $0 = false }
+    #expect(try await live(3)?.body.lines.map(\.text) == ["w3"] && store.read(id).body.lines.map(\.text) == ["w3"])
+}
+
 // spec: recording R23 R35
 @Test func finalPreservesConcurrentMyNotes() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

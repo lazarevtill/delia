@@ -260,8 +260,9 @@ private func harness(_ store:NoteStore,_ decoder:Decoder,activity:ActivityHooks?
     #expect(throws:MetricError.self){try requireReferenceLatency([one],maximumSeconds:6)}
     #expect(throws:MetricError.self){try requireReferenceLatency([one,mic],maximumSeconds:0.5)}
 }
-// spec: recording R34; a live publication counts once it is saved by the store and shown by the transcript model.
-@Test(.timeLimit(.minutes(1))) @MainActor func livePublicationIsDurableAndObservable() async throws {
+// spec: recording R34; a live publication counts once the store has it in the note, not yet always in its file, and the transcript
+// model shows it.
+@Test(.timeLimit(.minutes(1))) @MainActor func aLivePublicationIsInTheNoteAndShown() async throws {
     let work=try scratch();defer{try? FileManager.default.removeItem(at:work)}
     let store=try NoteStore(dir:DataDir.at(work),headerLimit:262144),decoder=Decoder(),runner=harness(store,decoder)
     let settings=try JSONDecoder().decode(TranscriptionSettings.self,from:Data(contentsOf:root.appending(path:"shared/config/transcription-mac.json")))

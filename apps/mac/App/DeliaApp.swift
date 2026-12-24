@@ -173,8 +173,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
             // A check launch's notes go to a Trash in its own data folder, never the user's.
-            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
-                : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
+            let limit = config.mac.headerLimitBytes, liveSave = config.live.saveSeconds
+            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: limit, liveSaveSeconds: liveSave)
+                : try NoteStore(dir: dir, headerLimit: limit, liveSaveSeconds: liveSave, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
             let settingsWork = SettingsWork()
             let people = NotePeople(store: store, limits: peopleLimits, work: settingsWork)

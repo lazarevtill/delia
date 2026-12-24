@@ -101,6 +101,8 @@ public struct CaptureConfig: Decodable, Sendable {
         public let keepSeconds: Double
         /// How long neither source may be heard before a recording stops by itself (R34).
         public let quietStopMinutes: Int
+        /// How long a live line may wait to be saved in its note's file (R34).
+        public let saveSeconds: Double
     }
     public struct Mac: Decodable, Sendable {
         public let ringFrames: Int
@@ -137,7 +139,7 @@ public struct CaptureConfig: Decodable, Sendable {
               mac.writerPollMs > 0, mac.headerLimitBytes > 0, mac.instanceWaitMs > 0,
               mac.instanceRetryMs > 0, mac.microphoneChoices > 0, mac.lookupWatchdogMs > 0, mac.leftoverCopyHours > 0, reopenAfterMs > 0, deviceAnswerMs > 0,
               maxCaptureLatencyMs > 0, alignToleranceMs >= 0, maxWarningsPerSource > 0,
-              monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0, live.quietStopMinutes > 0,
+              monitorIntervalMs > 0, probeSeconds > 0, live.keepSeconds > 0, live.quietStopMinutes > 0, live.saveSeconds >= 0,
               audioRetentionBytes >= 0 else { throw CaptureRuleError.invalid }
     }
 }
