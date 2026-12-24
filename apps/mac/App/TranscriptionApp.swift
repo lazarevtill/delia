@@ -26,6 +26,8 @@ struct TransferSettings:Decodable {
 @MainActor @Observable final class TranscriptionApp {
     let coordinator:TranscriptionCoordinator
     let transcript=TranscriptModel(),progress=ProgressModel()
+    /// The download of the model that reads Chinese (speech R14); the app starts it, a check launch and a test do not.
+    @ObservationIgnored private(set) var chinese:ChineseModel!
     private(set) var retentionFailures:[String]=[]
     private(set) var availability:[String:Bool]=[:]
     /// Counts each sweep's or Delete audio's result that names a note, so its page reads its leftover files again (recording R31).
@@ -53,19 +55,23 @@ struct TransferSettings:Decodable {
     private let recording:RecordingController
     var atBottom=true
     var anchor:ViewportAnchor?
-    init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,
+    /// `manifestData` is `models-mac.json`, and `sharedModels` `models.json`, which has the set that reads Chinese (speech R13).
+    init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,sharedModels:Data,
         transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,
         reconcileModels:Bool=true) throws {
         self.recording=recording
         let config=try SpeechConfig(json:speech).withParakeet(version:settings.variant)
-        let manifest=try ModelManifest(json:manifestData),me=S.notesSpeakerMe(),others=S.notesSpeakerOthers()
+        let manifest=try ModelManifest(json:manifestData),sharedManifest=try ModelManifest(json:sharedModels)
+        let me=S.notesSpeakerMe(),others=S.notesSpeakerOthers()
         let parameters=try settings.parameters(speechData:speech,manifestData:manifestData,me:me,person:{S.notesSpeakerPerson(String($0))})
         // The pool knows the engine's chunk plan from the same speech settings its engine loads with.
         let pool=DecoderPool(plans:[parameters.engineKey:config.chunkPlan(.parakeet)],
-            factory:{_ in try ParakeetEngine.load(modelsDir:models,config:config,manifest:manifest)})
+            factory:{_ in try ParakeetEngine.load(modelsDir:models,config:config,manifest:manifest,
+                chinese:SenseVoice(modelsDir:models,config:config,manifest:sharedManifest))})
         try FileManager.default.createDirectory(at:models,withIntermediateDirectories:true)
         let downloader=ModelDownloader(root:models,config:transfer.config(storage:storage))
         let catalog=try ModelCatalog(json:manifestData,root:models,downloader:downloader,installed:{_ in})
+        let sharedCatalog=try ModelCatalog(json:sharedModels,root:models,downloader:downloader,installed:{_ in}),chineseSet=config.chinese.set
         let engine=SherpaDiarizationEngine(modelsDir:models,manifest:manifest,set:settings.diarizerSet,parameters:settings.diarization,threads:settings.threads,clusterDistance:settings.clusterDistance)
         let loader=ModelLoader(pool:pool,minimum:{_ in samples(settings.live.minimumInputSeconds)},isDiarizer:{$0==settings.diarizerSet},
             firstDiarizerLoad:{_ in try await engine.prepare()})
@@ -82,6 +88,16 @@ struct TransferSettings:Decodable {
         bridge=SetupModelBridge(steps:steps,request:{[weak self] in self?.coordinator.retryModels($0)},event:{[weak setup] in setup?.modelEvent($0)},
             availability:{[weak setup] set,state in setup?.modelAvailability(set,state:state)})
         setup.modelStart={[weak self] in self?.bridge?.start($0) ?? false}
+        // Speech R14: once the engine's own set is in place, its share shown on that set's download step.
+        let engineStep=steps.first{!$0.load && $0.set==config.parakeetVariant?.set}?.id
+        chinese=ChineseModel(installed:{(try? await sharedCatalog.installed(set:chineseSet)) ?? false},
+            download:{try await sharedCatalog.verifyAndInstall(set:chineseSet,progress:$0)},cancel:{await sharedCatalog.cancel(set:chineseSet)},
+            roomy:{[weak setup] in setup?.hasRoom ?? false},watch:watchConnection,
+            wanted:{[weak self,weak setup] in
+                guard let self,let setup else{return false}
+                return setup.isComplete && setup.states.contains{$0.0==engineStep && $0.1 == .done} && !self.callOn
+            })
+        setup.behind={[weak self] in $0==engineStep ? self?.chinese.percent : nil}
         recording.transcription=coordinator
         recording.retentionChanged={[weak self] in self?.retention($0)}
         coordinator.waiting={[weak self] id,value in

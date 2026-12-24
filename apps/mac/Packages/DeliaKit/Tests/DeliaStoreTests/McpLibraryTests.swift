@@ -1,5 +1,5 @@
 // The local MCP server over a data folder (docs/specs/mcp.md R2 to R10): the switch, the ready calls and their summaries,
-// read without changing anything, and `shared/fixtures/mcp/protocol.json` replayed over the Mac's own note files, as
+// read without changing anything, and `shared/fixtures/mcp/protocol.json` and `mcp-cache/protocol.json` replayed over the Mac's own note files, as
 // Windows' `protocol_fixtures.rs` replays it over its own.
 import DeliaCore
 import DeliaStore
@@ -112,8 +112,9 @@ private func matches(_ reply: Any, _ expected: Any) -> Bool {
 }
 
 /// Each case of `protocol.json`: its switch written, then its lines sent to a new server over `root`; what did not match, and
-/// any change the server made to the folder.
-private func replay(_ fixture: [String: Any], root: URL) throws -> [String] {
+/// any change the server made to the folder. Without `hints`, R4's caching hints are left out of the replies compared, as
+/// `mcp/protocol.json` names none; `mcp-cache/protocol.json` pins them.
+private func replay(_ fixture: [String: Any], root: URL, hints: Bool = false) throws -> [String] {
     let config = try config(), labels = try #require(fixture["labels"] as? [String: String])
     let words = ExportLabels(transcript: labels["transcript"]!, minutes: labels["minutes"]!, myNotes: labels["myNotes"]!, summary: labels["summary"]!)
     var problems: [String] = []
@@ -129,7 +130,11 @@ private func replay(_ fixture: [String: Any], root: URL) throws -> [String] {
             let line = try message as? String ?? String(decoding: JSONSerialization.data(withJSONObject: message), as: UTF8.self)
             let reply = server.handle(line)
             if reply?.contains("\n") == true { problems.append("\(name) #\(i): a reply is one line") }
-            let got = try reply.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? NSNull()
+            var got = try reply.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? NSNull()
+            if !hints, var bare = got as? [String: Any], var result = bare["result"] as? [String: Any],
+               ["server/discover", "tools/list"].contains((message as? [String: Any])?["method"] as? String), result["resultType"] != nil {
+                result["ttlMs"] = nil; result["cacheScope"] = nil; bare["result"] = result; got = bare
+            }
             if !matches(got, expected) { problems.append("\(name) #\(i):\n got \(reply ?? "null")\nwant \(expected)") }
         }
         if try snapshot(root) != before { problems.append("\(name): the folder changed") }
@@ -137,8 +142,8 @@ private func replay(_ fixture: [String: Any], root: URL) throws -> [String] {
     return problems
 }
 
-private func protocolFixture() throws -> [String: Any] {
-    try #require(JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "fixtures/mcp/protocol.json"))) as? [String: Any])
+private func protocolFixture(_ area: String = "fixtures/mcp") throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: Data(contentsOf: shared.appending(path: "\(area)/protocol.json"))) as? [String: Any])
 }
 
 /// The text and `isError` of a tool call's result.
@@ -156,6 +161,15 @@ private func call(_ server: inout McpServer, _ tool: String) throws -> (String, 
     let fixture = try protocolFixture()
     try fixtureFolder(fixture, in: root)
     let problems = try replay(fixture, root: root)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+}
+
+// spec: mcp R4 R6: a modern server/discover and tools/list say how long their answer may be kept; no other reply does
+@Test func cacheFixturesMatch() throws {
+    let (root, done) = try temporaryFolder(); defer { done() }
+    let fixture = try protocolFixture("fixtures/mcp-cache")
+    try fixtureFolder(fixture, in: root)
+    let problems = try replay(fixture, root: root, hints: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
 }
 

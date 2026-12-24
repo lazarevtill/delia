@@ -262,7 +262,7 @@ struct AccuracyValidationTests {
 /// Configuration 25 of the bounded FluidAudio search (docs/platforms/mac.md, Diarizer qualification).
 private let fluidCandidate = DiarizationParameters(
     partSeconds: 1800, minSeconds: 2, minPrintSeconds: 1.5, printMaxSeconds: 10, fragmentLongestSeconds: 3,
-    fragmentTotalSeconds: 20, fragmentShare: 0.1, linkSimilarity: 0.5, segmentationBatch: 8, embeddingBatch: 8,
+    fragmentTotalSeconds: 20, fragmentShare: 0.1, linkSimilarity: 0.5, mergeSimilarity: 0.85, segmentationBatch: 8, embeddingBatch: 8,
     clusteringThreshold: 0.15, warmStartFa: 0.12, warmStartFb: 0.3, embeddingMinimum: 0.4, segmentationStepRatio: 0.1,
     reembedZeroVotes: false, quietWindowSeconds: 0.1, cutSearchSeconds: 8)
 
@@ -327,6 +327,27 @@ struct HardwareTests {
         print("Parakeet \(version): \(matched) of \(reference.count) reference words matched, \(within) within 0.5 s, worst \(String(format: "%.2f", worst)) s")
         #expect(matched * 10 >= reference.count * 9, "at least 90 % of the reference words are found in order")
         #expect(within == matched, "every matched word starts within 0.5 s of the reference")
+    }
+
+    // A call of the English reference and then the Mandarin one.
+    // spec: speech R7 R13
+    @Test(.enabled(if: hardware, "loads Parakeet and SenseVoice and transcribes 81 s of English and Mandarin; DELIA_HW_TESTS=1"))
+    func theChineseInACallIsRead() async throws {
+        let models = try modelsDir(), config = try speechConfig()
+        let shared = try ModelManifest(json: Data(contentsOf: checkout.appending(path: "shared/config/models.json")))
+        let chinese = SenseVoice(modelsDir: models, config: config, manifest: shared)
+        let engine = try ParakeetEngine.load(modelsDir: models, config: config, manifest: try modelManifest(), chinese: chinese)
+        let english = try readWav(fixtures.appending(path: "librispeech-6930-75918.wav")), turn = seconds(english.count)
+        let mandarin = try readWav(fixtures.appending(path: "fleurs-zh.wav"))
+        try #require(await chinese.read(Array(mandarin.prefix(samples(5)))) != nil, "the set \(config.chinese.set) is installed and loads")
+        let words = try #require(await transcribe(english + mandarin, with: engine), "every chunk decodes")
+        for (name, allowed, said) in [("librispeech-6930-75918", 0.06, words.filter { $0.start < turn }), ("fleurs-zh", 0.10, words.filter { $0.start >= turn })] {
+            let reference = normalizedWords(try String(contentsOf: fixtures.appending(path: name + ".txt"), encoding: .utf8))
+            let share = Double(wordDistance(reference, normalizedWords(text(said)))) / Double(reference.count)
+            print(text(said))
+            print("\(name): \(String(format: "%.2f", share * 100)) % of \(reference.count) wrong")
+            #expect(share <= allowed, "\(name): \(share * 100) % is over \(allowed * 100) %")
+        }
     }
 
     // The rejected diagnostic FluidAudio adapter, from a models folder that holds its snapshot by hand: no manifest

@@ -43,7 +43,8 @@ struct AccessibilityNode: Equatable {
         guard !done, let node = element as? NSObject, depth < 40 else { return }
         // A form's control can be titled by a text beside it, which VoiceOver reads as its label.
         let titled = (attribute(node, "accessibilityTitleUIElement") as? NSObject).flatMap { attribute($0, "accessibilityValue") as? String }
-        let label = [attribute(node, "accessibilityLabel") as? String, attribute(node, "accessibilityTitle") as? String, titled]
+        let title = attribute(node, "accessibilityTitle") // a menu's is an attributed string
+        let label = [attribute(node, "accessibilityLabel") as? String, title as? String ?? (title as? NSAttributedString)?.string, titled]
             .compactMap { $0 }.first { !$0.isEmpty } ?? ""
         let value = attribute(node, "accessibilityValue").map { String(describing: $0) } ?? ""
         let found = AccessibilityNode(depth: depth, role: attribute(node, "accessibilityRole") as? String ?? "?", label: label, value: value,

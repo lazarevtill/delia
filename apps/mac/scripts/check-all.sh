@@ -24,9 +24,11 @@ swift_test apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
 # The tests that time the main actor, catch an animation frame or wait for one layout's callback or a view's teardown run alone, after the rest:
 # beside them, the other tests hold the main actor and they miss their moment. Both passes use one build.
+# The rest run at most 8 at a time: a test's time limit counts from its start, and over a thousand started at once wait their turn on
+# the one main actor longer than that.
 timing='leavingOrCoveringTheIslandWhileItSpringsOpenEndsItsWork|theRestingIslandTakesOnlyThePointerOverItsShape|settingsSavesRunOffTheMainActorInOrder|theRestingCardsMicrophoneReadEndsWithTheCard|aPlanAcrossThreeHundredCallsIsTimed|searchingALargeLibraryNeverHoldsTheMainActor|renderedTranscriptMeasuresItsLazyRows|aTranscriptViewTakenDownIsFreed'
 # A test process that ends early, also with status 0, prints no run summary, so each pass's summary is required too.
-passed=$(python3 apps/mac/scripts/check-capture-controller.py --skip "$timing" --then --filter "$timing" 2>&1 | tee /dev/stderr \
+passed=$(python3 apps/mac/scripts/check-capture-controller.py --experimental-maximum-parallelization-width 8 --skip "$timing" --then --filter "$timing" 2>&1 | tee /dev/stderr \
     | grep -cE "Test run with [1-9][0-9]* tests? .*passed" || true)
 test "$passed" -eq 2
 if [ "$(xcodegen --version)" != "Version: $xcodegen_version" ]; then

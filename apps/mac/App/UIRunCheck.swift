@@ -1487,7 +1487,10 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try await until("brief-button") { nodes().contains { $0.role == "AXButton" && $0.label == S.briefLabel(review) } }
         try require(pressAccessibilityElement(w, label: S.briefLabel(review)), "brief-open")
-        try await until("brief-line") { ask.plans[scope]?.ids == [call] && shows(S.briefStaysMac("1"), S.briefSend(), S.briefClose()) }
+        try await until("brief-line") {
+            guard let plan = ask.plans[scope], plan.ids == [call] else { return false }
+            return shows(S.briefStaysMac("1"), askNames(plan), S.briefSend(), S.briefClose())
+        }
         guard let plan = ask.plans[scope], plan.target == .onThisMac else { throw UICheckFailure.step("brief-plan") }
         let before = model.requests.count
         try require(pressAccessibilityElement(w, label: S.briefSend()), "brief-send")
@@ -1511,7 +1514,7 @@ struct UICheckConfig: Decodable {
     /// takes it. The page must list the four under their days' headers, latest first, Brief named with its title on the two
     /// that have not ended, Record only on the one under way, one Open note on the recorded one, whose press opens its note,
     /// and none on the others; VoiceOver reads each row with its time, its title and, for the recorded one, Recorded. The
-    /// window coming back reads once more. Taken back to not asked, it says the meetings show once Delia may read the calendar,
+    /// window coming back reads once more. As this month, it must have each day, today's with the meeting under way. Taken back to not asked, it says the meetings show once Delia may read the calendar,
     /// with Show my meetings, and asks nothing by itself; Show my meetings asks the stand-in, which answers at once, and the
     /// meetings come back. Refused, it says so with Open System Settings, whose press reaches the link seam, which opens
     /// nothing. Record is never pressed.
@@ -1568,6 +1571,18 @@ struct UICheckConfig: Decodable {
         calendar.windowOnScreen = false; calendar.windowOnScreen = true // the window comes back
         try await until("meetings-reread") { pageReads() == reads + 1 }
         try await sized(w, "meetings", wide: true)
+        // This month by day (calendar R16), then the list again.
+        let month = MeetingMonth(day: localDay(.now))
+        calendar.pageMonth = month
+        try await until("meetings-month") {
+            let days = nodes().filter { $0.identifier == "external.meeting-day" }.map(\.label)
+            return days.count == month?.days(firstDay: 1).days.count && days.contains { $0.contains(S.notesDayToday()) && $0.contains(current) }
+                && buttons().contains(S.calendarMeetingRecord(current))
+        }
+        await frame(w)
+        try windowImage(w).write(to: report.appending(path: "meetings-month.png"))
+        calendar.pageMonth = nil
+        try await until("meetings-list-again") { !nodes().contains { $0.identifier == "external.meeting-day" } && texts().contains(coming) && buttons().contains(S.islandOpen()) }
         try require(pressAccessibilityElement(w, label: S.islandOpen()), "meetings-open-note")
         try await until("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
         // Not asked, then refused: one sentence with its one button, which only a click presses.

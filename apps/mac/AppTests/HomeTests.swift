@@ -226,6 +226,7 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Weekly sync")))
         try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")) && enabled(window, S.briefSend()) == true }
         #expect(ask.plans[.brief(sync)]?.ids == [note.header.id])
+        #expect(UIRunCheckRules.shows(accessibilityNodes(window), askNames(try #require(ask.plans[.brief(sync)]))), "the calls Send would carry")
         #expect(pressAccessibilityElement(window, label: S.briefLabel("Planning")))
         try await until { UIRunCheckRules.shows(accessibilityNodes(window), S.briefNone()) && ask.plans[.brief(sync)] == nil }
         #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.briefStaysMac("1")), "one row at a time")
@@ -449,20 +450,91 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(recordedNotes([]).isEmpty)
     }
 
+    // spec: calendar R16: a call no listed meeting has is a row of its own, with its own people: one with no meeting file, one
+    // from a meeting not listed, one that failed; never one a listed meeting has, one still recording, a draft or one before the
+    // days listed, which Show earlier calls lists from `days` whole days before the newest of them
+    @Test func aCallNoListedMeetingHasIsARowOfItsOwn() {
+        func header(_ id: String, at start: Int64, _ status: NoteStatus = .ready, ended: Bool = true) -> NoteHeader {
+            var header = NoteHeader(id: id, title: "Call " + id, startMs: start, startLocal: "2026-11-18 09:00")
+            header.status = status; header.endMs = ended ? start + 60_000 : nil
+            return header
+        }
+        let listed = MeetingFile(attendees: ["Ana Ruiz"], event: MeetingEvent(id: "weekly:9000", startMs: 9000, endMs: 10_000))
+        let moved = MeetingFile(attendees: ["Bob Lee"], event: MeetingEvent(id: "gone:1", startMs: 1, endMs: 2))
+        let notes = [header("live", at: 9500, .recording, ended: false), header("listed", at: 9000), header("moved", at: 8000), header("failed", at: 7000, .failed),
+                     header("draft", at: 6500, ended: false), header("old", at: 100)]
+        let own = ownCalls(notes, files: ["listed": listed, "moved": moved], meetings: ["weekly:9000"], fromMs: 5000)
+        #expect(own.map(\.note) == ["moved", "failed"] && own.map(\.row.id) == ["note/moved", "note/failed"])
+        #expect(own[0].row.attendees == ["Bob Lee"] && own[0].row.title == "Call moved" && own[0].row.startMs == 8000 && own[0].row.endMs == 68_000)
+        #expect(earlierCalls(notes, fromMs: 5000, days: 0) == meetingsPageRange(nowMs: 100, pastDays: 0, aheadDays: 0).fromMs)
+        #expect(earlierCalls(notes, fromMs: 100, days: 30) == nil)
+    }
+
+    // spec: calendar R16: without the calendar the page lists the calls that took place, with Open note and Edit people, which
+    // opens and closes the call's people under its row, and Show earlier calls goes past the page's days
+    @Test(.timeLimit(.minutes(1))) func withoutTheCalendarThePageListsTheCallsWithTheirPeople() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, now = nowMs(), day: Int64 = 86_400_000
+        runtime.calendarSource.set(permission: .refused)
+        runtime.calendar.start()
+        for (title, start) in [("Release", now - day), ("Long ago", now - 80 * day)] {
+            var note = try await store.create(startMs: start, title: title, startLocal: "2026-11-18 09:00", status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = start + 42 * calendarMinute
+            runtime.library.noteChanged(try await store.save(note))
+            _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: ["Ana Ruiz"]) }
+        }
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func buttons() -> [String] { accessibilityNodes(window).filter { $0.role == "AXButton" }.map(\.label) }
+        func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+        try await waitUntil { shows("Release") && buttons().contains(S.meetingsEarlier()) }
+        #expect(shows(S.calendarRefusedMac()) && !shows("Long ago") && !shows(S.calendarMeetingsReading()) && !shows(S.meetingsNoCalls()))
+        #expect(shows(callLength(startMs: now - day, endMs: now - day + 42 * calendarMinute)) && shows("Ana Ruiz"))
+        #expect(!buttons().contains(S.briefLabel("Release")) && !buttons().contains(S.calendarMeetingRecord("Release")))
+        #expect(pressAccessibilityElement(window, label: S.meetingsPeopleLabel("Release")))
+        try await waitUntil { shows(S.peopleAdd()) }
+        #expect(pressAccessibilityElement(window, label: S.meetingsPeopleLabel("Release")))
+        try await waitUntil { !shows(S.peopleAdd()) }
+        #expect(pressAccessibilityElement(window, label: S.meetingsEarlier()))
+        try await waitUntil { shows("Long ago") }
+        #expect(!buttons().contains(S.meetingsEarlier()), "nothing older")
+    }
+
+    // spec: calendar R16: the month shows each day with its meetings' and calls' titles, today picked, whose rows follow it; a
+    // day picked shows its own rows, or that it has none, and another month picks none
+    @Test(.timeLimit(.minutes(1))) func theMonthShowsItsDaysAndThePickedDaysRows() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), now = nowMs(), today = localDay(.now), month = try #require(MeetingMonth(day: today))
+        let days = month.days(firstDay: 1).days, other = days[days[0] == today ? 1 : 0]
+        try await allowCalendar(runtime, [calendarMeeting("daily", "Daily", start: now, end: now + calendarMinute)])
+        runtime.ui.meetingsMonth = true
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func labels(_ identifier: String) -> [String] { accessibilityNodes(window).filter { $0.identifier == identifier }.map(\.label) }
+        func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+        try await waitUntil { labels("external.meeting-row").count == 1 }
+        let cells = labels("external.meeting-day")
+        #expect(cells.count == days.count && cells.filter { $0.contains("Daily") }.count == 1 && shows(monthShown(month)))
+        #expect(cells.first { $0.contains("Daily") }?.hasPrefix(monthDayShown(today) + ", " + S.notesDayToday()) == true)
+        #expect(pressAccessibilityElement(window, label: monthDayShown(other)))
+        try await waitUntil { shows(S.meetingsDayNone()) && labels("external.meeting-row").isEmpty }
+        #expect(pressAccessibilityElement(window, label: S.meetingsMonthNext()))
+        try await waitUntil { runtime.calendar.pageMonth == month.stepped(1) && shows(monthShown(month.stepped(1))) && !shows(S.meetingsDayNone()) }
+        #expect(!labels("external.meeting-day").contains { $0.contains("Daily") })
+    }
+
     // spec: calendar R16: a scan of the notes' meeting files reads them one at a time and stops between files once its task is
     // cancelled, reading no more; one not cancelled reads them all
     @Test func aCancelledScanReadsNoMoreFiles() async {
-        let read = Shared<[String]>([])
+        let read = Shared<[String]>([]), file = MeetingFile(attendees: ["Ana Ruiz"])
         let stopped = await Task {
-            scanRecordedNotes(["n1", "n2", "n3", "n4"]) { id in
+            scanMeetingFiles(["n1", "n2", "n3", "n4"]) { id in
                 read.value.append(id)
                 if id == "n2" { withUnsafeCurrentTask { $0?.cancel() } } // the page left as this file is read
-                return MeetingEvent(id: "weekly:1000", startMs: 1000, endMs: 2000)
-            }
+                return file
+            }?.map(\.note)
         }.value
         #expect(stopped == nil && read.value == ["n1", "n2"])
-        let whole = await Task { scanRecordedNotes(["n1", "n2"]) { _ in MeetingEvent(id: "weekly:1000", startMs: 1000, endMs: 2000) } }.value
-        #expect(whole == ["weekly:1000": ["n1", "n2"]])
+        let whole = await Task { scanMeetingFiles(["n1", "n2", "n3"]) { $0 == "n2" ? nil : file }?.map(\.note) }.value
+        #expect(whole == ["n1", "n3"], "one that does not read is left out")
     }
 
     // spec: calendar R16: VoiceOver reads each row with its time, its title and, when a note recorded it, that it was recorded
@@ -476,9 +548,9 @@ private func todaysMeetings() -> [RawEvent] {
     // spec: calendar R16: the page lists the user's meetings of its days under their days' headers, latest day first; Brief,
     // named with its title, on every meeting under way or coming, also past Home's day, where it reaches the brief with that
     // meeting; Record only on one under way or today, which records it and names the note after it; Open note on a meeting a
-    // note recorded, only the occurrence it recorded, which opens it, and none for a note in the Trash or a meeting file that
-    // does not read, which leave the row as it is; no button on a past meeting with none; declined, all-day and another person's
-    // meetings stay off. Leaving the page, it is hidden
+    // note recorded, only the occurrence it recorded, which opens it, and none for a note in the Trash, which leaves the row as
+    // it is; a call with no meeting listed, or whose meeting file does not read, is a row of its own; no button on a past meeting
+    // with none; declined, all-day and another person's meetings stay off. Leaving the page, it is hidden
     @Test(.timeLimit(.minutes(1))) func eachMeetingOffersItsNotesOrBriefAndRecordToday() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store, ask = runtime.ask
@@ -522,15 +594,16 @@ private func todaysMeetings() -> [RawEvent] {
         runtime.ui.windowOpen = true // a brief's plan is read only while the window is open
         let window = try await meetingsWindow(runtime); defer { window.close() }
         func buttons() -> [String] { accessibilityNodes(window).filter { $0.role == "AXButton" }.map(\.label) }
-        try await waitUntil { buttons().contains(S.islandOpen()) && buttons().contains(S.calendarMeetingRecord("Daily")) }
+        try await waitUntil { buttons().contains(S.meetingsPeopleLabel("Weekly sync")) && buttons().contains(S.calendarMeetingRecord("Daily")) }
         let all = accessibilityNodes(window), texts = all.map { $0.label.isEmpty ? $0.value : $0.label }
-        #expect(buttons().filter { $0 == S.islandOpen() }.count == 1, "only the occurrence the note recorded")
+        #expect(buttons().filter { $0 == S.islandOpen() }.count == 3, "the occurrence the note recorded, and the two calls of their own")
+        #expect(buttons().filter { $0 == S.meetingsPeopleLabel("Weekly sync") }.count == 1, "only the occurrence the note recorded")
         #expect(buttons().contains(S.briefLabel("Planning")) && !buttons().contains(S.calendarMeetingRecord("Planning")), "Brief alone after today")
         #expect(buttons().contains(S.briefLabel("Daily")) && enabled(window, S.calendarMeetingRecord("Daily")) == true)
         #expect(!buttons().contains { [S.calendarMeetingRecord("Retro"), S.briefLabel("Retro"), S.calendarMeetingRecord("Weekly sync")].contains($0) })
         for title in ["Holiday", "Their one to one", "Declined review"] { #expect(!UIRunCheckRules.shows(all, title), "\(title)") }
         let rows = all.filter { $0.identifier == "external.meeting-row" }.map(\.label)
-        #expect(rows.count == 5 && rows.filter { $0.hasSuffix(S.meetingsRecorded()) }.count == 1)
+        #expect(rows.count == 7 && rows.filter { $0.hasSuffix(S.meetingsRecorded()) }.count == 1)
         #expect(rows.first { $0.hasSuffix(S.meetingsRecorded()) }?.contains("Weekly sync") == true)
         let order = ["Planning", "Daily", "Retro", "Weekly sync"].compactMap { title in texts.firstIndex(of: title) }
         #expect(order.count == 4 && order == order.sorted(), "the coming day first, then today, then the past, latest first")
@@ -544,7 +617,7 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(pressAccessibilityElement(window, label: S.calendarMeetingRecord("Daily")))
         try await waitUntil { recorded.count == 1 }
         #expect(fromPage == [true] && runtime.recording.takeEvent(recorded[0], nil, now)?.title == "Daily")
-        #expect(pressAccessibilityElement(window, label: S.islandOpen()))
+        #expect(pressAccessibilityElement(window, label: S.islandOpen(), after: "Weekly sync"))
         try await waitUntil { runtime.library.selection == .note(weekly) && !runtime.calendar.pageShown }
     }
 

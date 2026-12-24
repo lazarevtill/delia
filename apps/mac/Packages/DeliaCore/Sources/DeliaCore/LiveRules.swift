@@ -96,7 +96,7 @@ public func liveLines(_ words:[LiveWord],source:CaptureSource,parameters p:Trans
     for item in words {
         let w=item.word,start=Int64((w.start*1000).rounded()),end=Int64((w.end*1000).rounded())
         if !item.lineStart,let last=lines.last,Double(start-last.endMs)/1000<p.pauseSeconds,Double(end-last.startMs)/1000<p.maxLineSeconds {
-            lines[lines.count-1].endMs=end;lines[lines.count-1].text += " "+w.text
+            lines[lines.count-1].endMs=end;pushWord(&lines[lines.count-1].text,w.text)
         } else {
             lines.append(NoteLine(id:"live-"+source.rawValue+"-"+String(item.id),speaker:source == .microphone ? "me":"others",startMs:start,endMs:end,text:w.text))
         }

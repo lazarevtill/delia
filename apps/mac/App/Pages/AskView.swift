@@ -44,9 +44,8 @@ struct AskPlanKey: Equatable {
 }
 
 /// R3, R5, R6: the line under the field, before any click: where the question goes and what goes with it, and how many calls
-/// stay out; across calls the calls follow it, one to a line, by their titles and starts (`askNames`); one call is named as a
-/// whole, with that its transcript stays out when it goes by its summary alone; a brief names the earlier calls with the
-/// meeting's people as a whole, never a list of their parts.
+/// stay out; across calls and for a brief the calls follow it, one to a line, by their titles and starts (`askNames`); one call
+/// is named as a whole, with that its transcript stays out when it goes by its summary alone.
 func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     let count = String(plan.ids.count)
     let sends = switch (scope, plan.target) {
@@ -162,7 +161,7 @@ struct AskView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(sentences[0])
                 // The calls' titles are the user's words, not Delia's.
-                if scope == .calls { Text(askNames(plan)).accessibilityIdentifier("external.ask-calls") }
+                if scope == .calls || scope.isBrief { Text(askNames(plan)).accessibilityIdentifier("external.ask-calls") }
             }
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(sentences.dropFirst(), id: \.self) { Text($0) }

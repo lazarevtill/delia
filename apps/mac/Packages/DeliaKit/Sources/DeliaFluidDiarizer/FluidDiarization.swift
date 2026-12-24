@@ -87,7 +87,7 @@ func loadOfflineModels(_ root: URL, predict:(MLModel,MLFeatureProvider) throws->
         parts.append(mergingFragments(turns,parameters:.init(longest:p.fragmentLongestSeconds,total:p.fragmentTotalSeconds,share:p.fragmentShare)))
         await progress(chunk.offset+chunk.count,total)
     }
-    return linkingParts(parts,similarity:p.linkSimilarity)
+    return mergingAlike(linkingParts(parts,similarity:p.linkSimilarity),similarity:p.mergeSimilarity)
 }
 
 public struct FluidDiarizationEngine:DiarizationEngine {

@@ -25,6 +25,9 @@ public actor ParakeetEngine: SpeechEngine {
     private let minDecodeSamples: Int
     private let lastWord: Double
     private let manager: AsrManager
+    /// R13: what reads Chinese, and when it is asked; none for the benches and the tests of the engine's own set.
+    private let chinese: SenseVoice?
+    private let chineseRules: ChineseRules
 
     /// Swift initializes this once, synchronously and thread-safely. These are Delia's only writes to FluidAudio's
     /// process-wide settings; its hub's backing storage is nonisolated(unsafe), so loaders must never rewrite it.
@@ -60,16 +63,16 @@ public actor ParakeetEngine: SpeechEngine {
     }
 
     /// Parakeet from `modelsDir/<set>/`, after the set's presence check (R6), loaded with `loadLocal` and
-    /// FluidAudio's hub offline, so FluidAudio never downloads.
-    public static func load(modelsDir: URL, config: SpeechConfig, manifest: ModelManifest) throws -> ParakeetEngine {
-        try load(modelsDir: modelsDir, config: config, manifest: manifest, loadModels: { dir, version in
+    /// FluidAudio's hub offline, so FluidAudio never downloads. With `chinese`, that model reads the Chinese in a call (R13).
+    public static func load(modelsDir: URL, config: SpeechConfig, manifest: ModelManifest, chinese: SenseVoice? = nil) throws -> ParakeetEngine {
+        try load(modelsDir: modelsDir, config: config, manifest: manifest, chinese: chinese, loadModels: { dir, version in
             try AsrModels.loadLocal(from: dir, version: version, encoderPrecision: .int8)
         })
     }
 
     /// The loader seam lets tests observe privacy settings at the dependency boundary without real models.
     static func load(
-        modelsDir: URL, config: SpeechConfig, manifest: ModelManifest,
+        modelsDir: URL, config: SpeechConfig, manifest: ModelManifest, chinese: SenseVoice? = nil,
         loadModels: (URL, AsrModelVersion) throws -> AsrModels
     ) throws -> ParakeetEngine {
         let (version, set) = try variant(config)
@@ -83,14 +86,17 @@ public actor ParakeetEngine: SpeechEngine {
         }
         return ParakeetEngine(
             manager: AsrManager(config: .default, models: models), chunkPlan: config.chunkPlan(.parakeet),
-            minDecodeSamples: config.minDecodeSamples(.parakeet), lastWord: config.lastWordSeconds)
+            minDecodeSamples: config.minDecodeSamples(.parakeet), lastWord: config.lastWordSeconds,
+            chinese: chinese, chineseRules: config.chinese)
     }
 
-    private init(manager: AsrManager, chunkPlan: ChunkPlan, minDecodeSamples: Int, lastWord: Double) {
+    private init(manager: AsrManager, chunkPlan: ChunkPlan, minDecodeSamples: Int, lastWord: Double, chinese: SenseVoice?, chineseRules: ChineseRules) {
         self.manager = manager
         self.chunkPlan = chunkPlan
         self.minDecodeSamples = minDecodeSamples
         self.lastWord = lastWord
+        self.chinese = chinese
+        self.chineseRules = chineseRules
     }
 
     public func decode(_ samples: [Float], at offset: Double) async -> [TimedWord]? {
@@ -108,7 +114,10 @@ public actor ParakeetEngine: SpeechEngine {
             log.error("Parakeet gave no result for a chunk")
             return nil
         }
-        return Self.words(from: result.tokenTimings ?? [], at: offset, length: seconds(samples.count), lastWord: lastWord)
+        let timings = result.tokenTimings ?? []
+        guard let chinese else { return Self.words(from: timings, at: offset, length: seconds(samples.count), lastWord: lastWord) }
+        let reading = SpeechReading(tokens: timings.map(\.token), times: timings.map(\.startTime), confidence: timings.map(\.confidence))
+        return await wordsWithChinese(reading, chunk: samples, offset: offset, lastWord: lastWord, chineseRules) { await chinese.read($0) }
     }
 
     /// Tail recovery preserves the input origin; no retry offset is added to the returned token times.

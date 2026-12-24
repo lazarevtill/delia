@@ -173,8 +173,9 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             if let candidate { dir = try DataDir.at(candidate) }
             else { dir = try DataDir.system(identifier: app.identifier) }
             // A check launch's notes go to a Trash in its own data folder, never the user's.
-            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
-                : try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes, trashItem: checkTrash(dir.root))
+            let limit = config.mac.headerLimitBytes, liveSave = config.live.saveSeconds
+            let store = candidate == nil ? try NoteStore(dir: dir, headerLimit: limit, liveSaveSeconds: liveSave)
+                : try NoteStore(dir: dir, headerLimit: limit, liveSaveSeconds: liveSave, trashItem: checkTrash(dir.root))
             let appSettings = AppSettings(dir: dir)
             let settingsWork = SettingsWork()
             let people = NotePeople(store: store, limits: peopleLimits, work: settingsWork)
@@ -196,17 +197,18 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             // Transcription comes after capture's composition and reads only bundled settings; Record never waits for it.
             let settings: TranscriptionSettings = try bundled("transcription-mac")
             guard let speech = Bundle.main.url(forResource: "speech", withExtension: "json"),
-                  let manifest = Bundle.main.url(forResource: "models-mac", withExtension: "json") else { throw StartupFailure.checkConfiguration }
+                  let manifest = Bundle.main.url(forResource: "models-mac", withExtension: "json"),
+                  let sharedModels = Bundle.main.url(forResource: "models", withExtension: "json") else { throw StartupFailure.checkConfiguration }
             let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
-                settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), transfer: bundled("net"),
+                settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), sharedModels: Data(contentsOf: sharedModels), transfer: bundled("net"),
                 storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
             // Before launch recovery queues a run: the notes left unfinished take the saved vocabulary too (vocabulary R3).
             let vocabulary = VocabularySettings(dir: dir, limits: vocabularyLimits, taken: { transcription.coordinator.vocabulary = $0 })
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()
             let notesConfig: NotesConfig
             do { notesConfig = try bundled("notes") } catch { throw StartupFailure.checkConfiguration }
-            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0, notesConfig.trashNamed > 0 else { throw StartupFailure.checkConfiguration }
-            library.undoMs = notesConfig.deleteUndoMs; library.trashNamed = notesConfig.trashNamed
+            guard notesConfig.search.valid, notesConfig.deleteUndoMs > 0, notesConfig.trashNamed > 0, notesConfig.paragraphChars > 0 else { throw StartupFailure.checkConfiguration }
+            library.undoMs = notesConfig.deleteUndoMs; library.trashNamed = notesConfig.trashNamed; library.paragraphChars = notesConfig.paragraphChars
             let search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) }, summary: { store.readSummary($0) },
                                     meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })
             let timings: AppTimings = try bundled("mac-capture-checks")
@@ -345,6 +347,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             island.promptMs = detectionConfig.promptSeconds * 1000
             connectPrompt(island, detection: detection)
             connectCall(detection, transcription: transcription, coordinator: transcription.coordinator, auto: auto, onThisMac: onThisMac) // recording R45
+            if !checkLaunch { Task { await transcription.chinese.start() } } // speech R14
             // Only a launch that is no check launch makes the real calendar; every check launch reads the stand-in.
             let calendar = CalendarWatch(source: calendarSource(launch: ProcessInfo.processInfo.arguments) { EventKitSource() }, config: calendarConfig,
                                          mac: calendarMac, notifications: .system(), now: { nowMs() },

@@ -65,12 +65,14 @@ public struct CalendarConfig: Sendable, Decodable {
         public init(maxValueChars: Int) { self.maxValueChars = maxValueChars }
     }
     public var leadMinutes, overrunMinutes, headsUpMinutes, windowHours, maxEvents, maxAttendees: Int
+    /// How many meetings a day of the Meetings page's month names, the last line saying how many more (R16).
+    public var dayRows: Int
     public var conferenceHosts: [String]
     public var link: Link
-    public init(leadMinutes: Int, overrunMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, conferenceHosts: [String],
+    public init(leadMinutes: Int, overrunMinutes: Int, headsUpMinutes: Int, windowHours: Int, maxEvents: Int, maxAttendees: Int, dayRows: Int, conferenceHosts: [String],
                 link: Link) {
         self.leadMinutes = leadMinutes; self.overrunMinutes = overrunMinutes; self.headsUpMinutes = headsUpMinutes; self.windowHours = windowHours
-        self.maxEvents = maxEvents; self.maxAttendees = maxAttendees; self.conferenceHosts = conferenceHosts; self.link = link
+        self.maxEvents = maxEvents; self.maxAttendees = maxAttendees; self.dayRows = dayRows; self.conferenceHosts = conferenceHosts; self.link = link
     }
 }
 
@@ -324,3 +326,35 @@ extension CalendarRules {
         max(nowMs + Int64(windowHours) * 3_600_000, nextMidnightMs + Int64(marginMinutes) * 60_000)
     }
 }
+
+/// R16: a month of the Meetings page's calendar, of the Gregorian calendar as a note's start is written (note R21).
+public struct MeetingMonth: Sendable, Hashable {
+    public let year: Int, month: Int
+    /// The month of a local day, `YYYY-MM-DD`; nil for any other text.
+    public init?(day: String) {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count >= 2, (1...12).contains(parts[1]) else { return nil }
+        self.init(months: parts[0] * 12 + parts[1] - 1)
+    }
+    private init(months: Int) { year = months / 12; month = months % 12 + 1 }
+    /// The month `by` months after it, before it when negative.
+    public func stepped(_ by: Int) -> MeetingMonth { MeetingMonth(months: year * 12 + month - 1 + by) }
+    /// From the start of its first local day in `zone` to the end of its last.
+    public func range(zone: TimeZone = .current) -> (fromMs: Int64, toMs: Int64) {
+        (Int64(start(zone).timeIntervalSince1970 * 1000), Int64(stepped(1).start(zone).timeIntervalSince1970 * 1000))
+    }
+    /// Its days, `YYYY-MM-DD`, and how many days of its first week, which starts on `firstDay` (`weekStart`), come before them.
+    public func days(firstDay: Int) -> (lead: Int, days: [String]) {
+        let calendar = Self.calendar(.gmt), first = start(.gmt)
+        let count = calendar.dateComponents([.day], from: first, to: stepped(1).start(.gmt)).day ?? 0
+        let lead = (weekStart(calendar.component(.weekday, from: first)) - firstDay + 7) % 7
+        return (lead, (0..<count).map { String(format: "%04d-%02d-%02d", year, month, $0 + 1) })
+    }
+    private func start(_ zone: TimeZone) -> Date {
+        let calendar = Self.calendar(zone), noon = calendar.date(from: DateComponents(year: year, month: month, day: 1, hour: 12)) ?? .distantPast
+        return calendar.startOfDay(for: noon) // also where the clocks change at midnight
+    }
+    private static func calendar(_ zone: TimeZone) -> Calendar { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone; return calendar }
+}
+/// R16: a weekday as Foundation counts it, 1 for Sunday to 7 for Saturday, as Windows counts it: 1 for Monday to 7 for Sunday.
+public func weekStart(_ weekday: Int) -> Int { (weekday + 5) % 7 + 1 }

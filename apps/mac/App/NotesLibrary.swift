@@ -50,6 +50,8 @@ import Observation
     @ObservationIgnored var undoMs: Int?
     /// Note R17: the most notes the alert of moves that failed names by their titles (`trashNamed`); without it, every one.
     @ObservationIgnored var trashNamed = Int.max
+    /// Note R28: how many characters a paragraph of the transcript gets before a sentence's end ends it.
+    @ObservationIgnored var paragraphChars = Int.max
     /// The notice's wait for `undoMs`; a test holds it.
     @ObservationIgnored var wait: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .milliseconds($0)) }
     /// The notice's one timer, running only while the notice's time runs.
