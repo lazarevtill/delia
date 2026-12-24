@@ -116,8 +116,9 @@ Delia is designed to keep your conversations close to home.
 
 - **Audio and transcription:** recording and speech recognition take place on your
   own computer. Retained audio and notes are stored locally.
-- **Summaries:** the local summary engine is the default (on the PC on Windows
-  and Linux; Apple's on-device model on Mac). Availability depends on your device
+- **Summaries:** the local summary engine is the default (On this PC on Windows
+  and Linux; On this Mac on a Mac with 16 GB of memory or more, else Apple's
+  on-device model). Availability depends on your device
   and model readiness. You can turn off automatic summaries.
 - **Other AI services:** if you choose an external AI engine, it receives relevant
   transcript and note text when you request an answer or summary, and can receive

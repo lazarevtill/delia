@@ -170,21 +170,20 @@ private struct LevelRow: View {
     }
 }
 
-/// While Delia gets ready to write notes, one calm line with a thin bar; "Ready" once, which fades (setup R13).
+/// While Delia gets ready to write notes, one calm line with a thin bar; "Ready" once, which fades (setup R13); then the same line
+/// while On this Mac's file downloads (summary R30).
 private struct ReadyLineView: View {
     let runtime: AppRuntime
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let setup = runtime.setup
-        let line = readyLine(steps: setup.states, percent: { setup.percent($0) }, readyAtLaunch: setup.readyAtLaunch)
+        let line = readyLine(steps: setup.states, percent: { setup.percent($0) }, readyAtLaunch: setup.readyAtLaunch, faded: runtime.ui.readyFaded,
+                             summaries: runtime.onThisMac.percent)
         Group {
             switch line {
-            case .preparing(let done):
-                VStack(spacing: 8) {
-                    Text(S.homeGettingReady()).font(.callout).foregroundStyle(.secondary)
-                    ProgressView(value: done, total: 1).frame(width: 220).controlSize(.small).accessibilityLabel(S.homeGettingReady())
-                }
-            case .ready where !runtime.ui.readyFaded:
+            case .preparing(let done): progress(S.homeGettingReady(), done)
+            case .summaries(let percent): progress(S.summaryLocalPreparingMac(String(percent)), Double(percent) / 100)
+            case .ready:
                 Label(S.setupReady(), systemImage: "checkmark").font(.callout).foregroundStyle(.secondary)
                     .transition(.opacity)
                     .task {
@@ -192,11 +191,17 @@ private struct ReadyLineView: View {
                         do { try await Task.sleep(for: .milliseconds(runtime.mascot.presence.readyHideMs)) } catch { return }
                         withAnimation(reduceMotion ? nil : .easeOut(duration: Double(runtime.mascot.presence.readyFadeMs) / 1000)) { runtime.ui.readyFaded = true }
                     }
-            default:
+            case .hidden:
                 EmptyView()
             }
         }
         .frame(minHeight: 36, alignment: .top)
+    }
+    private func progress(_ text: String, _ done: Double) -> some View {
+        VStack(spacing: 8) {
+            Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            ProgressView(value: done, total: 1).frame(width: 220).controlSize(.small).accessibilityLabel(text)
+        }
     }
 }
 

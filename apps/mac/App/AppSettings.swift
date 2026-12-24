@@ -45,7 +45,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var retentionUnknown = false
     /// The webhook's format, nil for JSON (webhook R1); never its address, which only the Keychain holds.
     var webhookFormat: WebhookFormat?
-    /// The engine summaries are written by, nil for Apple's on-device model; an id no config names reads as that too
+    /// The engine summaries are written by, nil until one is chosen: On this Mac where it is listed, else Apple's on-device model
     /// (summary R12, `SummaryEngines`).
     var summaryEngine: String?
     /// Each server engine's address and AI as the user set them, by its id; one not set is the config's (summary R12).
@@ -60,7 +60,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// The entries of `summaryAuto` this version cannot read, as the JSON they parsed to: written back with that value through
     /// every save and off for their engine, until `setAuto` replaces one.
     private(set) var summaryAutoHeld: [String: HeldJSON] = [:]
-    /// The ready notes Apple's model still owes an automatic summary, in their queue order, kept across a quit; written only
+    /// The ready notes Apple's model or On this Mac still owes an automatic summary, in their queue order, kept across a quit; written only
     /// while there is one (summary R24, `SummaryAuto`).
     var summaryAutoWaiting: [String] = []
     init() {}
@@ -113,11 +113,9 @@ struct MacSettings: Codable, Equatable, Sendable {
         }
         // A value of another shape is none, never a file set aside.
         summaryAutoWaiting = (try? c.decodeIfPresent([String].self, forKey: .summaryAutoWaiting)) ?? []
-        // R25: Apple's switch turned off with nothing chosen turns On this Mac's off too, saved with the next save, so a switch the
-        // user turned off stays off whichever engine nothing chosen reads as.
-        if summaryEngine == nil, autoChoice(SummaryEngines.apple)?.on == false, autoChoice(SummaryEngines.delia) == nil {
-            setAuto(SummaryEngines.delia, AutoChoice(host: nil, on: false))
-        }
+        // R12: before On this Mac was the default, choosing Apple Intelligence, as Remove did, saved no engine but Apple's entry, and
+        // so did its switch: a file with that entry and no engine keeps Apple's model, saved with the next save.
+        if summaryEngine == nil, autoChoice(SummaryEngines.apple) != nil { summaryEngine = SummaryEngines.apple }
     }
     // Automatic is written as `"microphone": null`.
     func encode(to encoder: any Encoder) throws {
@@ -261,6 +259,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
         } else {
             saveSwitch = true
         }
+        // Which engine a lost file held is unknown, On this Mac's removal included, so none of its download starts unasked: Apple's
+        // model until the user chooses (summary R12, R30).
+        if loaded.summaryEngine == nil, loaded.retentionUnknown || !writable { loaded.summaryEngine = SummaryEngines.apple }
         value = loaded; self.writable = writable
         // Before any sweep can read it: the defaults with the audio choices unknown, so no later launch sweeps by the
         // defaults a broken file never chose.

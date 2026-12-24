@@ -380,6 +380,23 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
 /// The automatic summary in Settings: the caption under the picker, what goes by itself and to whom, from the saved engine, the
 /// switch under Test and a pause's lines; one window at a time.
 @MainActor @Suite(.serialized) struct AutomaticSummarySettingsTests {
+    // spec: summary R30: On this Mac's file, whose download starts with no click, is removed from Settings also halfway: pressed
+    // while it downloads, Remove stops it, deletes what came and chooses Apple Intelligence, which is saved
+    @Test(.timeLimit(.minutes(1))) func removeInSettingsEndsADownloadHalfway() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        runtime.onThisMac.listed = true
+        await runtime.onThisMac.load()
+        try await waitUntil { runtime.heldOnThisMac.downloading }
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await waitUntil { shows(window, onThisMacSentence(runtime.onThisMac)) && button(window, S.summaryLocalRemove()) != nil }
+        #expect(pressAccessibilityElement(window, label: S.summaryLocalRemove(), after: S.summarySettingsHeadingMac()))
+        try await waitUntil { runtime.heldOnThisMac.steps.last == "open" && !runtime.heldOnThisMac.downloading }
+        #expect(runtime.heldOnThisMac.steps.contains("cancel") && runtime.heldOnThisMac.steps.contains("remove"))
+        #expect(runtime.appSettings.value.summaryEngine == SummaryEngines.apple && !runtime.onThisMac.asked)
+        try await waitUntil { shows(window, S.summaryAppleStays()) && button(window, S.summaryLocalRemove()) == nil }
+    }
+
     // spec: summary R25: the switch shows for every engine, on for Apple's model, off and disabled for a server with no address
     @Test(.timeLimit(.minutes(1))) func theSwitchShowsForEveryEngineAndIsOnForApplesModel() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

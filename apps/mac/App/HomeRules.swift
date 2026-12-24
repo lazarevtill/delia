@@ -43,15 +43,18 @@ enum ReadyLine: Equatable {
     case preparing(Double)
     /// Everything became ready during this launch; the line says so once, then fades.
     case ready
+    /// On this Mac's file downloads, by its whole percent (summary R30).
+    case summaries(Int)
 }
 
 /// The quiet line under Record: getting ready while an automatic step runs or waits its turn, "Ready" when they all end
-/// during this launch, and nothing when they were ready at launch or one failed (its card says so).
-@MainActor func readyLine(steps: [(String, StepState)], percent: (String) -> Int?, readyAtLaunch: Bool) -> ReadyLine {
+/// during this launch, until it has `faded`; then, or at once when they were ready at launch, how far On this Mac's download is
+/// (`summaries`), and nothing without one or when a step failed (its card says so).
+@MainActor func readyLine(steps: [(String, StepState)], percent: (String) -> Int?, readyAtLaunch: Bool, faded: Bool = false, summaries: Int? = nil) -> ReadyLine {
     let automatic = steps.filter { !SetupController.permissionSteps.contains($0.0) }
     if automatic.contains(where: { if case .failed = $0.1 { true } else { false } }) { return .hidden }
     let finished = automatic.filter { $0.1 == .done || $0.1 == .skipped }.count
-    if finished == automatic.count { return readyAtLaunch ? .hidden : .ready }
+    if finished == automatic.count { return readyAtLaunch || faded ? summaries.map(ReadyLine.summaries) ?? .hidden : .ready }
     let partial = automatic.reduce(0.0) { sum, step in sum + (step.1 == .running ? Double(percent(step.0) ?? 0) / 100 : 0) }
     return .preparing((Double(finished) + partial) / Double(automatic.count))
 }

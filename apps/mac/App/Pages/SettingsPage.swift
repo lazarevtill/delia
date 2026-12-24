@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Settings, the standard macOS Settings window (⌘, and the app menu): Recording, the microphone and the call's sound
+/// Settings, the standard macOS Settings window (⌘, and the app menu): the version (setup R25); Recording, the microphone and the call's sound
 /// (recording R41) and meeting detection's switches (detection R6); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
 /// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Summaries, who writes them, and Templates
 /// (summary R12, R13, R19, R20); AI apps, its switch and each app's Connect and Copy (mcp R1); Hide filler words (fillers R2); Vocabulary
@@ -20,6 +20,9 @@ struct SettingsPage: View {
     }
     private func form(_ scroller: ScrollViewProxy) -> some View {
         Form {
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                Text(S.appName() + " " + version).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             Section(S.settingsRecording()) {
                 MicrophonePicker(runtime: runtime)
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
@@ -69,7 +72,6 @@ struct SettingsPage: View {
         // Taller than a laptop's screen in all, so it scrolls in a window that fits one, and can be made taller.
         .frame(minHeight: 420, idealHeight: 640)
         .onAppear {
-
             // A shortcut that could not be registered is tried again each time Settings shows.
             guard runtime.hotKeys.current == nil else { return }
             problem = runtime.installHotKey() ? nil : S.settingsShortcutInUse(runtime.recordShortcut.display)

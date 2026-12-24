@@ -4,7 +4,7 @@ The Mac's design to port On this PC to the Mac: `apps/mac/App`, `shared/config/l
 
 Design, 2026-12-03, for `main` at 2e779a61.
 
-**Status:** PR 1 (#264), PR 2 (#273) and PR 3 (#275) are done; PR 4, On this Mac by itself, and the owner's checks are open.
+**Status:** all four pull requests are done, the last as the owner's ruling at the end has it (On this Mac is the default, and its file downloads by itself once setup's speech downloads have ended). One change to ruling 1: a settings file with no engine but an entry of Apple's model, which an earlier choice of Apple Intelligence, a Remove or Apple's switch wrote, keeps Apple's model, so no update undoes such a choice. The owner's checks are open.
 
 ## Why
 
@@ -542,7 +542,7 @@ The owner's numbers from this PR settle the 16 GB values before any UI is built.
 4. **From the DMG:** Delia opened from the DMG, quarantined and ad-hoc signed, starts the program. With the macOS firewall on, no dialog shows.
 5. **Connection:** on an iPhone hotspot or in Low Data Mode the download waits, Download anyway goes, and a dropped Wi-Fi resumes from the `.part`.
 6. **Quit and crash:** Quit during a run leaves no `llama-server`. `kill -9` of Delia during a run leaves an orphan that the next launch ends.
-7. **The default:** the owner's own `settings.json` (no engine saved) shows On this Mac as the engine after PR 4, and its download starts with no click.
+7. **The default:** the owner's own `settings.json`, with no engine saved and no entry of Apple's model, shows On this Mac as the engine after PR 4, and its download starts with no click; with such an entry it keeps Apple Intelligence until On this Mac is chosen.
 
 ## Owner ruling, 2026-12-03 (binding, overrides ruling 4's "When" and PR 4's trigger)
 

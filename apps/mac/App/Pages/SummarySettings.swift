@@ -1,5 +1,5 @@
 // Spec: docs/specs/summary.md
-// Settings' Summaries (R12, R13, R16, R25, R26): who writes summaries, Apple Intelligence on this Mac first, then Claude and ChatGPT,
+// Settings' Summaries (R12, R13, R16, R25, R26): who writes summaries, On this Mac first where it is listed, Apple Intelligence, then Claude and ChatGPT,
 // then the user's own AI servers; for Apple's model, that nothing is sent and its state when it is not ready; for another,
 // what it gets and when, its address and AI under Advanced, closed for Claude and ChatGPT, its key, which is never shown
 // back, with one Save, Get a key for Claude and ChatGPT, and Remove key; and Test, with what it sends, whether it works or
@@ -232,12 +232,22 @@ struct OnThisMacLine: View {
                 ProgressView(value: Double(done), total: Double(max(total, 1))).accessibilityLabel(onThisMacSentence(local))
             }
             switch line {
-            case .ready:
-                if settings { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await local.remove() } } }
-            case .metered: Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
-            case .idle, .space, .interrupted, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
-            case .running, .call: EmptyView()
+            // Also before the file is whole, as its download started unasked and its part can take gigabytes.
+            case .ready, .running, .call: if settings { remove }
+            case .metered:
+                HStack {
+                    Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
+                    if settings { remove }
+                }
+            case .interrupted:
+                HStack {
+                    Button(S.summaryLocalDownload()) { local.download() }
+                    if settings { remove }
+                }
+            case .idle, .space, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
+            case .waiting: EmptyView()
             }
         }
     }
+    private var remove: some View { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await runtime.onThisMac.remove() } } }
 }

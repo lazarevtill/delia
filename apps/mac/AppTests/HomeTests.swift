@@ -81,6 +81,19 @@ private func steps(_ states: [String: StepState]) -> [(String, StepState)] {
     #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: false) == .hidden)
 }
 
+// spec: setup R13, summary R30: On this Mac's download shows in the same line, only once setup's own line is over: after "Ready"
+// faded, or at once at a launch that was ready; never over a failed step's card
+@MainActor @Test func onThisMacsDownloadShowsOnceSetupsLineIsOver() {
+    let running = steps(["model-parakeet": .running, "load-parakeet": .pending]), done = steps([:])
+    #expect(readyLine(steps: running, percent: { _ in nil }, readyAtLaunch: false, summaries: 40) == .preparing(4.0 / 6))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, summaries: 40) == .ready)
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, faded: true, summaries: 40) == .summaries(40))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: true, summaries: 40) == .summaries(40))
+    #expect(readyLine(steps: done, percent: { _ in nil }, readyAtLaunch: false, faded: true) == .hidden)
+    let failed = steps(["load-parakeet": .failed(S.setupFailModelOpen())])
+    #expect(readyLine(steps: failed, percent: { _ in nil }, readyAtLaunch: true, summaries: 40) == .hidden)
+}
+
 // spec: setup R13: closing the main window while Settings is open keeps Delia in the Dock, and closing the last one leaves it
 @MainActor @Test func theDockStaysWhileTheMainWindowOrSettingsIsOpen() {
     func titled() -> NSWindow {
@@ -619,6 +632,28 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(fromPage == [true] && runtime.recording.takeEvent(recorded[0], nil, now)?.title == "Daily")
         #expect(pressAccessibilityElement(window, label: S.islandOpen(), after: "Weekly sync"))
         try await waitUntil { runtime.library.selection == .note(weekly) && !runtime.calendar.pageShown }
+    }
+
+    // spec: calendar R16, people R3: the people of a recorded meeting's one note stand in place of the calendar's, also once the
+    // user removed them all, so nobody removed comes back
+    @Test(.timeLimit(.minutes(1))) func everyoneRemovedFromARecordedMeetingStaysRemoved() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let start = nowMs() - 2 * 86_400_000, end = start + calendarHour
+        try await allowCalendar(runtime, [calendarMeeting("weekly", "Weekly sync", start: start, end: end, people: ["Ana Ruiz", "Bob Lee"])])
+        let id = try await store.create(startMs: start, title: "Weekly sync", startLocal: "2026-11-18 09:00", status: .ready).header.id
+        runtime.library.noteChanged(try await store.update(id) { $0.header.recorded = [.microphone]; $0.header.endMs = end })
+        _ = try await store.takeEvent(id, event: EventPeople(id: "weekly:\(start)", startMs: start, endMs: end, attendees: ["Ana Ruiz", "Bob Lee"], agenda: ""),
+                                      limits: runtime.people.limits)
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func people() -> [String] {
+            accessibilityNodes(window).filter { $0.identifier == "external.meeting-people" }.map { $0.value.isEmpty ? $0.label : $0.value }
+        }
+        try await waitUntil { people() == ["Ana Ruiz, Bob Lee"] && UIRunCheckRules.shows(accessibilityNodes(window), S.meetingsRecorded()) }
+        #expect(await runtime.people.remove(id, "Ana Ruiz").value)
+        try await waitUntil { people() == ["Bob Lee"] }
+        #expect(await runtime.people.remove(id, "Bob Lee").value)
+        try await waitUntil { people().isEmpty }
     }
 
     // spec: calendar R16: the page opens at today, so the coming days sit above it and the past below

@@ -314,6 +314,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             let ask = AskRunner(engines: engines, library: library, store: store, saver: saver, people: people, collections: collections,
                                 summaries: summaries, config: askConfig, limits: peopleLimits)
             connectOnThisMac(onThisMac, engines: engines, summaries: summaries, ask: ask)
+            onThisMac.follow { setup.speechDownloading } // R30: after setup's own speech downloads
             let root = dir.root
             let aiApps = AiApps(settings: appSettings, config: aiAppsConfig, work: settingsWork, launch: ProcessInfo.processInfo.arguments,
                                 helperReads: { mcpServerOn(root: root) })

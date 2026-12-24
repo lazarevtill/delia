@@ -482,7 +482,7 @@ Each lands after its foundations, is small, carries its docs (Mac lines only; cu
 looked at. An audit PR named "kept" keeps its scope from the audit; this section gives only what changes.
 
 **Foundations:** F1 window-size (done, #272), F2 note-tabs (open), F3 disclosure-label (done, #274); F4 On this Mac PRs 1 to 4
-(1 to 3 done, #264, #273 and #275). F4's PR 3 and this plan's PRs 2 and 10 change `SummaryView.swift`, `SummarySettings.swift` and the
+(done). F4's PR 3 and this plan's PRs 2 and 10 change `SummaryView.swift`, `SummarySettings.swift` and the
 catalog: whichever starts second rebases.
 
 **PR 1. Call rows on Home and Notes** (audit PR 1, kept). After F1, F2.
