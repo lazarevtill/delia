@@ -64,6 +64,7 @@
   import type { Action, StepView } from "../lib/setup.ts";
   import { endsOnWindowBlur, recorded } from "../lib/shortcuts.ts";
   import { S } from "../lib/strings.ts";
+  import { version } from "../lib/version.ts";
 
   let {
     steps,
@@ -376,6 +377,8 @@
 
 
 <h1>{S.pageSettings()}</h1>
+<!-- Setup R25: which build this is, to read out or copy. -->
+<p class="version">{S.appName()} {version}</p>
 <nav class="sections" aria-label={S.settingsSections()}>
   <ul>
     {#each GROUPS as [id, name] (id)}
@@ -613,6 +616,11 @@
 </section>
 
 <style>
+  .version {
+    margin: 0 0 16px;
+    color: var(--delia-muted);
+    user-select: text;
+  }
   /* One button per group, in a row that wraps. */
   .sections ul {
     display: flex;
