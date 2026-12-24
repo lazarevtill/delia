@@ -9,27 +9,8 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
     public init(modelsDir:URL,manifest:ModelManifest,set:String,parameters:DiarizationParameters,threads:Int,clusterDistance:Double) {
         self.modelsDir=modelsDir;self.manifest=manifest;self.set=set;self.parameters=parameters;self.threads=threads;self.clusterDistance=clusterDistance
     }
-    /// The set's folder when every file is a regular file of its manifest size and SHA-256 (models R6): only the
-    /// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and ends the process on a damaged one.
-    /// An absent or invalid installation is `unavailable`; a file or folder that cannot be read is `model-unreadable`.
-    private func directory() throws->URL {
-        let dir=modelsDir.appending(path:set,directoryHint:.isDirectory),files=manifest.files(of:set)
-        guard !files.isEmpty else {throw ModelAvailabilityError.unavailable(set)}
-        for file in files {
-            let url=dir.appending(path:file.path);var info=stat()
-            guard lstat(url.path(percentEncoded:false),&info)==0 else {
-                if errno==ENOENT||errno==ENOTDIR {throw ModelAvailabilityError.unavailable(set)}
-                throw SpeechError.loadFailed("model-unreadable")
-            }
-            guard info.st_mode & S_IFMT==S_IFREG,info.st_size==off_t(file.size) else {throw ModelAvailabilityError.unavailable(set)}
-            let data:Data
-            do {data=try Data(contentsOf:url,options:.alwaysMapped)} catch {throw SpeechError.loadFailed("model-unreadable")}
-            guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw ModelAvailabilityError.unavailable(set)}
-        }
-        return dir
-    }
     private func handles(_ body:(OpaquePointer,OpaquePointer)throws->Void) throws {
-        let root=try directory()
+        let root=try verifiedSetDir(modelsDir,set:set,manifest:manifest)
         try root.appending(path:"segmentation.int8.onnx").path.withCString {seg in
             try root.appending(path:"embedding.onnx").path.withCString {emb in
                 try "cpu".withCString {cpu in
@@ -86,6 +67,25 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
     public func diarize(total:Int,read:@Sendable(Int,Int)throws->[Float],progress:@Sendable(Int,Int)async->Void) async throws->[VoiceTurn] {
         try await diarizeParts(total:total,read:read,parameters:parameters,progress:progress) {try await part($0)}
     }
+}
+/// The set's folder when every file is a regular file of its manifest size and SHA-256 (models R6): only the
+/// manifest's bytes ever reach sherpa-onnx, which logs a missing file's path and ends the process on a damaged one.
+/// An absent or invalid installation is `unavailable`; a file or folder that cannot be read is `model-unreadable`.
+func verifiedSetDir(_ modelsDir:URL,set:String,manifest:ModelManifest) throws->URL {
+    let dir=modelsDir.appending(path:set,directoryHint:.isDirectory),files=manifest.files(of:set)
+    guard !files.isEmpty else {throw ModelAvailabilityError.unavailable(set)}
+    for file in files {
+        let url=dir.appending(path:file.path);var info=stat()
+        guard lstat(url.path(percentEncoded:false),&info)==0 else {
+            if errno==ENOENT||errno==ENOTDIR {throw ModelAvailabilityError.unavailable(set)}
+            throw SpeechError.loadFailed("model-unreadable")
+        }
+        guard info.st_mode & S_IFMT==S_IFREG,info.st_size==off_t(file.size) else {throw ModelAvailabilityError.unavailable(set)}
+        let data:Data
+        do {data=try Data(contentsOf:url,options:.alwaysMapped)} catch {throw SpeechError.loadFailed("model-unreadable")}
+        guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==file.sha256 else {throw ModelAvailabilityError.unavailable(set)}
+    }
+    return dir
 }
 /// The version of the linked sherpa-onnx, as the library reports it.
 public func sherpaOnnxVersion()->String {String(cString:SherpaOnnxGetVersionStr())}

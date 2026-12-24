@@ -32,7 +32,7 @@ func draftLines(_ words: [(LineVoice,TimedWord)], _ p: TranscriptParameters) -> 
     var lines: [LineDraft] = []
     for (voice,w) in words {
         if let last = lines.last, last.voice == voice, w.start-last.end < p.pauseSeconds, w.end-last.start < p.maxLineSeconds {
-            lines[lines.count-1].end=w.end; lines[lines.count-1].text += " " + w.text
+            lines[lines.count-1].end=w.end; pushWord(&lines[lines.count-1].text,w.text)
         } else { lines.append(LineDraft(voice:voice,start:w.start,end:w.end,text:w.text)) }
     }
     return lines

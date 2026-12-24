@@ -78,7 +78,7 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
     let steps: ModelStepConfig = try json("model-steps-mac.json")
     let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
         settings: json("transcription-mac.json"), speech: data("speech.json"), manifestData: data("models-mac.json"),
-        transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
+        sharedModels: data("models.json"), transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
         recording: RecordingController(store: store, config: config, name: "test"),
         setup: SetupController(dir: dir, config: json("setup.json"), modelSteps: steps.steps), reconcileModels: false)
     #expect(transcription.coordinator.retention() == (1, nil))

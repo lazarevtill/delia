@@ -341,7 +341,7 @@ Off for now. There is no Slack code, setting or network access. A real integrati
 - Windows: Parakeet Ultra, moondream's post-training of Parakeet TDT 0.6B v3, on the CPU, through sherpa-onnx's int8 export.
 - Mac: Parakeet through FluidAudio's Core ML model, which Core ML places on the Neural Engine where it can; the placement is measured, never assumed. Mac chunks are at most 14.96 s, one FluidAudio pass each (`plans/delia-mac-design.md` §4).
 
-**No language to choose** (owner): Russian and Spanish go through the same model as English. Parakeet has no Chinese, so on Windows SenseVoice Small reads the parts of a call Parakeet is unsure of and that turn out to be Mandarin or Cantonese (speech R13, owner, 2026-12-23).
+**No language to choose** (owner): Russian and Spanish go through the same model as English. Parakeet has no Chinese, so SenseVoice Small reads the parts of a call Parakeet is unsure of and that turn out to be Mandarin or Cantonese (speech R13, owner, 2026-12-23).
 - Both apps run Parakeet Ultra for every other language. On the Windows bench it is more accurate than v3 on every language at the same CPU time ([Windows](../docs/platforms/windows.md#speech-engine)); a PC with v3 from an earlier version keeps using it, with setup complete and nothing to do, while Ultra downloads in the background, then deletes it.
 - The Mac's language label and its unused GigaAM settings go in a Mac session.
 - **First launch** opens a guided setup screen.

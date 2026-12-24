@@ -117,6 +117,11 @@ final class SetupController {
         guard let step = modelSteps.first(where: { $0.id == id }), !step.load, modelHealth[step.set] == .downloading else { return nil }
         return modelPercent[step.set]
     }
+    /// The percent of a download that goes on behind the done step `id` (speech R14): the step shows it as running, with no
+    /// action, and still counts done.
+    @ObservationIgnored var behind: (String) -> Int? = { _ in nil }
+    /// Whether the data folder's volume has the room the `disk-space` step asks (R12).
+    var hasRoom: Bool { (try? freeBytes(dir.root)).map { enoughDisk($0, config.minFreeDiskBytes) } ?? false }
     /// Starts a model step's work instead of `run`; true when `id` is a model step.
     var modelStart: ((String) -> Bool)?
     func modelEvent(_ event: SetupEvent) { apply(event) }
