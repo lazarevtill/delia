@@ -130,4 +130,7 @@
     list-style: none;
     padding-left: 4px;
   }
+  .tasks input {
+    margin-right: 8px;
+  }
 </style>
