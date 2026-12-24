@@ -372,7 +372,7 @@ mod tests {
         assert!(!c.dir.exists(), "once it runs, its installer goes");
     }
 
-    // spec: updates R2, updates R3
+    // spec: updates R2 R3
     #[test]
     fn an_installer_whose_bytes_changed_never_runs() {
         let c = case("changed");
@@ -391,7 +391,7 @@ mod tests {
         fs::remove_dir_all(&c.dir).unwrap();
     }
 
-    // spec: updates R3, updates R4
+    // spec: updates R3 R4
     #[test]
     fn delia_comes_back_as_it_was_started() {
         assert_eq!(options(true), ["/S", "/UPDATE", "/R", "/ARGS", "--login"]);

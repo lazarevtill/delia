@@ -23,6 +23,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Shortcuts](specs/shortcuts.md) — Use and change recording shortcuts, and troubleshoot key conflicts. Start in `apps/windows/crates/delia-core/src/shortcut.rs`.
 - [Speech to text](specs/speech.md) — Find the local speech engine, its inputs, timestamps, and known limits. Start in `shared/config/speech.json`.
 - [Summary and follow-ups](specs/summary.md) — Generate summaries and follow-ups with the selected engine and template, on a click or by themselves for a ready note with its title, and on Windows run the engine On this PC. Start in `apps/windows/crates/delia-core/src/summary.rs`.
+- [Updates](specs/updates.md) — Bring a newer Delia to a Windows PC by itself, checked and without interrupting a call. Start in `apps/windows/shell/src/update.rs`.
 - [Vocabulary](specs/vocabulary.md) — Teach Delia how to write names and terms in new transcriptions. Start in `apps/windows/crates/delia-core/src/vocabulary.rs`.
 - [Voice prints](specs/voice-prints.md) — Understand speaker grouping, saved voice prints, and unverified identity suggestions. Start in `apps/windows/crates/delia-core/src/voice.rs`.
 - [Webhook](specs/webhook.md) — Send a ready note to a chosen destination and understand exactly what is shared. Start in `apps/windows/crates/delia-net/src/webhook.rs`.
@@ -48,6 +49,7 @@ Every doc in this repository, one line each: its title and what it covers.
 - [CI](operations/ci.md) — Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 - [Calendar access](operations/google-calendar-access.md) — Connect a calendar on Windows, by Google sign-in or by private link, and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.
+- [Give a version out](operations/updates.md) — Set up the update server once, then give each Windows version out with two commands. Start in `tools/release.py`.
 
 ## development
 
