@@ -349,9 +349,9 @@ nav a:hover {
   border-radius: 4px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  transition:
-    background-color 0.3s,
-    box-shadow 0.3s;
+  padding: 0.1em 0.25em;
+  margin-inline: -0.25em;
+  transition: background-color 0.3s;
 }
 
 [data-state="playing"] .lines li:not(.said) {
@@ -362,7 +362,6 @@ nav a:hover {
 .lines li.found span,
 .lines li:target span {
   background: var(--peach);
-  box-shadow: 0 0 0 0.25em var(--peach);
   color: var(--ink);
 }
 
