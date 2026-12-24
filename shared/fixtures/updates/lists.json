@@ -1,0 +1,92 @@
+{
+  "rules": [
+    "R1",
+    "R2"
+  ],
+  "publicKey": "94db03aef829b9e413093113312fbe4c851f458d7456eccd8a1bfa6a6a56e3dd",
+  "lists": [
+    {
+      "name": "signed with the key",
+      "list": {
+        "release": "{\"version\":\"0.4.0\",\"windows-x86_64\":{\"file\":\"Delia_0.4.0_x64-setup.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": "377e622e0f7ffa9f163e8d8096ddb13f455a1d008a8f172d678f94eac089eb553a23467cea83c4bbd51f248fdcd5a1230293b3bae2faa21602430d03dcf5c50f"
+      },
+      "version": "0.4.0"
+    },
+    {
+      "name": "signed with another key",
+      "list": {
+        "release": "{\"version\":\"0.4.0\",\"windows-x86_64\":{\"file\":\"Delia_0.4.0_x64-setup.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": "2dea7a70c834b72b672dbfccab8fa21f2e377842e67ad57e8a7080b5eed0c33bd70611c097a221f3f2f1216de901f739e8f02aa0768f46dd484bc730e6ae7903"
+      },
+      "version": null
+    },
+    {
+      "name": "changed after it was signed",
+      "list": {
+        "release": "{\"version\":\"0.5.0\",\"windows-x86_64\":{\"file\":\"Delia_0.4.0_x64-setup.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": "377e622e0f7ffa9f163e8d8096ddb13f455a1d008a8f172d678f94eac089eb553a23467cea83c4bbd51f248fdcd5a1230293b3bae2faa21602430d03dcf5c50f"
+      },
+      "version": null
+    },
+    {
+      "name": "no signature",
+      "list": {
+        "release": "{\"version\":\"0.4.0\",\"windows-x86_64\":{\"file\":\"Delia_0.4.0_x64-setup.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": ""
+      },
+      "version": null
+    },
+    {
+      "name": "a file name that leaves the folder",
+      "list": {
+        "release": "{\"version\":\"0.4.0\",\"windows-x86_64\":{\"file\":\"../evil.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": "5a2bad39d5771d1246bb623be9352999b3bb183f8ddf31edb7b3e2cff893581f3514379fd9385b008acffc89acf94f76c9417cb98dea99aa063971835383f40b"
+      },
+      "version": null
+    },
+    {
+      "name": "a version that is not three numbers",
+      "list": {
+        "release": "{\"version\":\"0.4\",\"windows-x86_64\":{\"file\":\"a.exe\",\"size\":24,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+        "signature": "6e038f6cd68e0ef6d4c4fbf6dfaea4022b1d164deb01c1bcfc24b9cb16f8108a3661b2034bd0b8721a74469626fd2ddd9424dba6b208fd9af10fe080791e6d08"
+      },
+      "version": null
+    },
+    {
+      "name": "no file for this platform",
+      "list": {
+        "release": "{\"version\":\"0.4.0\"}",
+        "signature": "4363878af053aa141c36ffea51cd5bd1fb00b0ccf2a01c45837f5a885df48938191f3ee5afd80e9169b63851af5f4cf846ea0fcf5ac26d829f2ca4c24bc4660c"
+      },
+      "version": null
+    }
+  ],
+  "versions": [
+    {
+      "release": "0.4.0",
+      "running": "0.3.0",
+      "newer": true
+    },
+    {
+      "release": "0.10.0",
+      "running": "0.9.9",
+      "newer": true
+    },
+    {
+      "release": "0.4.0",
+      "running": "0.4.0",
+      "newer": false
+    },
+    {
+      "release": "0.3.9",
+      "running": "0.4.0",
+      "newer": false
+    },
+    {
+      "release": "1.0.0",
+      "running": "0.99.99",
+      "newer": true
+    }
+  ]
+}

@@ -1023,6 +1023,78 @@
         "es": "Mostrar el panel flotante de grabación"
       }
     },
+    "update.auto": {
+      "en": "Update Delia automatically",
+      "ru": "Обновлять Delia автоматически",
+      "es": "Actualizar Delia automáticamente",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.check": {
+      "en": "Check for updates",
+      "ru": "Проверить обновления",
+      "es": "Buscar actualizaciones",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.checking": {
+      "en": "Checking for updates…",
+      "ru": "Проверяем обновления…",
+      "es": "Buscando actualizaciones…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.current": {
+      "en": "You have the newest version.",
+      "ru": "У вас самая новая версия.",
+      "es": "Tienes la versión más reciente.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.downloading": {
+      "en": "Downloading version {0}: {1} %",
+      "ru": "Загружаем версию {0}: {1} %",
+      "es": "Descargando la versión {0}: {1} %",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.ready": {
+      "en": "Version {0} is ready. It installs the next time Delia starts.",
+      "ru": "Версия {0} готова. Она установится при следующем запуске Delia.",
+      "es": "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.restart": {
+      "en": "Restart to update",
+      "ru": "Перезапустить и обновить",
+      "es": "Reiniciar para actualizar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.failed": {
+      "en": "Delia could not get the update. It tries again later.",
+      "ru": "Не удалось получить обновление. Delia попробует ещё раз позже.",
+      "es": "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.recording": {
+      "en": "Stop the recording first, then restart to update.",
+      "ru": "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.",
+      "es": "Detén primero la grabación y luego reinicia para actualizar.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.ready-notification": {
       "en": "Show a notification when notes are ready",
       "ru": "Показывать уведомление, когда заметки готовы",

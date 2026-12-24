@@ -1,0 +1,12 @@
+// The update server's Cloudflare settings (docs/operations/updates.md). Its address is the account's own workers.dev one,
+// which `DELIA_UPDATE_URL` names at build time and this repository does not.
+{
+  "name": "delia-updates",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No log of who asks.
+  "observability": { "enabled": false },
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "delia-releases" }]
+}

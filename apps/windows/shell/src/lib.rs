@@ -45,6 +45,7 @@ mod system;
 mod templates;
 mod toast;
 mod tray;
+mod update;
 mod vocabulary;
 mod webhook;
 
@@ -211,6 +212,10 @@ pub fn run() {
             detection::detection_get,
             detection::detection_set,
             detection::record_meetings_set,
+            update::update_get,
+            update::update_auto_set,
+            update::update_check,
+            update::update_install,
         ])
         .on_window_event(|window, event| match event {
             // Closing destroys the window and its WebView2, which hold about 170 MB even hidden; Delia stays in the
@@ -262,6 +267,8 @@ pub fn run() {
             // Quit: the pill goes with everything it holds (R40).
             if let RunEvent::Exit = event {
                 island::quit();
+                // Updates R4: last, once everything is saved.
+                update::at_exit(app);
             }
             if let RunEvent::ExitRequested { code, api, .. } = &event {
                 if code.is_none() {
@@ -302,6 +309,11 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
         )
     })?;
     log_to_data_folder(&dir);
+    // Updates R3: an update downloaded earlier is installed before anything opens; its installer starts Delia again.
+    let args = std::env::args().collect::<Vec<_>>();
+    if update::at_launch(dir.root(), login::is_login_launch(&args)) {
+        std::process::exit(0);
+    }
     let store = open_store(&dir).map_err(|text| ("error.notes-folder", text))?;
     let models = dir.root().join("models");
     let notes_dir = DataDir::at(dir.root().to_path_buf()).map_err(|e| {
@@ -354,10 +366,11 @@ fn start(app: &mut tauri::App) -> Result<(), (&'static str, String)> {
     calendar::start(app.handle());
     // Every launch by the user opens the window, on the first run's draft while setup is not complete (setup R13). A
     // launch at login makes neither the window nor a draft (R18); the first Open does.
-    if opens_at_launch(&std::env::args().collect::<Vec<_>>()) {
+    if opens_at_launch(&args) {
         show_main(app.handle());
     }
     app.state::<Setup>().apply(app.handle(), SetupEvent::Start);
+    update::start(app.handle());
     Ok(())
 }
 

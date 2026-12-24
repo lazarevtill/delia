@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 delia-core = { path = "../delia-core" }
+ring = "=0.17.14"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"

@@ -773,6 +773,60 @@ export const S = {
     const es = linux ? "Mostrar el panel flotante de grabación" : "Mostrar la barra flotante en el borde derecho de la pantalla";
     return pick(en, ru, es);
   },
+  updateAuto(): string {
+    const en = "Update Delia automatically";
+    const ru = "Обновлять Delia автоматически";
+    const es = "Actualizar Delia automáticamente";
+    return pick(en, ru, es);
+  },
+  updateCheck(): string {
+    const en = "Check for updates";
+    const ru = "Проверить обновления";
+    const es = "Buscar actualizaciones";
+    return pick(en, ru, es);
+  },
+  updateChecking(): string {
+    const en = "Checking for updates…";
+    const ru = "Проверяем обновления…";
+    const es = "Buscando actualizaciones…";
+    return pick(en, ru, es);
+  },
+  updateCurrent(): string {
+    const en = "You have the newest version.";
+    const ru = "У вас самая новая версия.";
+    const es = "Tienes la versión más reciente.";
+    return pick(en, ru, es);
+  },
+  updateDownloading(a0: string, a1: string): string {
+    const en = "Downloading version {0}: {1} %";
+    const ru = "Загружаем версию {0}: {1} %";
+    const es = "Descargando la versión {0}: {1} %";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  updateReady(a0: string): string {
+    const en = "Version {0} is ready. It installs the next time Delia starts.";
+    const ru = "Версия {0} готова. Она установится при следующем запуске Delia.";
+    const es = "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  updateRestart(): string {
+    const en = "Restart to update";
+    const ru = "Перезапустить и обновить";
+    const es = "Reiniciar para actualizar";
+    return pick(en, ru, es);
+  },
+  updateFailed(): string {
+    const en = "Delia could not get the update. It tries again later.";
+    const ru = "Не удалось получить обновление. Delia попробует ещё раз позже.";
+    const es = "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.";
+    return pick(en, ru, es);
+  },
+  updateRecording(): string {
+    const en = "Stop the recording first, then restart to update.";
+    const ru = "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.";
+    const es = "Detén primero la grabación y luego reinicia para actualizar.";
+    return pick(en, ru, es);
+  },
   settingsReadyNotification(): string {
     const en = "Show a notification when notes are ready";
     const ru = "Показывать уведомление, когда заметки готовы";

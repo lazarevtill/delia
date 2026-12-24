@@ -25,6 +25,7 @@ On the Mac, run the shared Python commands below as `python3`. GitHub Actions ru
 - Linux backend-only checks and release libraries: `apps/linux/scripts/check-backend.sh`
 - Linux GLib security regression, with pkg-config and GLib development libraries: `python3 apps/linux/scripts/check-glib.py`
 - Regenerate the string accessors after editing `shared/strings/catalog.json`: `python tools/delia.py strings`
+- Windows release, on the owner's Windows PC: `python tools/release.py build`, then `python tools/release.py publish`, which gives the version to every user and needs the owner's go-ahead ([Give a version out](docs/operations/updates.md))
 - Regenerate `docs/README.md` after adding, renaming or retitling a doc or changing its scope line: `python tools/delia.py docs --write`
 - Regenerate `NOTICE.md` after editing `shared/config/ported.json`, `shared/config/libraries.json`, `shared/config/models.json` or `shared/config/models-mac.json`: `python tools/delia.py notice`
 - Windows energy and idle of a running `delia.exe`, and the 20 % rule against a baseline: `python tools/windows-energy.py measure …` and `python tools/windows-energy.py compare …` ([Windows](docs/platforms/windows.md#energy-and-idle))
@@ -78,13 +79,14 @@ Delia fails, even if it works, when any of these happens:
   - calendar reads, model downloads and the update check, which carry no call content
   - with the local MCP server on, what an AI app the user connected sends to its own provider
 - **Telemetry** or analytics of any kind.
-- **Idle CPU** beyond two background tasks: the detection poll while detection is on, and the calendar refresh while a calendar is connected.
+- **Idle CPU** beyond three background tasks: the detection poll while detection is on, the calendar refresh while a calendar is connected, and on Windows the daily update check of a build that updates itself.
 - **Acting without a click,** except:
   - opt-in automatic recording for native meeting apps
   - stopping a recording by itself at its call's end ([Meeting detection](docs/specs/detection.md) R5), and after `live.quietStopMinutes` in which, on Windows, its live transcript found no speech and, on the Mac, neither source was heard, only while meeting detection runs and finds no listed meeting app holding the microphone ([Recording and transcription](docs/specs/recording.md) R34)
   - writing a ready note's summary and title automatically: by default with an engine on this computer (`localhost` or a loopback address, and on the Mac Apple's on-device model), and with any other, one on the user's own network included, from the moment the user chooses that engine or saves its address, the only consents, taken when the note is saved ready, so nothing recorded before a choice is sent because of it, with Settings naming the host its calls go to at that point, unless the user turned the switch off, which stays off; a settings file from before this, naming such an engine, sends nothing by itself until then ([Summary and follow-ups](docs/specs/summary.md) R24, R25)
   - downloading, once setup is complete and while the connection is not metered, or at once after the user's Download anyway whatever the connection costs, the file the built-in engine On this PC writes with, and on the Mac, while the user's chosen engine is On this Mac and the connection is neither expensive nor constrained, or at once after Download anyway, the file it writes with, until the user removes it; making that engine the engine once that file is in place, only in a first launch's settings with no engine chosen, or after the user's Download and use, unless the user chooses an engine or removes the file first ([Summary and follow-ups](docs/specs/summary.md) R30)
   - downloading, once setup is complete and while the connection is not metered, the speech model that replaces an installed one, and then deleting the replaced one ([Speech to text](docs/specs/speech.md) R12), and the model that reads Chinese (R14)
+  - on Windows, in a build that updates itself, downloading a newer Delia signed with the owner's key while the connection is not metered and no call is on, unless the user turned the switch off, and installing it at the next launch ([Updates](docs/specs/updates.md) R1, R3, R5)
   - saving a copy of each recorded call's audio into the folder the user chose in Settings ([Recording and transcription](docs/specs/recording.md) R47)
   - Launch at login, on by default, is not an action on the user's behalf ([Guided setup](docs/specs/setup.md) R18).
 - **Editing another program's files.**

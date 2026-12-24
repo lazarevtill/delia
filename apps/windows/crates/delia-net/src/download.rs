@@ -448,7 +448,7 @@ fn hash_into(path: &Path, hasher: &mut Sha256, stop: &AtomicBool) -> io::Result<
 }
 
 /// The sha256 of the file at `path`, read in pieces, in lowercase hex.
-fn sha256_of(path: &Path) -> io::Result<String> {
+pub fn sha256_of(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     hash_into(path, &mut hasher, &AtomicBool::new(false))?;
     Ok(hex(&hasher.finalize()))
