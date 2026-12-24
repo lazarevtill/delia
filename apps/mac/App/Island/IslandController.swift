@@ -111,6 +111,12 @@ enum IslandOffer: Equatable, Sendable {
     var form: IslandForm? { islandForm(phase, open: hoverCardVisible) }
     /// The top row: the notch, or its stand-in on a screen without one.
     var row: CGRect? { screen.map { islandRow(on: $0, sizes: presence.island) } }
+    /// The sizes for what shows: with notes ready, each side is wide enough for its words on one line in the Mac's language.
+    private var sizes: IslandSizes {
+        var sizes = presence.island
+        if case .ready = phase { sizes.compactSidePoints = max(sizes.compactSidePoints, readyWidth(S.islandNotesReady()) + 2 * sizes.cardInsetPoints) }
+        return sizes
+    }
     /// The mascot may move only while she shows: at rest, a still drawing in the peek until the island opens (recording R42).
     var mascotVisible: Bool { visible && (phase != .rest || hoverCardVisible) }
     /// A level read, a hide or the prompt's time is pending; never at rest.
@@ -343,8 +349,8 @@ enum IslandOffer: Equatable, Sendable {
         screen = chosen
         // Open, the panel holds both forms, so the shape springs open inside it; closed, it is the closed form at once, so
         // it takes no click and hides nothing beyond what it draws. Only the drawn outline takes the pointer.
-        let frame = islandPanelFrame(phase, open: hoverCardVisible, on: chosen, sizes: presence.island)
-        var shape = islandGeometry(form, on: chosen, sizes: presence.island)
+        let frame = islandPanelFrame(phase, open: hoverCardVisible, on: chosen, sizes: sizes)
+        var shape = islandGeometry(form, on: chosen, sizes: sizes)
         shape.rect = shape.rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
         if outline != shape { outline = shape }
         panel.setFrame(frame, display: true)

@@ -1,5 +1,7 @@
 import AppKit
+import DeliaAudio
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import SwiftUI
@@ -917,6 +919,70 @@ private func todaysMeetings() -> [RawEvent] {
         }
         #expect(window.contentMinSize == NSSize(width: 735, height: 560),
                 "with the toolbar: a toolbar no longer 52 points high changes the window's smallest height; update docs/platforms/mac.md")
+    }
+
+    // docs/platforms/mac.md, The note page: a window with a recorded call, its player and its transcript, narrowed step by step as a drag
+    // narrows it, folds the transcript under the page, and widened brings it back beside it. Broken, it ends the process: AppKit
+    // raises once a layout pass keeps asking for another.
+    @Test(.timeLimit(.minutes(1))) func narrowingTheWindowFoldsTheTranscriptUnderThePage() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), store = runtime.recording.store
+        var note = try await store.create(startMs: 9_000_030, title: "Weekly planning", startLocal: "2026-11-08 09:30", status: .ready)
+        note.header.recorded = [.microphone, .system]
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = [NoteLine(id: "l0", speaker: "me", startMs: 0, endMs: 6000, text: "The beta goes out on Thursday to the first forty people.")]
+        runtime.library.noteChanged(try await store.save(note))
+        for source in CaptureSource.allCases { try writeWav(Array(repeating: 0, count: 5 * sampleRate), to: store.folder(note.header.id).appending(path: source.file)) }
+        await runtime.library.reload(); await runtime.library.select(note.header.id)
+        let window = window(runtime, NSSize(width: 1156, height: 700)); defer { window.close() }
+        func line() -> CGRect? { frame(window) { ($0.label + $0.value).contains("The beta goes out") } }
+        func notes() -> CGRect? { frame(window) { $0.role == "AXTextArea" && $0.label == S.notesMyNotes() } }
+        func beside() -> Bool { if let line = line(), let notes = notes() { line.minX >= notes.maxX } else { false } }
+        // The cursor in My notes, which no resize takes from it, whether the page has something to scroll or not.
+        func texts(_ view: NSView) -> [NSTextView] { ((view as? NSTextView).map { [$0] } ?? []) + view.subviews.flatMap(texts) }
+        try await waitUntil { beside() }
+        let typing = try #require(window.contentView.flatMap(texts)?.first { $0.isEditable && !$0.isFieldEditor })
+        window.makeFirstResponder(typing)
+        for _ in 0..<2 {
+            try await waitUntil { beside() }
+            for width in stride(from: 1156.0, through: 735, by: -7) {
+                window.setContentSize(NSSize(width: width, height: 700 - (1156 - width) / 3))
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await waitUntil { if let line = line(), let notes = notes() { line.maxY <= notes.minY } else { false } } // under it, in screen coordinates
+            #expect(window.firstResponder === typing, "the cursor stays in My notes")
+            // Its parts keep their smallest heights there: the page scrolls rather than lay them over each other.
+            #expect(try #require(notes()).height >= 60)
+            window.setContentSize(NSSize(width: 1156, height: 700))
+        }
+        try await waitUntil { beside() }
+    }
+
+    // spec: note R24 updates R4: the sidebar's foot at its fullest, a call transcribed with another waiting and an update whose
+    // restart was refused, never asks for more height than the smallest window has, so Settings stays whole in it
+    @Test(.timeLimit(.minutes(1))) func theSidebarsFootNeverPushesTheWindow() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try await runtime(dir), store = runtime.recording.store
+        for startMs in [Int64(9_000_020), 9_000_010] {
+            var note = try await store.create(startMs: startMs, title: "Team sync", startLocal: "2026-11-08 15:00", status: .processing)
+            note.header.recorded = [.microphone, .system]
+            runtime.library.noteChanged(try await store.save(note))
+        }
+        let token = RunToken(id: "9000020", generation: "foot", languageRevision: 0)
+        runtime.transcription.progress.runStarted(token, selected: false)
+        runtime.transcription.progress.receive(RunProgress(token: token, sequence: 1, stage: .transcribing(1, 4), completed: 5, total: 12))
+        let updates = Updates(config: UpdatesConfig(checkHours: 24, retryMinutes: 30, manifestMaxBytes: 1), settings: runtime.appSettings, operations: .held(),
+                              callOn: { false }, recording: { true })
+        updates.phase = .ready(version: "9.9.9"); await updates.restart()
+        #expect(updates.problem == S.updateRecording())
+        runtime.updates = updates
+        let window = window(runtime, NSSize(width: 330, height: 330)); defer { window.close() }
+        try await waitUntil { window.contentView?.frame.size == NSSize(width: 735, height: 560) }
+        try await waitUntil { button(window, S.updateRestart()) != nil && button(window, S.pageSettings()) != nil }
+        let inside = window.convertToScreen(window.contentLayoutRect)
+        let settings = try #require(button(window, S.pageSettings())), restart = try #require(button(window, S.updateRestart())), content = try #require(window.contentView)
+        #expect(inside.contains(settings) && inside.contains(restart))
+        #expect(content.fittingSize.height <= 560)
     }
 
     // spec: calendar R11 R16 note R7: at the smallest size, with the sidebar shown, with its divider dragged as far as it goes and

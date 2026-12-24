@@ -615,15 +615,11 @@ extension FocusedPageTests {
         let bottom = window.frame.minY, column = window.contentLayoutRect.height
         #expect(summary - bottom >= column * 0.45, "Summary's side: \(summary - bottom) of \(column)")
         #expect(notes - summary >= 100, "My notes keeps room to type: \(notes - summary)")
-        // One scroll for the answers: no scroll area holds the one they are in.
-        let all = accessibilityNodes(window)
-        let answer = try #require(all.firstIndex { $0.label == "We ship on Friday. Anna books the venue." })
-        var depth = all[answer].depth, scrolls = 0
-        for node in all[..<answer].reversed() where node.depth < depth {
-            depth = node.depth
-            if node.role == "AXScrollArea" { scrolls += 1 }
-        }
-        #expect(scrolls == 1)
+        // One scroll for the answers: the page around theirs, and My notes', has nothing to scroll while the window holds it.
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let page = try #require(scrolls(content).first { outer in (outer.documentView.map(scrolls) ?? []).count >= 2 }), whole = try #require(page.documentView).frame.height
+        #expect(whole <= page.contentView.bounds.height + 0.5)
     }
 
     // spec: summary R18 recording R28: a tick is a change Quit waits for, from the click until it is saved

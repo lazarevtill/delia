@@ -246,7 +246,7 @@ struct WebhookSection: View {
         Section(S.settingsWebhook()) {
             Text(S.settingsWebhookKeychain()).font(.caption).foregroundStyle(.secondary)
             Text(webhook.host.map { S.settingsWebhookSaved($0) } ?? S.settingsWebhookNone())
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 // Hidden as a password is, since the address's path holds the service's key; drawn, so the empty row reads
                 // as one to type into.
                 SecureField(S.settingsWebhookUrl(), text: $typed).textFieldStyle(.roundedBorder)

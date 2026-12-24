@@ -58,7 +58,7 @@ struct SummaryView: View {
             } else if read != nil {
                 controls(file, run: run)
             }
-            if !roomy { askRow }
+            if !roomy { askRow(under: false) }
             // The one scroll of this side: the answers, under Write summary, which stays in view, and Ask about this call, which
             // stays with its fold also while the summary file is not read or a newer Delia wrote it.
             if roomy {
@@ -67,7 +67,7 @@ struct SummaryView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             if let file { answers(file, running: run != nil) }
-                            askRow
+                            askRow(under: file != nil)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -318,12 +318,12 @@ struct SummaryView: View {
     }
     /// Ask R6: Ask about this call, folded under the summary and its follow-ups until clicked, for a ready call that is no draft;
     /// open, it gives Summary the larger side of the column (`summaryNeedsRoom`), and another note shows it folded again.
-    @ViewBuilder private var askRow: some View {
+    @ViewBuilder private func askRow(under answers: Bool) -> some View {
         let id = note.header.id
         if note.header.status == .ready, !note.header.isDraft {
             let open = runtime.library.askOpen == id
             VStack(alignment: .leading, spacing: 10) {
-                if roomy { Divider() }
+                if answers { Divider() } // apart from the answers above it
                 Unfold(title: S.askCallHeading(), open: open) { runtime.library.askOpen = open ? nil : id }
                 if open { AskView(runtime: runtime, scope: .call(id), time: time) }
             }

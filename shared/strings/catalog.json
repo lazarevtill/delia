@@ -3216,6 +3216,7 @@
       "ru": "Расшифровка",
       "es": "Transcripción",
       "platforms": [
+        "mac",
         "windows"
       ]
     },

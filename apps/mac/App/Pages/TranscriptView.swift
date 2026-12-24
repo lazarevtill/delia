@@ -514,7 +514,7 @@ private struct LineRow: View, Equatable {
                 if let merged {
                     HStack(spacing: 6) {
                         Text(mergedText(merged)).foregroundStyle(.secondary)
-                        Button(S.noteSpeakerUndo()) { actions.undoMerge() }.buttonStyle(.link)
+                        Button(S.noteSpeakerUndo()) { actions.undoMerge() }.buttonStyle(.borderless).foregroundStyle(.tint)
                     }
                     .font(.caption)
                 }
@@ -755,7 +755,7 @@ struct FindBar: View {
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .padding(.horizontal).padding(.vertical, 8)
-        .background(Color(nsColor: .windowBackgroundColor)) // the inspector's own, as Speaker insights' bar has
+        .background(.background) // the inspector's own, as Speaker insights' bar has
         .onExitCommand { find.close() }
     }
 }

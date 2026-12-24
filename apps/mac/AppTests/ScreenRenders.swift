@@ -55,7 +55,7 @@ import Testing
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let whole = scrolls(host).compactMap { $0.documentView?.frame.height }.max() ?? 0
         if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height, whole) + 24)); try await settle(10) }
-        let language = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? "-ru" : ""
+        let language = Locale.preferredLanguages.first.map { $0.hasPrefix("en") ? "" : "-" + $0.prefix(2) } ?? ""
         let opened = try await act(window)
         try await settle(10) // what `act` changed is drawn
         try image(window).write(to: folder.appending(path: "\(name)-\(scheme)\(language).png"))

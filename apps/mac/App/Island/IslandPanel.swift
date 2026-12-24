@@ -135,16 +135,16 @@ func islandRow(on screen: ScreenInfo, sizes: IslandSizes) -> CGRect {
 }
 
 /// The island's outline for `form`: out of the top row by a side on each side while small, at the row's height; open,
-/// `openWidthPoints` wide, never narrower than compact, hanging from the top of the screen.
+/// `openWidthPoints` wide, never narrower than compact, hanging from the top of the screen with its card under the row.
 func islandGeometry(_ form: IslandForm, on screen: ScreenInfo, sizes: IslandSizes) -> IslandGeometry {
     let row = islandRow(on: screen, sizes: sizes)
     let compact = row.width + 2 * sizes.compactSidePoints, open = max(sizes.openWidthPoints, compact)
     let (width, height): (CGFloat, CGFloat) = switch form {
     case .peek: (row.width + 2 * sizes.peekSidePoints, row.height)
     case .compact: (compact, row.height)
-    case .open: (open, max(sizes.openHeightPoints, row.height))
-    case .openRecording: (open, max(sizes.recordingOpenHeightPoints, row.height))
-    case .openPrompt: (open, max(sizes.promptOpenHeightPoints, row.height))
+    case .open: (open, row.height + sizes.openHeightPoints)
+    case .openRecording: (open, row.height + sizes.recordingOpenHeightPoints)
+    case .openPrompt: (open, row.height + sizes.promptOpenHeightPoints)
     }
     let small = form == .peek || form == .compact
     return IslandGeometry(rect: CGRect(x: row.midX - width / 2, y: row.maxY - height, width: width, height: height),

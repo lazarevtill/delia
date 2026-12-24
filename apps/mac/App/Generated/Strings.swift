@@ -1901,6 +1901,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func noteTabTranscript() -> String {
+        let en = "Transcript"
+        let ru = "Расшифровка"
+        let es = "Transcripción"
+        return pick(en, ru, es)
+    }
+
     static func noteFind() -> String {
         let en = "Find in transcript"
         let ru = "Найти в расшифровке"

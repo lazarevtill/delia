@@ -42,15 +42,16 @@ struct SummariesSection: View {
     var body: some View {
         let engines = runtime.engines, chosen = engines.chosen
         Section(S.summarySettingsHeadingMac()) {
-            Picker(S.summaryEngineMac(), selection: engineChoice) {
-                ForEach(engines.list.filter { !$0.ownServer }, id: \.id) { Text(engineName($0.id)).tag($0.id) }
-                Divider()
-                Section(S.summaryEngineSectionOwnMac()) {
-                    ForEach(engines.list.filter(\.ownServer), id: \.id) { Text(engineName($0.id)).tag($0.id) }
+            Explained(S.summaryAutoChoiceMac()) {
+                Picker(S.summaryEngineMac(), selection: engineChoice) {
+                    ForEach(engines.list.filter { !$0.ownServer }, id: \.id) { Text(engineName($0.id)).tag($0.id) }
+                    Divider()
+                    Section(S.summaryEngineSectionOwnMac()) {
+                        ForEach(engines.list.filter(\.ownServer), id: \.id) { Text(engineName($0.id)).tag($0.id) }
+                    }
                 }
+                .disabled(engines.busy)
             }
-            .disabled(engines.busy)
-            Text(S.summaryAutoChoiceMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if chosen.id == SummaryEngines.delia {
                 // R29, R30: On this Mac: that nothing is sent, then its file's line.
                 Text(S.summaryOnThisMacMac()).fixedSize(horizontal: false, vertical: true)
