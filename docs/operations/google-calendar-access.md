@@ -14,7 +14,7 @@ When the Workspace admin does not allow the client, or the calendar is Outlook's
 
 Then click Save link. Anyone with the link can read the calendar, so Delia keeps it only in Credential Manager and shows only its host; Remove link forgets it, and resetting the secret address in Google or unpublishing in Outlook ends the old link for everyone. One calendar is connected at a time: remove the link before connecting Google, or disconnect Google before saving a link.
 
-With a calendar connected, a recording takes the title of the event under way or about to start, and Home lists the day's remaining meetings ([Calendar](../specs/calendar.md) R10, R11).
+With a calendar connected, a recording takes the title of the event under way or about to start, Home lists the day's remaining meetings, and the Meetings page shows the days before and after ([Calendar](../specs/calendar.md) R10, R11, R16).
 
 ## Source reference
 

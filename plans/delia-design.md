@@ -38,7 +38,7 @@ Non-goals:
 - Crypto.
 - Phone apps, phone links, relays, Live Activities, widgets.
 - Coding-agent sessions and approvals.
-- A Mac App Store build. Linux.
+- A Mac App Store build.
 - Slack (for now, §7.7).
 - A meeting bot, cloud sync, sharing links, team workspaces.
 - The other Coucou integrations listed in §7.10.
@@ -73,7 +73,7 @@ Anti-goals: Delia fails even if it works when any of these happens.
 - **Spanish:** transcribed by the same multilingual model (§7.8).
 - **NPU on Windows** through OpenVINO, accepted by a tolerance rule (§7.8).
 - **Interface languages:** English, Russian and Spanish (Spanish added by the owner, 2026-11-17).
-- **Automatic summary and title** (2026-11-25; on the Mac too, 2026-11-27): a note saved ready gets its summary and a title without a click, on by default for an engine on this computer and, for any other host, from the moment the user chooses that engine or saves its address, which is the consent, with no further decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"), and a switch to turn it off; the title replaces only the one Delia gave the note, never one the user typed or a calendar event's ([Summary and follow-ups](../docs/specs/summary.md) R24 to R27). A built-in local engine is planned separately.
+- **Automatic summary and title** (2026-11-25; on the Mac too, 2026-11-27): a note saved ready gets its summary and a title without a click, on by default for an engine on this computer and, for any other host, from the moment the user chooses that engine or saves its address, which is the consent, with no further decision asked (owner, 2026-11-25: "as auto as nearly possible but without decision for user"), and a switch to turn it off; the title replaces only the one Delia gave the note, never one the user typed or a calendar event's ([Summary and follow-ups](../docs/specs/summary.md) R24 to R27). The built-in local engine is On this PC, and On this Mac ([Summary and follow-ups](../docs/specs/summary.md) R28 to R30).
 - **Paid notetaker features** (2026-11-17): everything the paid plans of call notetakers offer that a local, single-user app can do comes to Delia (`plans/2026-11-17-windows-parity.md`).
 
 **Structure:**
@@ -95,18 +95,19 @@ delia/
 ├─ NOTICE.md          generated: ported Coucou code, libraries and every model with its license
 ├─ docs/              the doc tree (§5)
 ├─ shared/            data both apps use, so behaviour cannot drift
-│  ├─ strings/        the one string catalog (English, Russian); generated into each app
+│  ├─ strings/        the one string catalog (English, Russian, Spanish); generated into each app
 │  ├─ config/         defaults: detector timings, meeting-app lists, calendar refresh, limits,
 │  │                  model manifests (URL, allowed redirect hosts, size, sha256, license)
-│  ├─ prompts/        the summary instructions
+│  ├─ licenses/       licence texts of what Delia ships
 │  ├─ fixtures/       test data both test suites run (§6.1), including example note files
 │  └─ brand/          the mascot SVGs, colour and sound tokens; the rendered app icons,
 │                     tray icons and wordmarks, committed
 ├─ apps/
+│  ├─ linux/          build, packaging and check scripts for the Linux build of windows/
 │  ├─ mac/            project.yml (XcodeGen), Packages/DeliaCore, Packages/DeliaKit, App/
 │  └─ windows/        crates/ (Rust workspace), ui/ (Svelte + TypeScript), shell/ (Tauri)
 ├─ tools/             python tools/delia.py <command> (standard library only)
-└─ .github/workflows/ shared.yml, windows.yml, mac.yml
+└─ .github/workflows/ shared.yml, linux.yml, windows.yml
 ```
 
 Rules:
@@ -125,7 +126,7 @@ docs/
 ├─ README.md          generated index: every doc with its scope line, grouped by folder
 ├─ specs/             behaviour both apps implement, one doc per feature
 ├─ architecture/      overview, modules and dependencies, storage, privacy and network
-├─ platforms/         mac.md, windows.md: OS APIs, permissions, packaging
+├─ platforms/         mac.md, windows.md, linux.md: OS APIs, permissions, packaging
 ├─ operations/        build, CI, release, signing, versions, update channel
 ├─ development/       setup, tools/delia.py, testing, writing docs, strings, porting from Coucou
 └─ brand/             identity, colours, motion and sounds of the mascot, icons and wordmarks
@@ -201,10 +202,10 @@ The same modules, with the same jobs, on both apps:
 | core | The pure rules from §6.1. No I/O, no clock, no OS calls. | `DeliaCore` package | `delia-core` crate |
 | audio | Microphone and system-audio capture; which apps hold the microphone | `DeliaKit/Audio`: Core Audio process tap, process objects | `delia-audio`: WASAPI capture and loopback, audio sessions |
 | speech | Transcription, diarization, voice prints, accelerators | `DeliaSpeech`: FluidAudio (Parakeet through Core ML) and sherpa-onnx (diarization, voice prints) | `delia-speech`: sherpa-onnx, OpenVINO |
-| calendar | Current, next and today's events | `DeliaKit/Calendar`: EventKit | `delia-calendar`: Google OAuth and Calendar API |
+| calendar | Current, next and today's events | `App/`: EventKit | `delia-core` (rules), `delia-net` (Google OAuth and Calendar API, private links), `shell/` |
 | store | Note files, settings, secrets, the clock, one atomic-write helper, migrations | `DeliaKit/Store`: files and Keychain | `delia-store`: files and Credential Manager |
 | net | One HTTP client (no redirects, capped bodies, timeouts) and one download helper (redirects only to the manifest's allowed hosts, sha256 check) | `DeliaKit/Net` | `delia-net` |
-| ai | Summary engines: the Anthropic API, the OpenAI-style API (OpenAI, LiteLLM, llama.cpp, Ollama, …), and on the Mac Apple Intelligence | `DeliaKit/AI` | `delia-ai` |
+| ai | Summary engines: the Anthropic API, the OpenAI-style API (OpenAI, LiteLLM, llama.cpp, Ollama, …), the built-in local one, and on the Mac Apple Intelligence | `DeliaCore`, `DeliaKit/Net`, `App/` | `delia-core`, `delia-net`, `shell/` |
 | notes | Runs the pipeline and the detection loop, executing the effects from `core` | `DeliaKit/Notes` | `delia-notes` |
 | app | Main window, notch or island, menu bar or tray, prompt, mascot, settings | `App/` (SwiftUI + AppKit) | `shell/` (Tauri commands) + `ui/` |
 
@@ -232,7 +233,9 @@ How the rules are enforced:
 **Network:** Delia contacts only the services below. `docs/architecture/privacy.md` lists what each one receives.
 - **Model downloads:** pinned URLs, redirects only to the hosts listed in the manifest, sha256-checked. Files Delia had to patch are hosted on the `delia` releases.
 - **Google OAuth and Calendar (Windows),** after the user connects: every 10 minutes while Delia runs, and at each recording start.
+- **A calendar's private link** (Windows) the user saved, in place of Google.
 - **The AI endpoint** the user chose.
+- **The webhook** the user saved, on a click.
 - **The update check** against the `delia` releases.
 
 ## 7. Features
@@ -268,7 +271,7 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
 - A calendar title is kept over the generated title.
 - **Calendar sources:**
   - Mac: EventKit, covering accounts added to macOS.
-  - Windows: Google, with a bring-your-own OAuth client.
+  - Windows: any calendar by its private link ([Calendar](../docs/specs/calendar.md) R13), or Google, with a bring-your-own OAuth client.
     - Delia ships no client. The user or their company creates a Desktop client (Internal consent screen), and its ID and secret are stored as secrets, never in `shared/config`.
     - Scope: read-only.
     - The refresh token is kept in the credential store.
@@ -276,12 +279,12 @@ Each subsection becomes one spec. "From" names the Coucou code to port: the fork
 - **From:** meetings plan W1–W3 and M1, and `windows/docs/google-calendar.md`.
 
 ### 7.3 Meeting detection
-- Delia polls which meeting apps hold the microphone and feeds the detector state machine.
-- Defaults come from `shared/config`: sustain 5 s, grace 20 s, prompt 30 s, poll 3 s.
+- Delia follows the system's notifications of which meeting apps hold the microphone, with no polling, and feeds the detector state machine.
+- Defaults come from `shared/config`: sustain 5 s, grace 20 s, prompt 30 s.
 - What happens:
   - A one-click prompt: "Meeting detected · {event or app}".
   - Opt-in automatic recording for native apps only; browsers only ever prompt.
-  - Only recordings that detection started stop by themselves.
+  - A recording that detection started, or that a call plainly corroborates, stops by itself at the call's end ([Meeting detection](../docs/specs/detection.md) R5), and any recording after a long quiet ([Recording and transcription](../docs/specs/recording.md) R34).
 - Process names come from the live probe: Google Meet in Brave showed up as the process `brave` holding the microphone. Whether muting releases the microphone is not yet known.
 - **Mac:** event-driven, with no polling: a listener on the default input's `kAudioDevicePropertyDeviceIsRunningSomewhere`, then the Core Audio process objects' `kAudioProcessPropertyIsRunningInput` and `kAudioProcessPropertyBundleID`, matched against bundle ids in `shared/config/` (`plans/delia-mac-design.md` §5).
 - **Phase:** right after record and transcribe (§9).
@@ -420,8 +423,8 @@ Each phase becomes its own plan and ends with something the owner can run.
   - one failing-first test per bug fix
   - hardware tests opt-in and marked
 - **CI:**
-  - `shared.yml` runs `tools/delia.py check` on every change.
-  - `windows.yml` runs on changes to `apps/windows/**` or `shared/**`.
+  - `shared.yml` runs `tools/delia.py check`, and `linux.yml` the Linux checks, on every pull request.
+  - `windows.yml` runs by hand.
   - There is no macOS CI (2026-11-04): every Mac check runs on the owner's MacBook, through one local command, before each pull request.
 - **Idle CPU:** zero beyond the two background tasks in §2.
 - **Clicks:** never act for the user without a click, except opt-in automatic recording, stopping a recording by itself at its call's end, and the automatic summary and title of §3. Never edit another program's files.
@@ -433,7 +436,7 @@ Each phase becomes its own plan and ends with something the owner can run.
 
 ## 12. Calls made for the owner (check these)
 
-- No Linux, and no Mac App Store build: Coucou's Notetaker was never in its App Store build.
+- No Mac App Store build: Coucou's Notetaker was never in its App Store build.
 - The docs are in English. `tools/delia.py` is Python with only the standard library.
 - **Windows UI:** Svelte 5 components with scoped styles. The logic lives in plain TypeScript modules tested with `node:test`.
 - **"ChatGPT"** means the OpenAI API with a key. A ChatGPT subscription works only through the Codex CLI, which is out.

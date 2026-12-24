@@ -57,7 +57,7 @@ On the Mac, run the shared Python commands below as `python3`. GitHub Actions ru
 - **Nothing hardcoded:** identity, repo coordinates, URLs, limits and timings live in `shared/config/`. Apps read shared data at build time or from their own bundle, never from a path on the user's machine.
 - **Strings:** only through `shared/strings/catalog.json` (English, Russian and Spanish), with literal keys and the generated typed accessors.
 - **Local outputs:** `_prive/` is a git-ignored folder for local outputs and evidence; nothing in it is committed or copied into tracked files ([Repository areas](docs/architecture/repository.md#tools-and-automation)).
-- **Secrets:** only in the OS store (Keychain, Credential Manager). Never in code, commands, files, logs, errors or fixtures.
+- **Secrets:** only in the OS store (Keychain, Credential Manager, Linux's Secret Service). Never in code, commands, files, logs, errors or fixtures.
 - **Docs:** current state only; git keeps the history. Each doc is `# Title` plus one scope line naming its code paths. A behaviour change and its docs land in the same commit. `docs/README.md` is generated.
 - **Tests:** pure rules run the shared fixtures in `shared/fixtures/`. Tests name the rules they pin (`spec: <spec> R<n>`). A bug fix starts with a failing test. Hardware tests are opt-in and marked. A fixture area that one app's tests do not read yet is listed for that app in `shared/fixtures/pending.json`; the pull request whose tests start reading it removes the entry ([The delia.py tool](docs/development/tools.md#the-fixtures-check)).
 - **Commits:** small, with a plain imperative subject and no trailers. Never `--no-verify`, never force-push.

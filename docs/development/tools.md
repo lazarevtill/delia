@@ -4,7 +4,7 @@ Pick the right repository check, generator, or measurement utility. Start in `to
 
 Use the shared checker before opening a PR. Regenerate only the artifact you changed: the docs index, localized accessors, or notices. A green shared check verifies repository contracts; it does not launch a desktop app or prove recording behavior.
 
-Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows and on the Mac. On the Mac the command is `python3`.
+Run every command from the repository root. The tool uses only the Python standard library and needs Python 3.9 or later. It runs on Windows, Linux and the Mac. On Linux and the Mac the command is `python3`.
 
 ## Commands
 
@@ -88,7 +88,8 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 
 - A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru", "es"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
-- A key with a missing or empty English, Russian or Spanish text, or an unknown language field other than the optional `platforms` metadata.
+- A key with a missing or empty English, Russian or Spanish text, or an unknown language field other than the optional `platforms` and `linux` metadata.
+- A `linux` value, the texts Linux shows in place of the key's own, that is not an object with a nonempty English, Russian and Spanish text, or whose placeholders differ from the key's.
 - A `platforms` value that is not a nonempty list of unique strings drawn from `windows` and `mac`. An omitted value defaults to all platforms; generation filters accessors accordingly.
 - A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose Russian or Spanish placeholders differ from its English ones.
@@ -137,7 +138,7 @@ Each folder directly inside `shared/fixtures` is a fixture area. For each area n
 - A pending entry whose platform already reads the area: "remove from pending.json".
 - A pending entry for an area that has no folder.
 - A file in `shared/fixtures/note/valid/` with the suffix `.json` (compared exactly) that is not UTF-8 JSON, or whose bytes differ from its canonical form `json.dumps(value, indent=2, ensure_ascii=False) + "\n"` ([note spec](../specs/note.md) R1).
-- A `pending.json` that cannot be read or is not an object that maps each area to a list of the strings `windows` and `mac`. The other rules do not run then.
+- A `pending.json` that cannot be read or is not an object that maps each area to a list of the strings `windows`, `mac` and `linux`. The other rules do not run then.
 
 ## The notice check
 
