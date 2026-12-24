@@ -32,9 +32,9 @@ class Refusals(unittest.TestCase):
         self.git("add", "a")
         self.git("commit", "-qm", text)
 
-    def refused(self, why, version="0.4.0", live="0.3.0"):
+    def refused(self, why, version="0.4.0", live="0.3.0", tag="v"):
         with self.assertRaisesRegex(release.Stop, why):
-            release.ready(self.root, version, live)
+            release.ready(self.root, version, live, tag)
 
     def test_a_clean_new_version_on_main_goes_out(self):
         release.ready(self.root, "0.4.0", "0.3.0")
@@ -51,6 +51,9 @@ class Refusals(unittest.TestCase):
         self.commit("two")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.refused("another commit")
+        release.ready(self.root, "0.4.0", "0.3.0", "mac-v")
+        self.git("tag", "mac-v0.4.0", "HEAD~1")
+        self.refused("mac-v0.4.0 names another commit", tag="mac-v")
 
     def test_work_not_on_main_never_goes_out(self):
         (self.root / "a").write_text("changed")
@@ -70,6 +73,8 @@ class Refusals(unittest.TestCase):
             with self.assertRaisesRegex(release.Stop, "no installer of its own"):
                 release.built_here(self.root, file)
             file.with_suffix(".json").write_text(json.dumps(release.record(self.root, file)))
+            with self.assertRaisesRegex(release.Stop, "no installer of its own"):
+                release.built_here(self.root, file, server="https://updates.example")
             file.write_bytes(b"another one!")
             with self.assertRaisesRegex(release.Stop, "no installer of its own"):
                 release.built_here(self.root, file)
@@ -79,6 +84,27 @@ class Refusals(unittest.TestCase):
             with self.assertRaises(release.Stop):
                 release.server(env)
         self.assertEqual(release.server({"DELIA_UPDATE_URL": "https://updates.example/"}), "https://updates.example")
+
+
+class Mac(unittest.TestCase):
+    def test_exactly_one_developer_id_signs(self):
+        def listing(*names):
+            return "".join(f'  {i}) {i:040X} "{name}"\n' for i, name in enumerate(names, 1)) + f"     {len(names)} valid identities found\n"
+        mine = "Developer ID Application: A Person (TEAM000000)"
+        self.assertEqual(release.developer_id(listing("Apple Development: a@example.com (X)", mine)), f"{2:040X}")
+        for names in ((), ("Apple Development: a@example.com (X)",), (mine, mine + "2")):
+            with self.assertRaisesRegex(release.Stop, "not one"):
+                release.developer_id(listing(*names))
+
+    def test_the_list_names_the_image_as_the_app_reads_it(self):
+        self.assertRegex(release.mac_image(ROOT).name, r"^Delia_\d+\.\d+\.\d+_arm64\.dmg$")
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "Delia_0.4.0_arm64.dmg"
+            file.write_bytes(b"an image")
+            listed = release.listed_as("0.4.0", "macos-arm64", file)
+        fixture = json.loads((ROOT / "shared/fixtures/updates/lists.json").read_text(encoding="utf-8"))["macLists"][0]["list"]
+        self.assertEqual({key: value.keys() if isinstance(value, dict) else value for key, value in listed.items()},
+                         {key: value.keys() if isinstance(value, dict) else value for key, value in fixture.items()})
 
 
 @unittest.skipUnless(NODE, "needs Node")

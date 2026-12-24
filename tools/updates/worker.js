@@ -1,8 +1,14 @@
 // Delia's update server (docs/operations/updates.md): a Cloudflare Worker in front of the R2 bucket `RELEASES`, which
-// only `tools/release.py` writes. It serves the signed release list, the installers it names, and /download, the newest
-// installer for a person's browser. It keeps nothing about who asks.
+// only `tools/release.py` writes. It serves each platform's release list, the installers they name, and /download and
+// /download/mac, the newest installer for a person's browser. It keeps nothing about who asks.
 
 const HEADERS = { "x-content-type-options": "nosniff" };
+// The list of each platform, by its path, and where a list names the installer.
+const LISTS = {
+  "/latest.json": (list) => JSON.parse(list.release)["windows-x86_64"].file,
+  "/latest-mac.json": (list) => list["macos-arm64"].file,
+};
+const DOWNLOADS = { "/download": "/latest.json", "/download/mac": "/latest-mac.json" };
 const plain = (status, text) => new Response(text, { status, headers: { ...HEADERS, "content-type": "text/plain" } });
 
 export default {
@@ -11,21 +17,22 @@ export default {
       return plain(405, "Method not allowed");
     }
     const { pathname } = new URL(request.url);
-    if (pathname === "/latest.json") {
-      const list = await env.RELEASES.get("latest.json");
+    if (Object.hasOwn(LISTS, pathname)) {
+      const list = await env.RELEASES.get(pathname.slice(1));
       return list === null
         ? plain(404, "Not found")
         : new Response(list.body, { headers: { ...HEADERS, "content-type": "application/json", "cache-control": "no-cache" } });
     }
-    if (pathname === "/download") {
-      const list = await env.RELEASES.get("latest.json");
+    if (Object.hasOwn(DOWNLOADS, pathname)) {
+      const path = DOWNLOADS[pathname];
+      const list = await env.RELEASES.get(path.slice(1));
       if (list === null) {
         return plain(404, "Not found");
       }
-      const { file } = JSON.parse((await list.json()).release)["windows-x86_64"];
+      const file = LISTS[path](await list.json());
       return new Response(null, { status: 302, headers: { ...HEADERS, location: `/files/${file}`, "cache-control": "no-cache" } });
     }
-    const name = /^\/files\/([A-Za-z0-9._-]+\.exe)$/.exec(pathname)?.[1];
+    const name = /^\/files\/([A-Za-z0-9._-]+\.(?:exe|dmg))$/.exec(pathname)?.[1];
     if (name === undefined) {
       return plain(404, "Not found");
     }
