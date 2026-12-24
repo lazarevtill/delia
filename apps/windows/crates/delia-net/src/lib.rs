@@ -13,6 +13,6 @@ pub mod webhook;
 
 pub use download::{
     Http, NetError, download_file, download_file_until, host_allowed, install_set,
-    install_set_until, next_hop,
+    install_set_until, next_hop, sha256_of,
 };
 pub use manifest::{ModelFile, manifest, set_files, set_installed};

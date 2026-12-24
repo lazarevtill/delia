@@ -9,10 +9,9 @@ use crate::notes::NotesState;
 use crate::strings::s;
 use delia_core::log::log;
 use delia_net::update::{Release, fetch_list};
-use delia_net::{Http, NetError, download_file_until};
+use delia_net::{Http, NetError, download_file_until, sha256_of};
 use delia_store::settings::save_settings;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -97,17 +96,8 @@ fn folder(app: &AppHandle) -> PathBuf {
 fn staged(dir: &Path, running: &str, key: &str) -> Option<(Release, PathBuf)> {
     let release = Release::read(&fs::read(dir.join(LIST)).ok()?, key)?;
     let file = dir.join(&release.file);
-    let whole = || {
-        let mut hasher = Sha256::new();
-        io::copy(&mut fs::File::open(&file)?, &mut hasher)?;
-        let hash: String = hasher
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        io::Result::Ok(hash.eq_ignore_ascii_case(&release.sha256))
-    };
-    (release.newer_than(running) && whole().unwrap_or(false)).then_some((release, file))
+    let whole = sha256_of(&file).is_ok_and(|hash| hash.eq_ignore_ascii_case(&release.sha256));
+    (release.newer_than(running) && whole).then_some((release, file))
 }
 
 /// R3: the installer to run at this launch, marked as tried first: an install that did not take is not tried again by
