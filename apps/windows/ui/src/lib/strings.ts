@@ -848,7 +848,7 @@ export const S = {
   },
   notesActionRetranscribe(): string {
     const en = "Re-transcribe";
-    const ru = "Переписать";
+    const ru = "Расшифровать заново";
     const es = "Volver a transcribir";
     return pick(en, ru, es);
   },

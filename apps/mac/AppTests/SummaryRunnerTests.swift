@@ -326,6 +326,33 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     }
 }
 
+// spec: summary R3: a part whose notes the engine cut is read again as its two halves, in its place and counted, and one line
+// whose notes are cut ends the run with `cut`
+@MainActor @Test(.timeLimit(.minutes(1))) func aPartWhoseNotesAreCutIsReadAgainInHalves() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let cutting = Shared("Line 0 "), asked = Shared<[String]>([])
+    let model = FakeTextModel(maxRequestChars: 5000, points: { _, user, _, _ in
+        asked.value.append(user)
+        let lines = user.split(separator: "\n").filter { $0.contains("): Line ") }
+        if user.contains(cutting.value), lines.count > 2 || cutting.value == "Line 1 " { return .failure(.cut) }
+        return .success([NotePoint(time: "0:05", point: "Read \(lines.count)")])
+    })
+    let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
+    let id = try await readySummaryNote(runtime, lines: longLines(20, chars: 440)) // eight lines a part, so three parts
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    let labels = asked.value.compactMap { $0.split(separator: "\n").first { $0.hasPrefix("Transcript, part") }.map(String.init) }
+    let parts = labels.last.flatMap { Int($0.dropLast().split(separator: " ").last ?? "") } ?? 0
+    #expect(labels.first == "Transcript, part 1 of 3:" && labels.dropFirst().first == "Transcript, part 1 of 4:", "\(labels)")
+    #expect(labels.last == "Transcript, part \(parts) of \(parts):" && labels.count > parts && parts > 3, "\(labels)")
+    let read = Set(asked.value.flatMap { $0.split(separator: "\n").filter { $0.contains("): Line ") } })
+    #expect(read.count == 20 && runner.saved[id] == 1 && runner.problems[id] == nil, "every line read")
+    cutting.value = "Line 1 "
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .model(.cut) && runner.saved[id] == 1)
+}
+
 // spec: summary R3: a server engine's parts and rounds go with `partSystem` alone, and its last request with R2's system
 // text: the budget of words is Apple's model's
 @MainActor @Test(.timeLimit(.minutes(1))) func aServerEnginesPartsAndRoundsHaveNoBudget() async throws {
@@ -720,6 +747,78 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(problemCard(.model(.cut), engine: "apple").text != S.askAppleTooMuchMac())
 }
 
+// MARK: The call's name on a click (R27)
+
+/// Writes note `id`'s summary on a click and waits for the run's end.
+@MainActor private func clickSummary(_ runtime: AppRuntime, _ id: String) async {
+    runtime.summaries.write(id, template: "general")
+    await finished(runtime, id)
+}
+
+// spec: summary R27: a summary written on a click names the call again while its title is Delia's, the one she gave last
+// included, and never a title the user typed or a calendar meeting's
+@MainActor @Test(.timeLimit(.minutes(1))) func aClickedSummaryNamesTheCallOnlyWhileItsTitleIsDelias() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let titles = Shared(["Release planning", "Release and budget", "Never"])
+    let model = titling { .success(titles.value.removeFirst()) }, runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store
+    func title(_ id: String) async throws -> String { try await store.load(id).header.title }
+    let own = try await autoNote(runtime).header.id
+    await clickSummary(runtime, own)
+    #expect(try await title(own) == "Release planning")
+    await clickSummary(runtime, own)
+    #expect(try await title(own) == "Release and budget" && runtime.summaries.problems[own] == nil)
+    _ = try await store.rename(own, to: "Budget")
+    await clickSummary(runtime, own)
+    #expect(try await title(own) == "Budget" && titles.value == ["Never"], "a typed title is asked about no more")
+    let met = try await autoNote(runtime).header.id
+    _ = try await store.takeEvent(met, event: EventPeople(id: "weekly:1", startMs: 1, endMs: 2, attendees: ["Ana Ruiz"], agenda: ""), limits: runtime.people.limits)
+    let before = try await title(met)
+    await clickSummary(runtime, met)
+    #expect(try await title(met) == before && titles.value == ["Never"] && runtime.summaries.saved[met] == 1)
+}
+
+// spec: summary R27: a title that fails after a clicked summary leaves the summary and the title, and says nothing
+@MainActor @Test(.timeLimit(.minutes(1))) func aTitleThatFailsAfterAClickedSummarySaysNothing() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let model = titling { .failure(.failed) }, runtime = try summaryRuntime(dir, model: model)
+    let note = try await autoNote(runtime), id = note.header.id
+    await clickSummary(runtime, id)
+    let kept = try await runtime.recording.store.load(id)
+    #expect(model.requests.count == 2 && runtime.summaries.problems[id] == nil && runtime.summaries.saved[id] == 1)
+    #expect(kept.header.title == note.header.title && kept.header.titleOwn == true)
+}
+
+// spec: summary R27: Name the call asks for a title from the saved summary alone and gives it whatever the call is named, a
+// typed title included; with an answer that cleans to nothing the page says so and the title stays, and with no summary, a run
+// under way or a cancel nothing changes
+@MainActor @Test(.timeLimit(.minutes(1))) func nameTheCallWritesATitleWhateverTheCallIsNamed() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let answers = Shared(["Release planning", "**\"...\"**", "Late"])
+    let model = titling { .success(answers.value.removeFirst()) }, runtime = try summaryRuntime(dir, model: model)
+    let runner = runtime.summaries, store = runtime.recording.store, id = try await readySummaryNote(runtime)
+    #expect(runner.name(id) == nil)
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .changed && model.requests.isEmpty, "no summary to name it from")
+    await clickSummary(runtime, id) // its title is the user's, so nothing names it
+    _ = try await store.rename(id, to: "Budget")
+    #expect(model.requests.count == 1)
+    #expect(runner.name(id) == nil && runner.name(id) == .running)
+    await finished(runtime, id)
+    let named = try await store.load(id)
+    #expect(named.header.title == "Release planning" && named.header.titleOwn == true && runner.problems[id] == nil)
+    #expect(model.requests.count == 2 && model.requests[1].user.contains("Summary.") && !model.requests[1].user.contains("We ship on Friday."))
+    runner.name(id)
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .noTitle && problemCard(.noTitle, engine: "apple").text == S.summaryErrorNoTitle())
+    model.hold()
+    runner.name(id)
+    try await waitUntil { model.requests.count == 4 }
+    runner.cancel(id)
+    model.release()
+    try await waitUntil { runner.running[id] == nil && !runtime.saver.hasPending }
+    #expect(try await store.load(id).header.title == "Release planning")
+}
+
 // MARK: The automatic summary and title (R24, R27)
 
 private let autoLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAgendaChars: 2000)
@@ -760,7 +859,7 @@ func titling(_ title: @escaping @Sendable () -> Result<String, TextModelFailure>
         #expect(await task.value == .written(titled: true))
         #expect(try await autoFile(runtime, id)?.summary?.text == "Summary." && runner.saved[id] == 1 && runner.problems[id] == nil)
         let named = try await runtime.recording.store.load(id)
-        #expect(named.header.title == "Release planning" && named.header.titleOwn == nil && model.requests.count == 2)
+        #expect(named.header.title == "Release planning" && named.header.titleOwn == true && model.requests.count == 2)
         #expect(runner.running[id] == nil && runner.taken[id] == nil)
     }
 

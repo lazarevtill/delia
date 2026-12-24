@@ -1,0 +1,12 @@
+{
+  "joined": [
+    {"name": "a script with spaces", "words": ["So", "we", "ship."], "text": "So we ship."},
+    {"name": "Chinese characters, a number and their own punctuation", "words": ["净", "空", "15", "米，", "完", "工。"], "text": "净空15米，完工。"},
+    {"name": "a word of another script among Chinese ones", "words": ["用", "Delia", "录", "音。", "Okay."], "text": "用 Delia 录音。Okay."},
+    {"name": "Korean, which has spaces", "words": ["전에", "이란의"], "text": "전에 이란의"},
+    {"name": "numbers after a word", "words": ["Room", "5", "6"], "text": "Room 5 6"}
+  ],
+  "normalized": [
+    {"name": "Chinese has no spaces to split at", "text": "空15米，OK", "words": ["空", "15", "米", "ok"]}
+  ]
+}

@@ -522,6 +522,61 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try await store.load(id) == stopped)
 }
 
+// spec: recording R34: a live line is in the note at once, with nothing read or written, and in its file with the next change of
+// the note, as a rename or Stop
+@Test func aLiveLineWaitsToBeSavedAndEveryOtherChangeSavesIt() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144, liveSaveSeconds: 3600)
+    let id = try await store.create(startMs: 1, title: "test", startLocal: "test").header.id
+    let recording = try await store.beginCapture(id, generation: "cap")
+    func live(_ count: Int, endingAt end: Int64 = 100) async throws -> StoredNote? {
+        let lines = (0..<count).map { NoteLine(id: "live-microphone-\($0)", speaker: "me", startMs: Int64($0), endMs: end, text: "w\($0)") }
+        return try await store.replaceLive(id, captureGeneration: "cap", languageRevision: 0, sequence: count, source: .microphone,
+                                           lines: lines, speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)])
+    }
+    let first = try #require(try await live(1))
+    #expect(try await store.load(id) == first && first.body.lines.count == 1)
+    #expect(try store.read(id) == recording, "the file has no live line yet")
+    let parses = ParseCount()
+    let second = try #require(try await NoteCodec.$parses.withValue(parses) { try await live(2) })
+    #expect(parses.value.withLock { $0 } == 0 && second.body.lines.count == 2)
+    // A line no save would take is refused at once and leaves the note as it was, so Stop can still save it.
+    await #expect(throws: NoteFileError.self) { try await live(3, endingAt: 0) }
+    #expect(try await store.load(id) == second)
+    let renamed = try await store.rename(id, to: "Budget")
+    #expect(try renamed.body == second.body && store.read(id) == renamed)
+    _ = try await live(4)
+    let stopped = try await store.update(id) { $0.header.endMs = 200; $0.header.stopSamples = 1 }
+    #expect(try stopped.body.lines.count == 4 && store.read(id) == stopped)
+    #expect(try await live(5) == nil)
+}
+
+// spec: recording R34: once a line has waited, the next live window saves; one that cannot leaves the note as it was, in memory too
+@Test func aLiveSaveThatFailsAddsNothing() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failing = Mutex(false)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, atomicWrite: { data, url in
+        if failing.withLock({ $0 }) { throw POSIXError(.ENOSPC) }
+        try writeAtomic(data, to: url)
+    })
+    let id = try await store.create(startMs: 1, title: "test", startLocal: "test").header.id
+    _ = try await store.beginCapture(id, generation: "cap")
+    func live(_ sequence: Int) async throws -> StoredNote? {
+        try await store.replaceLive(id, captureGeneration: "cap", languageRevision: 0, sequence: sequence, source: .microphone,
+                                    lines: [NoteLine(id: "live-microphone-0", speaker: "me", startMs: 0, endMs: 1, text: "w\(sequence)")],
+                                    speakers: [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)])
+    }
+    let first = try #require(try await live(1))
+    #expect(try store.read(id) == first)
+    failing.withLock { $0 = true }
+    await #expect(throws: POSIXError.self) { try await live(2) }
+    #expect(try await store.load(id) == first)
+    failing.withLock { $0 = false }
+    #expect(try await live(3)?.body.lines.map(\.text) == ["w3"] && store.read(id).body.lines.map(\.text) == ["w3"])
+}
+
 // spec: recording R23 R35
 @Test func finalPreservesConcurrentMyNotes() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -1044,14 +1099,15 @@ private func versionOnDisk(_ store: NoteStore, _ id: String) throws -> Int? {
     #expect(imported.header.titleOwn == nil && reread.header.titleOwn == nil)
 }
 
-// spec: summary R27: every rename clears the mark: the user's, Delia's own, a calendar meeting's title taken and a start undone
-@Test func everyPathThatRenamesClearsTheMark() async throws {
+// spec: summary R27: every rename but Delia's own clears the mark: the user's, a calendar meeting's title taken and a start
+// undone
+@Test func everyRenameButDeliasOwnClearsTheMark() async throws {
     let (store, done) = try ownStore(); defer { done() }
     let user = try await ownReady(store, startMs: 1)
     #expect(try await store.rename(user.header.id, to: "Budget").header.titleOwn == nil)
     let delia = try await ownReady(store, startMs: 2)
     let named = try await store.renameIf(delia.header.id, from: delia.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == nil && named?.header.schemaVersion == 2)
+    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == true && named?.header.schemaVersion == 4)
     // A marked draft, as no path makes one, takes a calendar meeting's title and loses the mark in the same write.
     var draft = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-25 10:03", status: .ready)
     draft.header.titleOwn = true; draft = try await store.save(draft)
@@ -1143,7 +1199,8 @@ private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> 
     #expect(try await store.rename(edited.header.id, to: "Budget").header.schemaVersion == 3 && (try versionOnDisk(store, edited.header.id)) == 3)
     let plain = try await ownReady(store, startMs: 2)
     let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(try named?.header.schemaVersion == 2 && versionOnDisk(store, plain.header.id) == 2)
+    #expect(try named?.header.schemaVersion == 4 && versionOnDisk(store, plain.header.id) == 4, "Delia's own title keeps the mark")
+    #expect(try await store.rename(plain.header.id, to: "Budget").header.schemaVersion == 2 && (try versionOnDisk(store, plain.header.id)) == 2)
 }
 
 // spec: summary R27: a title the user gives is theirs even when it reads as a default
@@ -1233,16 +1290,67 @@ private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> 
     #expect(try await store.renameIf(people.header.id, from: people.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) != nil)
 }
 
-// spec: summary R27: Delia's name clears the mark and leaves the user's mark of their changes as it was
-@Test func deliasRenameClearsTheMarkAndDoesNotSetEdited() async throws {
+// spec: summary R27: Delia's name keeps the mark, so a later summary names the call again, and leaves the user's mark of their
+// changes as it was
+@Test func deliasRenameKeepsTheMarkAndDoesNotSetEdited() async throws {
     let (store, done) = try ownStore(); defer { done() }
     let plain = try await ownReady(store, startMs: 1)
     let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(named?.header.titleOwn == nil && named?.body.edited == nil && named?.body == plain.body)
+    #expect(named?.header.titleOwn == true && named?.body.edited == nil && named?.body == plain.body)
+    let again = try await store.renameIf(plain.header.id, from: "Release planning", to: "Release and budget", limits: ownLimits, gate: RunGate())
+    #expect(again?.header.title == "Release and budget" && again?.header.titleOwn == true)
     let edited = try await ownReady(store, startMs: 2)
     _ = try await store.editLine(edited.header.id, line: "l1", text: "We ship on Monday.")
     let renamed = try await store.renameIf(edited.header.id, from: edited.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(renamed?.header.titleOwn == nil && renamed?.body.edited == true && renamed?.header.schemaVersion == 3)
+    #expect(renamed?.header.titleOwn == true && renamed?.body.edited == true && renamed?.header.schemaVersion == 4)
+}
+
+// spec: summary R27: Name the call replaces whatever the call is named, a typed title and a calendar meeting's included, and
+// the title is Delia's from then on; not a title that changed since it was read, and nothing once Cancel closed the gate
+@Test func aTitleTheUserAskedForReplacesAnyTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let id = try await ownReady(store).header.id
+    _ = try await store.rename(id, to: "Budget")
+    _ = try await store.changePeople(id, limits: ownLimits) { _ in
+        MeetingFile(attendees: ["Anna"], agenda: "Plan", event: MeetingEvent(id: "e1", startMs: 1, endMs: 2))
+    }
+    func ask(_ from: String, _ gate: RunGate = RunGate(), asked: Bool = true) async throws -> StoredNote? {
+        try await store.renameIf(id, from: from, to: "Release planning", limits: ownLimits, gate: gate, asked: asked)
+    }
+    let closed = RunGate(); closed.close()
+    #expect(try await ask("Budget", asked: false) == nil)
+    #expect(try await ask("Call · 11-25 10:01") == nil)
+    #expect(try await ask("Budget", closed) == nil)
+    #expect(try await store.load(id).header.title == "Budget")
+    let named = try await ask("Budget")
+    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == true && named?.body.edited == nil)
+}
+
+// spec: note R19: two speakers of a ready note are one person until Undo; both are the user's change, and a note still
+// recording, a speaker it does not have and an Undo after the lines changed are refused with nothing written
+@Test func mergedSpeakersAreSavedAndUndone() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    var note = try await ownReady(store); let id = note.header.id
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "s1", name: "Speaker 1", color: 1, isMe: false),
+                          NoteSpeaker(id: "s2", name: "Anna", color: 2, isMe: false)]
+    note.body.lines = [("a", "s1"), ("b", "s2"), ("c", "s1")].enumerated().map {
+        NoteLine(id: $1.0, speaker: $1.1, startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "Hello.")
+    }
+    note = try await store.save(note)
+    let numbered: @Sendable (NoteSpeaker) -> Bool = { $0.name.hasPrefix("Speaker ") }
+    let (merged, undo) = try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered)
+    #expect(merged.body.lines.map(\.speaker) == ["s2", "s2", "s2"] && merged.body.speakers.map(\.id) == ["me", "s2"] && merged.body.edited == true)
+    #expect(try await store.load(id) == merged)
+    await #expect(throws: NoteFileError.invalid) { try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered) }
+    let back = try await store.unmergeSpeakers(id, undo)
+    #expect(back.body.lines == note.body.lines && back.body.speakers == note.body.speakers && back.body.edited == true)
+    let (again, stale) = try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered)
+    var replaced = again; replaced.body.speakers = [note.body.speakers[0]]; replaced.body.lines = []
+    replaced = try await store.save(replaced)
+    await #expect(throws: NoteFileError.invalid) { try await store.unmergeSpeakers(id, stale) }
+    #expect(try await store.load(id) == replaced)
+    let live = try await store.create(startMs: 9, title: "Call", startLocal: "2026-11-25 10:09")
+    await #expect(throws: NoteFileError.invalid) { try await store.mergeSpeakers(live.header.id, from: "s1", into: "s2", automatic: numbered) }
 }
 
 // spec: summary R27: a closed gate writes no title

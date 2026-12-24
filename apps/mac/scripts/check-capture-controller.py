@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      # Apple's on-device model behind the protocol a summary run reads.
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
                      'apps/mac/App/LlamaTextModel.swift', 'apps/mac/App/OnThisMac.swift', 'apps/mac/AppTests/OnThisMacTests.swift',
+                     'apps/mac/App/ChineseModel.swift', 'apps/mac/AppTests/ChineseModelTests.swift',
                      # The summary runs, who writes them, the user's templates and their Settings.
                      'apps/mac/App/SummaryEngines.swift', 'apps/mac/App/SummaryProblem.swift', 'apps/mac/App/SummaryRunner.swift',
                      'apps/mac/App/SummaryAuto.swift', 'apps/mac/AppTests/SummaryAutoTests.swift',
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/AiApps.swift', 'apps/mac/App/Pages/AiAppsSettings.swift', 'apps/mac/AppTests/AiAppsTests.swift',
                      # The calendar over the stand-in source; never EventKitSource.swift, so the host cannot reach EventKit.
                      'apps/mac/App/CalendarWatch.swift', 'apps/mac/App/CalendarSourceChoice.swift', 'apps/mac/AppTests/CalendarWatchTests.swift',
-                     'apps/mac/App/Pages/MeetingsView.swift', 'apps/mac/App/Pages/CalendarSettings.swift', 'apps/mac/AppTests/CalendarSettingsTests.swift',
+                     'apps/mac/App/Pages/MeetingsView.swift', 'apps/mac/App/Pages/MeetingsMonth.swift', 'apps/mac/App/Pages/CalendarSettings.swift', 'apps/mac/AppTests/CalendarSettingsTests.swift',
                      # The ready notification over its stand-in notifier; never SystemNotifier.swift, so the host cannot reach macOS's.
                      'apps/mac/App/ReadyNotification.swift', 'apps/mac/AppTests/ReadyNotificationTests.swift',
                      'apps/mac/AppTests/ControllerHardwareTests.swift']:

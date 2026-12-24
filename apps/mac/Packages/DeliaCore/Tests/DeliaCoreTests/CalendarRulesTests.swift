@@ -1,4 +1,4 @@
-// Replays four files of `shared/fixtures/calendar/` and those of `shared/fixtures/calendar-overlap/` (docs/specs/calendar.md,
+// Replays four files of `shared/fixtures/calendar/`, `shared/fixtures/calendar-month/` and `shared/fixtures/calendar-overlap/` (docs/specs/calendar.md,
 // Fixtures), each by name, through the calendar's rules, as the Windows tests replay them, and pins how the Mac makes a meeting
 // from what macOS Calendar gives (the Mac's R1). `time.json`, `events.json`, `oauth.json` and `read.json` are rules only Windows
 // has (R1, R5 to R8), never opened here.
@@ -220,7 +220,7 @@ private let minute: Int64 = 60_000
 
 // MARK: A meeting from macOS Calendar (the Mac's R1)
 
-private let config = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 3, maxAttendees: 4,
+private let config = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 3, maxAttendees: 4, dayRows: 3,
                                     conferenceHosts: ["meet.google.com", "zoom.us", "teams.microsoft.com"], link: .init(maxValueChars: 1000))
 private let me = RawAttendee(name: "Me", address: "mailto:me@example.com", isUser: true, isRoom: false, declined: false)
 private func person(_ name: String?, _ address: String? = nil, room: Bool = false) -> RawAttendee {
@@ -392,7 +392,7 @@ private func meeting(_ event: RawEvent, agendaChars: Int = 500, titleChars: Int 
 // the conference link and the times alone, at once, however long their notes
 @Test func aChoiceWithNoCallKnownReadsNoLinks() {
     let notes = String(repeating: "Join https://us02web.zoom.us/j/1 and more words ", count: 2000)
-    let wide = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 50, maxAttendees: 4,
+    let wide = CalendarConfig(leadMinutes: 10, overrunMinutes: 60, headsUpMinutes: 2, windowHours: 24, maxEvents: 50, maxAttendees: 4, dayRows: 3,
                               conferenceHosts: ["zoom.us"], link: .init(maxValueChars: 8192))
     let events = calendarEvents((0..<20).map { raw("m\($0)", startMs: Int64($0) * 1000, endMs: 3_600_000, notes: notes) }, config: wide,
                                 agendaChars: 500, titleChars: 200, nowMs: 30_000)
@@ -447,4 +447,35 @@ private func nextMidnight(_ ms: Int64, _ zone: String) throws -> Int64 {
     #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: CalendarCall(hosts: ["webex.com"]), besides: nil) == nil)
     #expect(CalendarRules.ofCall(events, nowMs: 0, leadMs: 600_000, call: CalendarCall(), besides: nil) == nil, "no host: no meeting")
     #expect(CalendarRules.taken(events, named: nil, nowMs: 0, leadMs: 600_000, call: CalendarCall(hosts: ["webex.com"])) != nil, "where Record takes one")
+}
+
+// MARK: The Meetings page's month (R16): `shared/fixtures/calendar-month/`
+
+private struct MonthFixture: Decodable {
+    struct Case: Decodable { let name, month: String; let firstDay: Int; let previous, next, from, to: String; let lead, days: Int }
+    struct Week: Decodable { let locale: String; let firstDay: Int }
+    let cases: [Case], weekStart: [Week]
+}
+
+// spec: calendar R16: a month's own days, the days of its first week before them, its bounds in local time, also across a change
+// of the clocks, and the months beside it; and the day a region starts its week on
+@Test func everyCalendarMonthFixture() throws {
+    let file = try JSONDecoder().decode(MonthFixture.self, from: Data(contentsOf: shared.appending(path: "fixtures/calendar-month/month.json")))
+    #expect(!file.cases.isEmpty && !file.weekStart.isEmpty)
+    for zone in ["GMT", "America/Los_Angeles", "Africa/Cairo"].compactMap(TimeZone.init(identifier:)) {
+        let local = DateFormatter(); local.locale = Locale(identifier: "en_US_POSIX"); local.timeZone = zone; local.dateFormat = "yyyy-MM-dd HH:mm"
+        func text(_ ms: Int64) -> String { local.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+        for item in file.cases {
+            let month = try #require(MeetingMonth(day: item.month + "-15")), range = month.range(zone: zone), days = month.days(firstDay: item.firstDay)
+            #expect(text(range.fromMs) == item.from && text(range.toMs) == item.to, "\(item.name) \(zone.identifier)")
+            #expect(days.lead == item.lead && days.days.count == item.days, "\(item.name)")
+            #expect(days.days.first == item.month + "-01" && days.days.last == item.month + "-\(item.days)", "\(item.name)")
+            #expect(month.stepped(-1) == MeetingMonth(day: item.previous + "-01") && month.stepped(1) == MeetingMonth(day: item.next + "-01"), "\(item.name)")
+        }
+    }
+    for week in file.weekStart {
+        var calendar = Calendar(identifier: .gregorian); calendar.locale = Locale(identifier: week.locale)
+        #expect(weekStart(calendar.firstWeekday) == week.firstDay, "\(week.locale)")
+    }
+    #expect(MeetingMonth(day: "soon") == nil && MeetingMonth(day: "2026-13-01") == nil)
 }

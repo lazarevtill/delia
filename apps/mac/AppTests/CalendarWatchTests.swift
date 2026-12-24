@@ -956,6 +956,45 @@ final class FakeNotices: Sendable {
         rig.source.change()
         try await waitUntil { !rig.watch.pageFailed && rig.watch.pageEvents.count == 1 }
     }
+
+    // spec: calendar R16: a month shown reads its own days, and the list its own again; the days shown before go at once, and a
+    // read of another month that ends late is dropped
+    @Test(.timeLimit(.minutes(1))) func aMonthReadsItsOwnDays() async throws {
+        let now = calendarDay + 9 * calendarHour, day: Int64 = 86_400_000
+        let rig = try CalendarRig(events: [calendarMeeting("near", "Retro", start: now - day, end: now - day + calendarHour),
+                                           calendarMeeting("far", "Long ago", start: now - 62 * day, end: now - 62 * day + calendarHour)])
+        rig.watch.windowOnScreen = true; rig.watch.pageShown = true
+        try await rig.start()
+        try await waitUntil { rig.watch.pageEvents.map(\.title) == ["Retro"] }
+        let far = try #require(MeetingMonth(day: localDay(Date(timeIntervalSince1970: Double(now - 62 * day) / 1000))))
+        rig.watch.pageMonth = far
+        #expect(rig.watch.pageEvents.isEmpty && rig.watch.pageDays.isEmpty && rig.watch.pageMs == 0)
+        try await waitUntil { rig.watch.pageEvents.map(\.title) == ["Long ago"] }
+        #expect(rig.source.reads.last.map { [$0.fromMs, $0.toMs] } == [far.range().fromMs, far.range().toMs])
+        // The next month's read is held while the page goes back to the list, whose own read follows it.
+        rig.source.hold()
+        rig.watch.pageMonth = far.stepped(1)
+        try await waitUntil { rig.source.heldReads == 1 }
+        rig.watch.pageMonth = nil
+        rig.source.release()
+        try await waitUntil { rig.watch.pageEvents.map(\.title) == ["Retro"] }
+        #expect(rig.watch.pageMs == now && !rig.watch.pageFailed)
+    }
+
+    // spec: calendar R11: Home knows a read still going from one that failed and one that found nothing
+    @Test(.timeLimit(.minutes(1))) func homeKnowsAReadThatFailedFromOneThatFoundNothing() async throws {
+        let rig = try CalendarRig()
+        rig.source.hold()
+        rig.watch.start()
+        try await waitUntil { rig.source.heldReads == 1 }
+        #expect(rig.watch.homeRead == .reading)
+        rig.source.release()
+        try await waitUntil { rig.watch.homeRead == .done }
+        rig.source.failNextRead(); rig.source.change()
+        try await waitUntil { rig.watch.homeRead == .failed }
+        rig.source.change()
+        try await waitUntil { rig.watch.homeRead == .done }
+    }
 }
 
 /// A meeting as the calendar's last read holds it.

@@ -22,7 +22,7 @@ func modelManifest() throws -> ModelManifest {
 
 /// Both supported version mappings, independent of the model set retained in the repository.
 private func configWithBothParakeetVariants() throws -> SpeechConfig {
-    try SpeechConfig(json: Data(#"{"threads": 4, "minDecodeSeconds": 0.25, "lastWordSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "engines": {"mac": {"parakeet": {"version": "v3", "maxChunkSeconds": 14.96, "minDecodeSeconds": 0.3}, "parakeetVariants": {"v3": {"set": "parakeet-tdt-0.6b-v3-coreml"}, "ultra": {"set": "parakeet-ultra-coreml"}}, "gigaam": {"set": "gigaam-v3-e2e-rnnt", "maxChunkSeconds": 20}}}}"#.utf8))
+    try SpeechConfig(json: Data(#"{"threads": 4, "minDecodeSeconds": 0.25, "lastWordSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "chinese": {"set": "c", "frameSeconds": 0.02, "pauseSeconds": 0.3, "quietShare": 0.1, "quietLevel": 0.004, "sure": 0.8, "minSeconds": 0.4, "marginSeconds": 0.1, "minLetters": 2, "lettersPerSecond": 2.5}, "engines": {"mac": {"parakeet": {"version": "v3", "maxChunkSeconds": 14.96, "minDecodeSeconds": 0.3}, "parakeetVariants": {"v3": {"set": "parakeet-tdt-0.6b-v3-coreml"}, "ultra": {"set": "parakeet-ultra-coreml"}}, "gigaam": {"set": "gigaam-v3-e2e-rnnt", "maxChunkSeconds": 20}}}}"#.utf8))
 }
 
 func tempDir(_ name: String) throws -> URL {
@@ -224,7 +224,7 @@ private enum LoaderProbe: Error { case stop }
     ]
     let words = ParakeetEngine.words(from: recovered, at: 10, length: 3.04, lastWord: lastWord)
     #expect(words == [
-        TimedWord(text: "first", start: 10, end: 12.72),
+        TimedWord(text: "first", start: 10, end: 10 + lastWord),
         TimedWord(text: "last", start: 12.72, end: 12.72 + lastWord),
     ], "tail recovery adds no head offset; R5 uses returned starts and the recording offset once")
     let padded = [TokenTiming(token: "▁short", tokenId: 3, startTime: 0.24, endTime: 0.32, confidence: 1)]
@@ -312,4 +312,23 @@ private actor WarmUpEngine: SpeechEngine {
     await #expect(throws: SpeechError.loadFailed("the first decode gave no result")) {
         try await warmUp(broken, minDecodeSamples: config.minDecodeSamples(.parakeet))
     }
+}
+
+// spec: speech R13: with no set, or a damaged one, the model that reads Chinese answers nothing, so the engine's words stay;
+// sherpa-onnx, which ends the process on a damaged file, never opens one
+@Test func theModelThatReadsChineseAnswersNothingWithoutItsVerifiedSet() async throws {
+    let models = try tempDir("chinese")
+    defer { try? FileManager.default.removeItem(at: models) }
+    let config = try speechConfig(), set = config.chinese.set
+    let shared = try ModelManifest(json: Data(contentsOf: checkout.appending(path: "shared/config/models.json")))
+    #expect(shared.files(of: set).map(\.path) == ["model.int8.onnx", "tokens.txt"], "the files the engine opens")
+    let sound = [Float](repeating: 0.1, count: 16_000)
+    #expect(await SenseVoice(modelsDir: models, config: config, manifest: shared).read(sound) == nil, "not installed yet")
+
+    let rows = shared.files(of: set).map { #"{"name": "\#(set)/\#($0.path)", "size": 3, "sha256": "\#($0.sha256)"}"# }
+    let small = try ModelManifest(json: Data("[\(rows.joined(separator: ","))]".utf8))
+    try writeSet(set, in: models, manifest: small)
+    let damaged = SenseVoice(modelsDir: models, config: config, manifest: small)
+    #expect(await damaged.read(sound) == nil, "right sizes, wrong bytes")
+    #expect(await damaged.read(sound) == nil, "and it stays so")
 }

@@ -54,6 +54,8 @@ public struct SpeechConfig: Decodable, Sendable {
     /// R5: how long the last word of a chunk lasts after its last token, at most.
     public let lastWordSeconds: Double
     public let cut: Cut
+    /// R13: the set that reads Chinese, and when it is asked.
+    public let chinese: ChineseRules
     public var engines: Engines
 
     public init(json: Data) throws {

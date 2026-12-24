@@ -78,7 +78,7 @@ func soundingStart(_ ring: PacketRing) -> @Sendable (AudioObjectID, AudioDeviceI
     let steps: ModelStepConfig = try json("model-steps-mac.json")
     let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
         settings: json("transcription-mac.json"), speech: data("speech.json"), manifestData: data("models-mac.json"),
-        transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
+        sharedModels: data("models.json"), transfer: json("net.json"), storage: json("storage.json"), steps: steps.steps,
         recording: RecordingController(store: store, config: config, name: "test"),
         setup: SetupController(dir: dir, config: json("setup.json"), modelSteps: steps.steps), reconcileModels: false)
     #expect(transcription.coordinator.retention() == (1, nil))
@@ -1727,6 +1727,7 @@ private final class Writes: Sendable {
     // the note says.
     try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs, so these samples are placed by their own time
     try await rig.feed(0.5)
+    try await Task.sleep(for: .milliseconds(5)) // the sound, 1 ms from when it was fed, is over at the stop
     let clock = try #require(rig.opened.session).clock
     let earliest = clock.position(mach_continuous_time())
     controller.stopAtCallEnd(id: controller.generation)

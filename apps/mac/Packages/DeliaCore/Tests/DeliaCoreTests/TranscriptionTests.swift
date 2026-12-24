@@ -224,6 +224,18 @@ private func replayMacTranscript(_ folder: URL) throws {
     #expect(voiceCentroid([VoiceTurn(speaker:"a",start:0,end:2,print:[1,0]),VoiceTurn(speaker:"a",start:2,end:4,print:[1,0,0])],speaker:"a")==nil)
     #expect(linkingParts([[VoiceTurn(speaker:"a",start:0,end:2,print:[1,0])],[VoiceTurn(speaker:"b",start:0,end:2,print:[1,0,0])]],similarity:0.5).map(\.speaker)==["0:a","1:b"])
 }
+// spec: voice-prints R10
+@Test func everyVoiceMergeFixture() throws {
+    let file=fixtureRoot.appending(path:"shared/fixtures/voice-merge/merge-alike.json")
+    let o=try read(file,rules:10).object(["rules","cases"]),cases=try o["cases"]!.array();try check(!cases.isEmpty)
+    for c in cases {
+        let c=try c.object(["name","min_similarity","turns","expected"]),name=try c["name"]!.string(),before=try turns(c["turns"]!)
+        let after=mergingAlike(before,similarity:try c["min_similarity"]!.number())
+        #expect(try after.map(\.speaker)==c["expected"]!.array().map{try $0.string()},"\(name)")
+        #expect(zip(after,before).allSatisfy{$0.start==$1.start && $0.end==$1.end && $0.print==$1.print},"\(name)")
+    }
+    #expect(mergingAlike([VoiceTurn(speaker:"a",start:0,end:2,print:[1,0]),VoiceTurn(speaker:"b",start:2,end:4,print:[1,0,0])],similarity:0).map(\.speaker)==["a","b"])
+}
 // spec: recording R34
 @Test func liveLinesKeepTheirSourceInTheirIDs() {
     let p=TranscriptParameters(pauseSeconds:1.4,maxLineSeconds:40,assignWithinSeconds:2,echoMarginSeconds:1.5,echoMarginOneWordSeconds:0.8,echoShare:0.6)

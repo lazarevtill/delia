@@ -1,6 +1,6 @@
 // The sherpa-onnx diarizer adapter without its models: the installation it requires before any sherpa-onnx call,
 // silence that never loads it, and how its parts' turns are joined (docs/specs/recording.md R33,
-// docs/specs/voice-prints.md R1, R2, R6).
+// docs/specs/voice-prints.md R1, R2, R6, R10).
 
 import DeliaCore
 import Foundation
@@ -117,6 +117,17 @@ private actor Reached {
     await #expect(throws: Inference.self) {
         _ = try await diarizeParts(total: audio.count, read: read, parameters: p, progress: { _, _ in }) { _ in throw Inference() }
     }
+}
+
+/// One voice the diarizer split in two, whose prints are alike, is one person, in a recording of one part too.
+// spec: recording R33 voice-prints R10
+@Test func alikeVoicesOfOnePartAreOnePerson() async throws {
+    let audio = [Float](repeating: 0.1, count: samples(20)), p = try diarizationParameters()
+    let turns = try await diarizeParts(total: audio.count, read: { Array(audio[$0..<$0 + $1]) }, parameters: p, progress: { _, _ in }) { _ in
+        [VoiceTurn(speaker: "A", start: 0, end: 5, print: [1, 0]), VoiceTurn(speaker: "B", start: 5, end: 10, print: [0.99, 0.141]),
+         VoiceTurn(speaker: "C", start: 10, end: 15, print: [0, 1])]
+    }
+    #expect(turns.map(\.speaker) == ["0:A", "0:A", "0:C"])
 }
 
 private actor Parts {

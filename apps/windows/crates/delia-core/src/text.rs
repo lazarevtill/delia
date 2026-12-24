@@ -60,6 +60,26 @@ pub fn word_distance(reference: &[String], hypothesis: &[String]) -> usize {
 mod tests {
     use super::{normalized_words, push_word, word_distance};
 
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        joined: Vec<Case>,
+        normalized: Vec<Case>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        words: Vec<String>,
+        text: String,
+    }
+
+    fn fixture() -> Fixture {
+        serde_json::from_str(include_str!(
+            "../../../../../shared/fixtures/words/text.json"
+        ))
+        .unwrap()
+    }
+
     fn words(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_string).collect()
     }
@@ -73,34 +93,21 @@ mod tests {
         );
         assert_eq!(normalized_words("  Twenty-1 \n"), ["twenty", "1"]);
         assert!(normalized_words(" .,— ").is_empty());
-        assert_eq!(
-            normalized_words("空15米，OK"),
-            ["空", "15", "米", "ok"],
-            "Chinese has no spaces to split at"
-        );
+        for case in fixture().normalized {
+            assert_eq!(normalized_words(&case.text), case.words, "{}", case.name);
+        }
     }
 
     // spec: speech R5
     #[test]
     fn words_are_joined_as_their_script_writes_them() {
-        let joined = |words: &[&str]| {
+        for case in fixture().joined {
             let mut text = String::new();
-            for word in words {
+            for word in &case.words {
                 push_word(&mut text, word);
             }
-            text
-        };
-        assert_eq!(joined(&["So", "we", "ship."]), "So we ship.");
-        assert_eq!(
-            joined(&["净", "空", "15", "米，", "完", "工。"]),
-            "净空15米，完工。"
-        );
-        assert_eq!(
-            joined(&["用", "Delia", "录", "音。", "Okay."]),
-            "用 Delia 录音。Okay."
-        );
-        assert_eq!(joined(&["전에", "이란의"]), "전에 이란의");
-        assert_eq!(joined(&["Room", "5", "6"]), "Room 5 6");
+            assert_eq!(text, case.text, "{}", case.name);
+        }
     }
 
     #[test]

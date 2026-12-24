@@ -8,6 +8,8 @@ import Foundation
 public struct McpConfig: Decodable, Sendable {
     public struct Server: Decodable, Sendable { public let name, title: String }
     public struct Versions: Decodable, Sendable { public let modern, legacy: [String] }
+    /// R4: how long a client may keep `server/discover`'s and `tools/list`'s answers, and for whom.
+    public struct Cache: Decodable, Sendable { public let ttlMs: Int, scope: String }
     public struct Limits: Decodable, Sendable {
         public let listDefault, listMax, searchDefault, searchMax, queryMaxChars, snippetsPerCall, snippetChars, readChars: Int
     }
@@ -18,6 +20,7 @@ public struct McpConfig: Decodable, Sendable {
     }
     public let server: Server
     public let versions: Versions
+    public let cache: Cache
     public let instructions: String
     public let limits: Limits
     public let tools: [Tool]
@@ -88,6 +91,9 @@ public struct McpServer {
         guard meta?[capabilitiesKey] is [String: Any] else { return Self.error(id, -32602, config.errors.missingMeta) }
         switch result(method, params, discover: true) {
         case .success(var result):
+            if method == "server/discover" || method == "tools/list" {
+                result["ttlMs"] = config.cache.ttlMs; result["cacheScope"] = config.cache.scope
+            }
             result["resultType"] = "complete"
             result["_meta"] = [serverInfoKey: serverInfo]
             return ["jsonrpc": "2.0", "id": id, "result": result]

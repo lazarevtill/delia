@@ -160,7 +160,7 @@ private func close(_ a: Double, _ b: Double) -> Bool {
     // The last word ends within the chunk; `▁` starts a word like a space, also when it stands alone.
     words = wordsFromTokens(["▁It", "▁", "5", "▁wor", "ld"], times: [0, 0.32, 0.4, 0.56, 0.8], offset: 3, length: 0.9, lastWord: 0.25)
     #expect(words.map(\.text) == ["It", "5", "world"])
-    #expect(close(words[0].end, 3.32) && close(words[1].start, 3.32) && close(words[1].end, 3.56))
+    #expect(close(words[0].end, 3.25) && close(words[1].start, 3.32) && close(words[1].end, 3.56))
     #expect(close(words[2].start, 3.56) && close(words[2].end, 3.9), "\(words[2])")
 
     // A bare space at the end starts no word: the word before it is the last word.
@@ -171,12 +171,36 @@ private func close(_ a: Double, _ b: Double) -> Bool {
     #expect(wordsFromTokens([], times: [], offset: 0, length: 1, lastWord: 0.25).isEmpty)
 }
 
+// spec: speech R5: `shared/fixtures/words/tokens.json`: a pause after a word is none of it, and `<unk>` is no text
+@Test func tokensReplayEveryFixtureCase() throws {
+    struct Word: Decodable, Equatable {
+        let text: String, start: Double, end: Double
+        init(from decoder: any Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            text = try list.decode(String.self); start = try list.decode(Double.self); end = try list.decode(Double.self)
+        }
+    }
+    struct Case: Decodable { let name: String, tokens: [String], times: [Double], offset, length, tail: Double, words: [Word] }
+    struct Fixture: Decodable { let rules: [String], cases: [Case] }
+    let url = (0..<7).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appending(path: "shared/fixtures/words/tokens.json")
+    let shape = Shape.object(["rules": .list(.string), "cases": .list(.object([
+        "name": .string, "tokens": .list(.string), "times": .list(.number), "offset": .number, "length": .number, "tail": .number, "words": .list(.list(.any)),
+    ]))])
+    let fixture = try JSONDecoder().decode(Fixture.self, from: shaped(Data(contentsOf: url), shape, "tokens.json"))
+    #expect(fixture.rules == ["R5"] && !fixture.cases.isEmpty)
+    for c in fixture.cases {
+        let words = wordsFromTokens(c.tokens, times: c.times, offset: c.offset, length: c.length, lastWord: c.tail)
+        #expect(words.map(\.text) == c.words.map(\.text), "\(c.name)")
+        #expect(zip(words, c.words).allSatisfy { close($0.start, $1.start) && close($0.end, $1.end) }, "\(c.name): \(words)")
+    }
+}
+
 // spec: speech R5
 @Test func emptyWordsDoNotEndThePreviousWord() {
     let words = wordsFromTokens(["▁a", "▁", "▁b"], times: [0, 0.2, 0.4], offset: 0, length: 1, lastWord: 0.25)
     #expect(words.map(\.text) == ["a", "b"])
     #expect(words.map(\.start) == [0, 0.4])
-    #expect(words.map(\.end) == [0.4, 0.65])
+    #expect(words.map(\.end) == [0.25, 0.65])
 }
 
 // spec: speech R5
