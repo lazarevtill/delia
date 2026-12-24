@@ -1009,7 +1009,7 @@ pub mod s {
 
     pub fn notes_action_retranscribe() -> String {
         let en = "Re-transcribe";
-        let ru = "Переписать";
+        let ru = "Расшифровать заново";
         let es = "Volver a transcribir";
         pick(en, ru, es).to_string()
     }

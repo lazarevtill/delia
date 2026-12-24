@@ -289,8 +289,9 @@
     return () => void stop.then((unlisten) => unlisten());
   });
 
-  // The command bar's More, whose Re-transcribe takes the focus back after its question's Cancel.
+  // What takes the focus back after the Re-transcribe question's Cancel: the button on Transcript, else More.
   let more = $state<MenuButton | null>(null);
+  let askedFrom: HTMLElement | null = null;
 
   // Note R20: the note whose transcript Re-transcribe closed to changes while it decides, and the question it waits on,
   // which asks on the page with the focus on its answer; leaving the note is Cancel.
@@ -311,10 +312,11 @@
     }
   });
 
-  function retranscribe(id: string) {
+  function retranscribe(id: string, from: HTMLElement | null = null) {
     if (pending) {
       return;
     }
+    askedFrom = from;
     error = null;
     askRetranscribe(id, {
       close: () => {
@@ -743,7 +745,7 @@
           type="button"
           onclick={() => {
             answer(false);
-            more?.focus();
+            (askedFrom?.isConnected ? askedFrom : more)?.focus();
           }}
         >
           {S.noteCancel()}
@@ -840,6 +842,7 @@
           {act}
           onmark={mark}
           onclip={(made) => (clip = made)}
+          onretranscribe={retranscribable ? (from) => retranscribe(detail.id, from) : null}
           tolive={toLive}
         />
       {/snippet}
