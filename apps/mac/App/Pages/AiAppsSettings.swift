@@ -13,9 +13,10 @@ struct AiAppsSection: View {
     var body: some View {
         Section(S.mcpHeading()) {
             // Saved before it is taken; while settings take no change, it shows what the helper reads and is disabled.
-            Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
-                .disabled(!apps.canChange)
-            Text(S.mcpDetailMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Explained(S.mcpDetailMac()) {
+                Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
+                    .disabled(!apps.canChange)
+            }
             if apps.notSaved { Text(S.mcpNotSaved()).fixedSize(horizontal: false, vertical: true) }
             Text(S.mcpProvider()).fixedSize(horizontal: false, vertical: true)
             if apps.mustMove {

@@ -60,11 +60,12 @@ struct AudioRetentionSection: View {
                 ForEach(choices.budgetChoicesGb, id: \.self) { Text(S.settingsRetentionGb(String($0))).tag(Int?.some($0)) }
                 Text(S.settingsAudioBudgetUnlimited()).tag(Int?.some(noLimit))
             }
-            Picker(S.settingsRetentionDays(), selection: binding(value.keepAudioDays, choices.keepDaysChoices) { $0.keepAudioDays = $1 }) {
-                Text(S.settingsRetentionNever()).tag(Int?.none)
-                ForEach(choices.keepDaysChoices, id: \.self) { Text(S.settingsRetentionDaysCount(String($0))).tag(Int?.some($0)) }
+            Explained(S.settingsRetentionKept()) {
+                Picker(S.settingsRetentionDays(), selection: binding(value.keepAudioDays, choices.keepDaysChoices) { $0.keepAudioDays = $1 }) {
+                    Text(S.settingsRetentionNever()).tag(Int?.none)
+                    ForEach(choices.keepDaysChoices, id: \.self) { Text(S.settingsRetentionDaysCount(String($0))).tag(Int?.some($0)) }
+                }
             }
-            Text(S.settingsRetentionKept()).font(.caption).foregroundStyle(.secondary)
             if value.retentionUnknown { Text(S.settingsRetentionUnknown()).font(.caption) }
             if notSaved { Text(S.captureChoiceNotSaved()).font(.caption) }
             AudioCopyRows(runtime: runtime)

@@ -217,7 +217,7 @@ private struct RecentNotes: View {
             HStack {
                 Text(S.homeRecent()).font(.headline)
                 Spacer()
-                Button(S.homeAllNotes()) { library.selection = .page(.notes) }.buttonStyle(.link)
+                Button(S.homeAllNotes()) { library.selection = .page(.notes) }.buttonStyle(.borderless).foregroundStyle(.tint)
             }
             .padding(.bottom, 8)
             if library.rows.isEmpty {

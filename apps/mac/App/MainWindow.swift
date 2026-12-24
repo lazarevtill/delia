@@ -33,7 +33,7 @@ struct MainWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .navigationSplitViewColumnWidth(min: pageSmallestWidth, ideal: pageSmallestWidth) // whole whatever the sidebar's width
                     .scrollContentBackground(.hidden) // the pages' lists sit on the brand background too
-                    .background(hexColor(mode.bg))
+                    .background(hexColor(mode.bg)).backgroundStyle(hexColor(mode.bg)) // and what a bar over them is drawn on (`.background`)
                     .safeAreaInset(edge: .bottom, spacing: 0) { TrashNotice(library: library, ui: runtime.ui) }
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar) // the page's own background, up to the top
                 }

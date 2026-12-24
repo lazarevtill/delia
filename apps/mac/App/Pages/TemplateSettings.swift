@@ -26,12 +26,15 @@ struct TemplatesSection: View {
             switch templates.read {
             case .newer?: Text(S.summaryErrorTemplatesNewerMac()).font(.caption).fixedSize(horizontal: false, vertical: true)
             case .templates?:
-                Picker(S.summaryTemplatesDefaultMac(), selection: defaultTemplateChoice) {
-                    ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
-                }
                 let builtIn = templates.all.prefix(templates.all.count - templates.mine.count).map(\.name)
-                if builtIn.count == 3 { // shortcut: the config's three built in, named in one line; a count of its own once it has more
-                    Text(S.summaryTemplatesBuiltInMac(builtIn[0], builtIn[1], builtIn[2])).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(S.summaryTemplatesDefaultMac(), selection: defaultTemplateChoice) {
+                        ForEach(templates.all, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                    if builtIn.count == 3 { // shortcut: the config's three built in, named in one line; a count of its own once it has more
+                        Text(S.summaryTemplatesBuiltInMac(builtIn[0], builtIn[1], builtIn[2])).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 ForEach(templates.mine, id: \.id) { row($0) }
                 if form != nil { editor() } else {

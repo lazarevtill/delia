@@ -170,7 +170,9 @@ struct MeetingsPage: View {
                 Text(S.calendarHeading()).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 32).padding(.vertical, 8)
+            // At the end of the column under it, which a wide window centres.
+            .frame(maxWidth: month == nil ? windowSizes.meetingsMaxWidth : .infinity, alignment: .trailing).padding(.horizontal, 32).padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {

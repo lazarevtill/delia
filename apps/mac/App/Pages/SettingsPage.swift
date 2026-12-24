@@ -32,14 +32,16 @@ struct SettingsPage: View {
                 Toggle(S.settingsCallSound(), isOn: Binding(get: { runtime.appSettings.value.recordCallSound },
                                                             set: { on in runtime.settingsWork.run { await runtime.choose { $0.recordCallSound = on } } }))
                 let detecting = runtime.appSettings.value.detectMeetings
-                Toggle(S.settingsDetectMeetings(), isOn: Binding(get: { detecting },
-                                                                 set: { on in runtime.settingsWork.run { await runtime.choose { $0.detectMeetings = on } } }))
-                Text(S.settingsDetectMeetingsDetail()).font(.caption).foregroundStyle(.secondary)
+                Explained(S.settingsDetectMeetingsDetail()) {
+                    Toggle(S.settingsDetectMeetings(), isOn: Binding(get: { detecting },
+                                                                     set: { on in runtime.settingsWork.run { await runtime.choose { $0.detectMeetings = on } } }))
+                }
                 // Automatic recording acts only while detection is on, so it shows off and disabled while detection is off.
-                Toggle(S.settingsRecordMeetings(), isOn: Binding(get: { detecting && runtime.appSettings.value.recordMeetings },
-                                                                 set: { on in runtime.settingsWork.run { await runtime.choose { $0.recordMeetings = on } } }))
-                    .disabled(!detecting)
-                Text(S.settingsRecordMeetingsDetail()).font(.caption).foregroundStyle(.secondary)
+                Explained(S.settingsRecordMeetingsDetail()) {
+                    Toggle(S.settingsRecordMeetings(), isOn: Binding(get: { detecting && runtime.appSettings.value.recordMeetings },
+                                                                     set: { on in runtime.settingsWork.run { await runtime.choose { $0.recordMeetings = on } } }))
+                        .disabled(!detecting)
+                }
                 if [.choiceNotSaved, .microphoneWatchFailed, .lookupStalled].contains(runtime.recording.notice) {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
@@ -55,9 +57,13 @@ struct SettingsPage: View {
             CollectionsSection(collections: runtime.collections, templates: runtime.templates)
             Section(S.settingsShortcutSection()) {
                 // The setting is observed, so a saved change shows at once.
-                ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }
-                Text(S.settingsShortcutDetail()).font(.caption).foregroundStyle(.secondary)
-                Text(S.settingsShortcutHint()).font(.caption).foregroundStyle(.secondary)
+                Explained(S.settingsShortcutHint(), S.settingsShortcutDetail()) {
+                    HStack {
+                        Text(S.settingsShortcut()).accessibilityHidden(true) // the field's own label
+                        Spacer()
+                        ShortcutRecorder(shortcut: runtime.recordShortcut) { change($0) }.frame(width: 160)
+                    }
+                }
                 if let problem { Text(problem).font(.caption) }
             }
             LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork, ready: ReadyNotificationRows(runtime: runtime))
@@ -93,20 +99,34 @@ struct SettingsPage: View {
     }
 }
 
+/// A control of Settings with the sentences that explain it under it, as one row of the form.
+struct Explained<Control: View>: View {
+    let sentences: [String]
+    let control: Control
+    init(_ sentences: String..., @ViewBuilder control: () -> Control) { self.sentences = sentences; self.control = control() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            control
+            ForEach(sentences, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
 /// Hide filler words in transcripts (fillers R2), saved before it is taken; the note page and Export follow it at once. A
 /// change that cannot be saved changes nothing and says so here; a recording never hears of it.
 private struct FillersSection: View {
     let runtime: AppRuntime
     @State private var failed = false
     var body: some View {
-        Section {
-            Toggle(S.settingsFillers(), isOn: Binding(get: { runtime.appSettings.value.hideFillers }, set: { on in
-                runtime.settingsWork.run {
-                    do { try await runtime.appSettings.update { $0.hideFillers = on }; failed = false }
-                    catch { appLog.error("settings-save-failed"); failed = true }
-                }
-            }))
-            Text(S.settingsFillersDetail()).font(.caption).foregroundStyle(.secondary)
+        Section(S.noteTabTranscript()) {
+            Explained(S.settingsFillersDetail()) {
+                Toggle(S.settingsFillers(), isOn: Binding(get: { runtime.appSettings.value.hideFillers }, set: { on in
+                    runtime.settingsWork.run {
+                        do { try await runtime.appSettings.update { $0.hideFillers = on }; failed = false }
+                        catch { appLog.error("settings-save-failed"); failed = true }
+                    }
+                }))
+            }
             if failed { Text(S.captureChoiceNotSaved()).font(.caption) }
         }
     }
@@ -161,9 +181,10 @@ struct LaunchAtLoginSection: View {
     var body: some View {
         Section(S.settingsGeneral()) {
             // The change is saved before it is taken, on the settings worker; the switch shows the status it leaves.
-            Toggle(S.settingsLaunchAtLogin(), isOn: Binding(get: { login.isOn }, set: { on in work.run { await login.set(on) } }))
-                .disabled(login.requiresApproval)
-            Text(S.settingsLaunchAtLoginStatus(loginStatusText(login.status))).font(.caption).foregroundStyle(.secondary)
+            Explained(S.settingsLaunchAtLoginStatus(loginStatusText(login.status))) {
+                Toggle(S.settingsLaunchAtLogin(), isOn: Binding(get: { login.isOn }, set: { on in work.run { await login.set(on) } }))
+                    .disabled(login.requiresApproval)
+            }
             if login.requiresApproval {
                 Text(S.settingsLaunchAtLoginMacOff())
                 Button(S.settingsLaunchAtLoginOpenLoginItems()) { login.openLoginItems() }

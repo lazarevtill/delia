@@ -61,8 +61,11 @@ struct NotesPage: View {
             } else if search.tooLong {
                 Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary)
             } else if days.isEmpty, matches != nil || filter != nil {
-                Text(S.notesSearchNone()).foregroundStyle(.secondary)
-                Button(S.notesSearchClear()) { search.clear() }
+                VStack(spacing: 12) {
+                    Text(S.notesSearchNone()).foregroundStyle(.secondary)
+                    Button(S.notesSearchClear()) { search.clear() }
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 48).listRowSeparator(.hidden)
             }
             // Each run of a day is a section of its own, told apart by how many times its day has come (note R7).
             ForEach(days) { group in
@@ -161,7 +164,7 @@ private struct ChoiceBar: View {
             TrashButton(library: library, headers: picked.map(\.header)).labelStyle(.titleAndIcon)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(.bar)
+        .background(.background) // the page's own, over the rows it covers
         .onExitCommand { library.chosen = [] }
     }
     /// Each chosen note to `collection`, in turn, as the page's Collection moves one (collections R5).
