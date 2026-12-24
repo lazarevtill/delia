@@ -35,6 +35,17 @@ version and note schema version are separate. The local MCP read is a
 paged Markdown view without highlights, not a backup
 ([MCP](../docs/specs/mcp.md) R10).
 
+The existing [Webhook](../docs/specs/webhook.md) R2 JSON representation carries
+title, local start and Unix start milliseconds, rounded duration, people and
+agenda, My notes, summary text and transcript lines (speaker display name,
+formatted start, relative start milliseconds, text). Both platform serializers
+are already fixture-tested. Their field mapping could seed a **local JSON file
+adapter**; do not send to a webhook, read its saved address or reuse its POST
+path. That payload still lacks stable note, line and speaker ids, exact call and
+line end milliseconds, source/schema/revision identity, edit and summary
+provenance, follow-ups, highlights and their references, and an omissions
+manifest. It is not the portable bundle or an existing local JSON export.
+
 For a private backup, retain the quiescent original note folder and its
 sidecars in a protected offline backup; note that collection membership is
 outside that folder. Retained audio can be pruned by Delia's retention policy,
@@ -57,6 +68,14 @@ excluded or unavailable before Save As; let the user cancel with no output.
   original local note id private unless the user explicitly includes it.
   Project or collection placement, if supported by the recipient, is a separate
   local choice; moving a copy must not change its source or parent identity.
+  For cross-project adapters, an optional origin reference convention can carry
+  opaque `instance`, `container`, `id`, `revision`, `digest` (algorithm and
+  exact bytes covered), `media` (media type), and `observed_at` (UTC observation
+  timestamp). Fields are optional when unavailable or withheld; unknowns are
+  not invented. Use recipient-safe opaque identifiers, not paths, accounts or
+  credentials. The observation time is not necessarily when the source
+  content changed; the digest is not a signature. These are interchange
+  metadata fields, not a resolver, cross-product service or access grant.
 - Keep opaque line and speaker ids (not voice prints), exact relative start
   and end milliseconds, unfiltered transcript text, user notes, selected
   summary and follow-ups, selected highlights and their original line
@@ -64,6 +83,18 @@ excluded or unavailable before Save As; let the user cancel with no output.
   source text and model-generated summaries; never infer a speaker's identity
   or treat summary text as verified fact. Meeting metadata is separately
   selected; exclude calendar identifiers and device data by default.
+- Let the exporter choose content and selected speaker lines, review the
+  intended recipient/audience and any privacy or sharing constraints, and
+  explicitly confirm the rendered local file. Speaker labels do not establish
+  speaker identity, permission or consent. The selection must apply
+  consistently to all derived fields: notes, summary, follow-ups, highlights
+  and their comments, title, people, agenda, and manifest references may
+  repeat or reveal withheld content. Redact or omit these fields when needed;
+  if a derived item cannot be reviewed safely, omit it rather than silently
+  transferring it or automatically regenerating it with a model. Render both
+  JSON and Markdown from the same reviewed projection. Keep the unredacted
+  original private and record omission categories without exposing omitted
+  text or identities.
 - An optional audio attachment is a separate future action, never default.
   Distinguish not selected, retention removed, unavailable, and present, rather
   than fetching or reconstructing anything. Do not claim a filtered bundle is
@@ -90,6 +121,11 @@ excluded or unavailable before Save As; let the user cancel with no output.
    audio or calendar detail appears by default. Verify local test fixtures
    without live meetings or personal data. Cancel and any partial write leave
    the original untouched; a save error does not overwrite an existing bundle.
+   Add a synthetic selected-speaker case where withheld words appear verbatim
+   in summary, notes, follow-up, highlight/comment and meeting metadata:
+   neither JSON, Markdown nor manifest may retain those excluded words or
+   identifying references; a reviewed, allowed line and its attribution remain.
+   No automatic inference of consent or legal authorization is asserted.
 4. If a receiving app is added later, preview before any write, validate
    schema, content sizes, file hashes and safe filenames, reject unknown
    required fields, and create a separate imported artifact instead of
