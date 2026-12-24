@@ -5,6 +5,7 @@ Use this page to find planned work and open acceptance checks. For what the apps
 - [delia-design.md](delia-design.md): the approved design, covering what Delia is, how it is structured and the order of the phases.
 - [delia-mac-design.md](delia-mac-design.md): the Mac app's design (structure, capture, speech, presence, power, tests); it wins over `delia-design.md` for the Mac where they differ.
 - One plan per piece of work, named `<date>-<name>.md`, with `phase-<n>-` before the name for a phase. A plan is deleted once nothing in it is open. The Mac's owner checks are in `docs/platforms/mac.md` (Owner checks), so they keep no Mac plan open.
+  - [2026-12-24-portable-note-handoff.md](2026-12-24-portable-note-handoff.md): selected local note exchange, source identity, fork provenance and explicitly bounded lossless guarantees; open.
   - [2026-12-24-first-public-release.md](2026-12-24-first-public-release.md): first public release readiness, verified installers, non-developer onboarding, privacy and real screenshots; open.
   - [2026-12-03-linux.md](2026-12-03-linux.md): Linux desktop and packages are implemented; remaining real-device, portal, native ARM and energy qualification, plus the eligible Tauri/GLib upgrade.
   - [2026-11-26-windows-refresh.md](2026-11-26-windows-refresh.md): the to-do list for a calmer, more automatic Delia: the note page, quiet actions, Ask, automatic by default, recording and detection, speakers, sidebar and search, calendar and people, settings; open.

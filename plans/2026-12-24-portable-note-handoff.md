@@ -1,0 +1,108 @@
+# Portable note handoff
+
+Plan for a selected, local exchange of a Delia note. The current renderer is in
+`apps/windows/crates/delia-core/src/markdown.rs` and
+`apps/mac/Packages/DeliaCore/Sources/DeliaCore/Markdown.swift`. This is a proposal,
+not a new import/export feature.
+
+## What works now
+
+Use Export as Markdown on a ready note. Save pending changes, wait for a summary
+run or highlight edits to finish, turn Hide filler words off when a full
+transcript is wanted, and review the resulting file before sharing a copy. The
+export does not modify the note's saved transcript or transfer audio. A colleague
+can edit the copy in any text editor, but Delia has no Markdown-note importer,
+merge or fork operation. [Import audio or video](../docs/specs/import.md) creates
+a new transcription, not a restoration of the original note.
+
+| Field | Markdown export today | What the original holds |
+|---|---|---|
+| Title, date and duration | Title, local start text and rounded minutes | Local id, exact Unix start/end milliseconds, state, schema version |
+| My notes | Text, with surrounding blank lines and trailing whitespace removed | The saved text, including whitespace |
+| Summary | Saved text, headings nested and trailing whitespace removed; blank or newer-version summary omitted | Summary metadata (model, preset, template, creation time), latest follow-up answers in the versioned summary file |
+| Transcript | In transcript order, displayed speaker name, start rounded down to seconds, text; filler-only lines omitted and other filler words removed if enabled | Stable-within-version line ids, speaker ids, exact start/end offsets, full text, edited state and source details |
+| Highlights | Resolved lines in transcript order with comments, when the line id and start match; omitted stale marks and hidden filler-only lines | Mark ids, exact starts and separate comments in the marks file |
+| People and meeting | Speaker display names, not the separate meeting record | People, agenda and calendar event in the meeting file; collection assignment stored separately |
+| Audio and speaker provenance | No audio, voice print, capture-device data or source schema version | Optional retained WAVs, capture metadata and potentially sensitive speaker data |
+
+See [Note file](../docs/specs/note.md) R4 and the Mac envelope,
+[Summary](../docs/specs/summary.md) R10/R11/R17,
+[Highlights](../docs/specs/marks.md) R1/R3, [Filler words](../docs/specs/fillers.md)
+and [Storage](../docs/architecture/storage.md). Windows/Linux use the flat note
+schema (currently 4); Mac uses its own header/body envelope (2 or 3 when writing
+edited notes). The source formats are not interchangeable, and the app's
+version and note schema version are separate. The local MCP read is a
+paged Markdown view without highlights, not a backup
+([MCP](../docs/specs/mcp.md) R10).
+
+For a private backup, retain the quiescent original note folder and its
+sidecars in a protected offline backup; note that collection membership is
+outside that folder. Retained audio can be pruned by Delia's retention policy,
+so do not assume it is available. Never copy a whole app data directory into a
+shared handoff: raw note files can carry voice prints, device and calendar
+details and other data the Markdown view deliberately omits. No automatic
+cross-platform restoration is promised.
+
+## Proposed interoperable handoff
+
+The first deliverable would be a self-contained, explicitly selected local
+bundle with an open, documented versioned JSON manifest, a readable Markdown
+view, and an allowlisted semantic snapshot. No cloud dependency or automatic
+send, upload, import, model call or audio inclusion. Show what is included,
+excluded or unavailable before Save As; let the user cancel with no output.
+
+- Give each handoff a new opaque artifact id, a manifest schema version, source
+  platform and codec version, export time, and hashes of the exact exported files.
+  Preserve a source identity separate from display title and path; keep any
+  original local note id private unless the user explicitly includes it.
+  Project or collection placement, if supported by the recipient, is a separate
+  local choice; moving a copy must not change its source or parent identity.
+- Keep opaque line and speaker ids (not voice prints), exact relative start
+  and end milliseconds, unfiltered transcript text, user notes, selected
+  summary and follow-ups, selected highlights and their original line
+  references. Preserve distinctions between user edits, observed/transcribed
+  source text and model-generated summaries; never infer a speaker's identity
+  or treat summary text as verified fact. Meeting metadata is separately
+  selected; exclude calendar identifiers and device data by default.
+- An optional audio attachment is a separate future action, never default.
+  Distinguish not selected, retention removed, unavailable, and present, rather
+  than fetching or reconstructing anything. Do not claim a filtered bundle is
+  lossless: record the explicit omissions and preserve original data privately.
+- A recipient can create an independent fork with its own artifact identity
+  and an exact parent artifact id and digest, preserving the parent's origin,
+  not rewriting it. Edits remain attributable and distinct from the meeting
+  transcript, including corrections and new annotations; no automatic merge.
+  Hashes check bytes, not authorship, authority or accuracy.
+
+## Acceptance checks before implementation is called ready
+
+1. A small shared synthetic fixture containing a nonzero millisecond end,
+   duplicate display names, a correction, multiline notes, a summary, a
+   follow-up, a mark and an orphaned mark retains all allowed fields exactly.
+   Both platform renderers continue to pass present Markdown fixtures, and
+   test the new manifest using the same input on both platforms.
+2. The bundle's independently read payload matches the allowlisted
+   snapshot byte-for-byte where promised; stable IDs and parent digests survive
+   a fork without mutating its source. Unknown manifest versions are refused
+   with a clear reason, not silently downgraded. Existing note envelopes are
+   not modified.
+3. No source path, credentials, voice prints, device identity, unrelated notes,
+   audio or calendar detail appears by default. Verify local test fixtures
+   without live meetings or personal data. Cancel and any partial write leave
+   the original untouched; a save error does not overwrite an existing bundle.
+4. If a receiving app is added later, preview before any write, validate
+   schema, content sizes, file hashes and safe filenames, reject unknown
+   required fields, and create a separate imported artifact instead of
+   replacing an existing note. Round-trip tests must cover both native
+   schemas, explicit exclusions and duplicated identities. Only then can
+   Delia claim import support for that specific bundle version.
+5. No network transfer occurs during export/fork. Tests before any subsequent
+   review or sharing feature must show exactly which data leaves the device,
+   on whose click and to which destination.
+
+Existing synthetic evidence: `shared/fixtures/marks/marks.json` and
+`export-marked.md` already exercise the summary, a marked Russian transcript
+line, a highlight comment, a stale id and a changed start under the same id.
+Both native fixture suites consume this case; they assert the expected
+Markdown bytes. It demonstrates the useful human-readable projection, not
+a complete file restoration.
