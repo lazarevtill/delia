@@ -1143,7 +1143,7 @@ struct UICheckConfig: Decodable {
         let size = local.size, done = Int64(Double(size) * held.share)
         let downloading = S.summaryLocalDownloadingMac(SetupController.gigabytesText(done), SetupController.gigabytesText(size))
         try await until("on-this-mac-chosen") {
-            held.downloading && shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), downloading)
+            held.downloading && shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), downloading, S.summaryLocalRemove())
                 && read(accessibilityNodes(settings)).contains { $0.role == "AXProgressIndicator" }
         }
         try require(!shows(settings, S.summaryCheckNamedLocalMac()), "on-this-mac-no-test-yet")

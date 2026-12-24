@@ -232,12 +232,17 @@ struct OnThisMacLine: View {
                 ProgressView(value: Double(done), total: Double(max(total, 1))).accessibilityLabel(onThisMacSentence(local))
             }
             switch line {
-            case .ready:
-                if settings { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await local.remove() } } }
-            case .metered: Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
+            // Also before the file is whole, as its download started unasked and its part can take gigabytes.
+            case .ready, .running, .call: if settings { remove }
+            case .metered:
+                HStack {
+                    Button(S.summaryLocalAnyway(anywaySize(local.size))) { local.download(anyway: true) }
+                    if settings { remove }
+                }
             case .idle, .space, .interrupted, .failed, .unsaved: Button(S.summaryLocalDownload()) { local.download() }
-            case .running, .waiting, .call: EmptyView()
+            case .waiting: EmptyView()
             }
         }
     }
+    private var remove: some View { Button(S.summaryLocalRemove()) { runtime.settingsWork.run { await runtime.onThisMac.remove() } } }
 }
