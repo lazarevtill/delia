@@ -634,6 +634,28 @@ private func todaysMeetings() -> [RawEvent] {
         try await waitUntil { runtime.library.selection == .note(weekly) && !runtime.calendar.pageShown }
     }
 
+    // spec: calendar R16, people R3: the people of a recorded meeting's one note stand in place of the calendar's, also once the
+    // user removed them all, so nobody removed comes back
+    @Test(.timeLimit(.minutes(1))) func everyoneRemovedFromARecordedMeetingStaysRemoved() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), store = runtime.recording.store
+        let start = nowMs() - 2 * 86_400_000, end = start + calendarHour
+        try await allowCalendar(runtime, [calendarMeeting("weekly", "Weekly sync", start: start, end: end, people: ["Ana Ruiz", "Bob Lee"])])
+        let id = try await store.create(startMs: start, title: "Weekly sync", startLocal: "2026-11-18 09:00", status: .ready).header.id
+        runtime.library.noteChanged(try await store.update(id) { $0.header.recorded = [.microphone]; $0.header.endMs = end })
+        _ = try await store.takeEvent(id, event: EventPeople(id: "weekly:\(start)", startMs: start, endMs: end, attendees: ["Ana Ruiz", "Bob Lee"], agenda: ""),
+                                      limits: runtime.people.limits)
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func people() -> [String] {
+            accessibilityNodes(window).filter { $0.identifier == "external.meeting-people" }.map { $0.value.isEmpty ? $0.label : $0.value }
+        }
+        try await waitUntil { people() == ["Ana Ruiz, Bob Lee"] && UIRunCheckRules.shows(accessibilityNodes(window), S.meetingsRecorded()) }
+        #expect(await runtime.people.remove(id, "Ana Ruiz").value)
+        try await waitUntil { people() == ["Bob Lee"] }
+        #expect(await runtime.people.remove(id, "Bob Lee").value)
+        try await waitUntil { people().isEmpty }
+    }
+
     // spec: calendar R16: the page opens at today, so the coming days sit above it and the past below
     @Test(.timeLimit(.minutes(1))) func thePageOpensAtToday() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

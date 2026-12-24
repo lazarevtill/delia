@@ -299,10 +299,10 @@ struct MeetingsPage: View {
             let call = listing.calls[meeting.id], notes = (call.map { [$0] } ?? recorded[meeting.id] ?? []).compactMap { listing.notes[$0] }
             let offer = call == nil ? calendar.pageOffer(meeting) : MeetingRowOffer()
             let length = call.map { _ in callLength(startMs: meeting.startMs, endMs: meeting.endMs) }
-            // Once one note has it, the people are that call's, as edited; else the calendar's.
-            let people = notes.count == 1 ? files?[notes[0].id]?.attendees ?? [] : []
+            // Once one note has it, the people are that call's, as edited, none too; else the calendar's.
+            let people = notes.count == 1 ? files?[notes[0].id]?.attendees : nil
             MeetingRow(meeting: meeting, overlaps: [], started: offer.now, held: held, notes: notes, open: { library.selection = .note($0) },
-                       people: { editing = editing?.row == meeting.id && editing?.note == $0 ? nil : (meeting.id, $0) }, names: people.isEmpty ? nil : people, length: length,
+                       people: { editing = editing?.row == meeting.id && editing?.note == $0 ? nil : (meeting.id, $0) }, names: people, length: length,
                        briefs: offer.brief, records: offer.record, record: { calendar.recordFromPage(meeting) },
                        brief: { briefing = briefing == meeting.id ? nil : meeting.id })
                 .accessibilityLabel(meetingRowLabel(meeting, recorded: call == nil && !notes.isEmpty) + (length.map { ", " + $0 } ?? ""))
