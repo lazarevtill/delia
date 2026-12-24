@@ -2,13 +2,13 @@
 
 Set up the update server once, then give each Windows version out with two commands. Start in `tools/release.py`.
 
-The server is a small Cloudflare Worker, `tools/updates/worker.js`, in front of the R2 bucket `delia-releases`. It answers `/latest.json`, the signed list that installed apps read ([Updates](../specs/updates.md) R2); `/files/<installer>`; and `/download`, the newest installer for a new user. It cannot be written to over the web: only `tools/release.py`, with the owner's Cloudflare login, uploads. Its logs are off.
+The server is a small Cloudflare Worker, `tools/updates/worker.js`, in front of the R2 bucket `delia-releases`. Delia's one server serves it under `/updates`, beside the website ([Host the server](hosting.md)). It answers `/latest.json`, the signed list that installed apps read ([Updates](../specs/updates.md) R2); `/files/<installer>`; and `/download`, the newest installer for a new user. It cannot be written to over the web: only `tools/release.py`, with the owner's Cloudflare login, uploads. Its logs are off.
 
 A person who takes over the server still cannot give out an update: installed apps take only a list signed with the owner's key, which never leaves the owner's Credential Manager.
 
 ## Once
 
-On the Windows PC, from the repository root. When somebody else runs the Cloudflare account, give them [Host the servers](hosting.md) in place of steps 1 and 2:
+On the Windows PC, from the repository root. When somebody else runs the Cloudflare account, give them [Host the server](hosting.md) in place of steps 1 and 2:
 
 1. In the Cloudflare dashboard, turn on R2 for the account.
 2. Log in, make the bucket and deploy the Worker. `deploy` prints the server's address:
@@ -16,13 +16,13 @@ On the Windows PC, from the repository root. When somebody else runs the Cloudfl
    ```
    npx wrangler@4.173.1 login
    npx wrangler@4.173.1 r2 bucket create delia-releases
-   npx wrangler@4.173.1 deploy --config tools/updates/wrangler.jsonc
+   npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
    ```
 
-3. Save that address for your user, in PowerShell, and open a new terminal. It is not written into the repository:
+3. Save that address with `/updates` at its end for your user, in PowerShell, and open a new terminal. It is not written into the repository:
 
    ```
-   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the address deploy printed>", "User")
+   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the address deploy printed>/updates", "User")
    ```
 
 4. Make the signing key, then commit `shared/config/updates.json`, which now holds its public half:

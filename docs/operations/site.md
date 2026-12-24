@@ -2,12 +2,12 @@
 
 Change, check and publish Delia's one-page website. Start in `site/public/index.html`.
 
-The site is static: `site/public/` holds the page, its style, its script, one font and the pictures, with nothing to build. `site/worker.js`, a small Cloudflare Worker, serves it. The page loads nothing from another host, sets no cookie, has no analytics, and its content policy in `site/public/_headers` refuses anything else. The Worker keeps no log.
+The site is static: `site/public/` holds the page, its style, its script, one font and the pictures, with nothing to build. `site/worker.js`, a small Cloudflare Worker, serves it, and the update server under `/updates` ([Host the server](hosting.md)). The page loads nothing from another host, sets no cookie, has no analytics, and its content policy in `site/public/_headers` refuses anything else. The Worker keeps no log.
 
 ## What it says
 
 - **Only what is true on `main`.** A changed feature, platform or destination of data changes the page in the same pull request, as it changes the docs.
-- **The download shows by itself.** The page says there is no installer until the Worker has the binding `UPDATES` to the update server ([Give a version out](updates.md)) and that server gives out a version. Then the page names the version and links `/download`, which the Worker passes on with `/files/`. Without the binding, or while the server does not answer, the page is as before. The binding is therefore the switch for offering Delia to the public: add it once the installer is ready for anyone ([the plan](../../plans/2026-12-24-first-public-release.md)).
+- **The download is the owner's switch.** The page says there is no installer until `OFFER_DOWNLOAD` in `site/wrangler.jsonc` is `yes` and a version was given out ([Give a version out](updates.md)). Then it names the version and links `/download`. Turn it on once the installer is ready for anyone ([the plan](../../plans/2026-12-24-first-public-release.md)). `/download` itself works from the first version on.
 - **The call at the top is made up.** It plays once by itself, unless the system asks for less motion. Its button stops it and plays it again.
 - **The window's picture** is the Windows app's own page with made-up calls, `site/public/img/`, light and dark. Take it again when the Notes page changes.
 
@@ -30,7 +30,7 @@ From the repository root, on `main`, with the owner's go-ahead:
 npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
 ```
 
-[Host the servers](hosting.md) has the account's side and the checks. The address is the Cloudflare account's, and this repository does not name it. The page takes its own address from the request, for the link and the picture other apps show. Turn off, for that address, any Cloudflare setting that adds a script to pages or changes them: the content policy blocks such a script, and the page promises that there is no tracking.
+[Host the server](hosting.md) has the account's side and the checks. This also deploys the update server. The address is the Cloudflare account's, and this repository does not name it. The page takes its own address from the request, for the link and the picture other apps show. Turn off, for that address, any Cloudflare setting that adds a script to pages or changes them: the content policy blocks such a script, and the page promises that there is no tracking.
 
 ## Source reference
 

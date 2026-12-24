@@ -1,12 +1,29 @@
-// Delia's website (docs/operations/site.md): the static page of `public/`, and the newest installer from the update server
-// when the `UPDATES` binding names it. Without that binding the page offers no download. It keeps nothing about who asks.
+// Delia's one server (docs/operations/hosting.md): the website of `public/`, and under /updates the update server of
+// `tools/updates/worker.js`, with /download beside it for a person's browser. It keeps nothing about who asks.
+import updates from "../tools/updates/worker.js";
 
-/** The newest Windows version the update server gives out, or null when there is none or it cannot be read. */
-export async function newest(env) {
+const UPDATES = "/updates";
+
+/** What the update server answers to `path`; it knows nothing of the folder it is served under. */
+async function fromUpdates(request, env, path) {
+  const answer = await updates.fetch(new Request(new URL(path, request.url), request), env);
+  const location = answer.headers.get("location");
+  if (location === null) {
+    return answer;
+  }
+  const headers = new Headers(answer.headers);
+  headers.set("location", UPDATES + location);
+  return new Response(null, { status: answer.status, headers });
+}
+
+/** The Windows version the page offers: the newest given out, or null when the owner offers none or it cannot be read. */
+export async function offered(env) {
+  if (env.OFFER_DOWNLOAD !== "yes") {
+    return null;
+  }
   try {
-    const answer = await env.UPDATES.fetch("https://updates/latest.json");
-    const { version } = JSON.parse((await answer.json()).release);
-    return answer.ok && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+    const { version } = JSON.parse((await (await env.RELEASES.get("latest.json")).json()).release);
+    return /^\d+\.\d+\.\d+$/.test(version) ? version : null;
   } catch {
     return null;
   }
@@ -15,15 +32,18 @@ export async function newest(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/download" || url.pathname.startsWith("/files/")) {
-      return env.UPDATES === undefined ? new Response("Not found", { status: 404 }) : env.UPDATES.fetch(request);
+    if (url.pathname.startsWith(`${UPDATES}/`)) {
+      return fromUpdates(request, env, url.pathname.slice(UPDATES.length));
+    }
+    if (url.pathname === "/download" || url.pathname.startsWith("/download/")) {
+      return fromUpdates(request, env, url.pathname);
     }
     if (url.pathname !== "/") {
       return env.ASSETS.fetch(request);
     }
     // The page changes with the version, which the file's own ETag does not know, so no copy of it is ever "not modified".
     const asked = new Request(url, { method: request.method });
-    const [page, version] = await Promise.all([env.ASSETS.fetch(asked), newest(env)]);
+    const [page, version] = await Promise.all([env.ASSETS.fetch(asked), offered(env)]);
     const headers = new Headers(page.headers);
     headers.delete("etag");
     headers.set("cache-control", "no-cache");

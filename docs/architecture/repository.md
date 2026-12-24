@@ -70,7 +70,7 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 
 `.github/workflows/shared.yml` runs Python checks on pull requests or manual dispatch. `.github/workflows/windows.yml` runs Windows checks only on manual dispatch. `.github/workflows/linux.yml` runs the Linux checks on pull requests or manual dispatch. No workflow publishes a release. There is no Mac workflow, updater or signing/notarization automation. `tools/release.py` gives a Windows version out by hand through the update server of `tools/updates/` ([Give a version out](../operations/updates.md)). [CI](../operations/ci.md).
 
-`site/` is the website: the page in `site/public/`, the Worker that serves it and its tests, which `tools/tests/test_site.py` runs ([The website](../operations/site.md)). No app reads it.
+`site/` is Delia's one server: the website in `site/public/`, the Worker that serves it and, under `/updates`, the update server of `tools/updates/`, and its tests, which `tools/tests/test_site.py` runs ([The website](../operations/site.md), [Host the server](../operations/hosting.md)). No app reads it.
 
 `plans/` holds the approved designs and the open plans; [its README](../../plans/README.md) lists them, and they are not current-state docs. In code comments and docs, "design 6.2" means section 6.2 of `plans/delia-design.md`, and "Mac design 4" or "Mac design §7" that section of `plans/delia-mac-design.md`.
 

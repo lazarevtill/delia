@@ -2,23 +2,45 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { newest } from "./worker.js";
+import worker, { offered } from "./worker.js";
 import { bodyWithWave, SCRIPT } from "./public/call.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf-8");
 const page = read("public/index.html");
 const lost = read("public/404.html");
 const style = read("public/style.css");
-const answers = (text, status = 200) => ({ UPDATES: { fetch: async () => new Response(text, { status }) } });
-const list = (version) => JSON.stringify({ release: JSON.stringify({ version }), signature: "ab" });
+const NAME = "Delia_0.4.0_x64-setup.exe";
+const list = (version) => JSON.stringify({ release: JSON.stringify({ version, "windows-x86_64": { file: NAME } }), signature: "ab" });
+const bucket = (files) => ({
+  head: async (key) => (key in files ? { size: files[key].length } : null),
+  get: async (key) => (key in files ? { body: files[key], json: async () => JSON.parse(files[key]) } : null),
+});
+const RELEASES = bucket({ "latest.json": list("0.4.0"), [`files/${NAME}`]: "0123456789" });
+const ask = (path, init) => worker.fetch(new Request(`https://delia.example${path}`, init), { RELEASES });
 
-test("a download is offered only for a version the update server gives out", async () => {
-  assert.equal(await newest(answers(list("0.4.0"))), "0.4.0");
-  assert.equal(await newest({}), null);
-  assert.equal(await newest(answers("Not found", 404)), null);
-  assert.equal(await newest(answers(list("0.4.0"), 500)), null);
-  assert.equal(await newest(answers(list("<b>1</b>"))), null);
-  assert.equal(await newest({ UPDATES: { fetch: async () => Promise.reject(new Error("down")) } }), null);
+test("the page offers a version only when the owner does and there is one", async () => {
+  const yes = (files) => offered({ OFFER_DOWNLOAD: "yes", RELEASES: bucket(files) });
+  assert.equal(await yes({ "latest.json": list("0.4.0") }), "0.4.0");
+  assert.equal(await offered({ OFFER_DOWNLOAD: "no", RELEASES }), null);
+  assert.equal(await offered({ RELEASES }), null);
+  assert.equal(await yes({}), null);
+  assert.equal(await yes({ "latest.json": "{" }), null);
+  assert.equal(await yes({ "latest.json": list("<b>1</b>") }), null);
+});
+
+test("installed apps find the update server under /updates", async () => {
+  assert.equal(await (await ask("/updates/latest.json")).text(), list("0.4.0"));
+  assert.equal(await (await ask(`/updates/files/${NAME}`)).text(), "0123456789");
+  assert.equal((await ask("/updates/latest.json", { method: "PUT", body: "x" })).status, 405);
+  assert.equal((await ask("/updates/secret")).status, 404);
+});
+
+test("/download leads to the newest installer, whatever the page offers", async () => {
+  for (const path of ["/download", "/updates/download"]) {
+    const answer = await ask(path);
+    assert.equal(answer.status, 302);
+    assert.equal(answer.headers.get("location"), `/updates/files/${NAME}`);
+  }
 });
 
 test("the page itself offers no download", () => {
