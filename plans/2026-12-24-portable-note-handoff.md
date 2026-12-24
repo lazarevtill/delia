@@ -105,6 +105,57 @@ excluded or unavailable before Save As; let the user cancel with no output.
   transcript, including corrections and new annotations; no automatic merge.
   Hashes check bytes, not authorship, authority or accuracy.
 
+## Initial local development helper
+
+`python tools/delia.py note-handoff` is a deliberately incomplete, standard-library
+development helper for an explicitly selected saved `note.json`, not a new desktop
+Share menu or native codec. It reads and parses the selected native JSON, so
+embedded summary, follow-up and highlight fields are withheld from export, not
+claimed unread. No directory is enumerated and no sidecar or audio file is opened.
+It supports the ready Windows/Linux schema 4 and Mac
+envelope schemas 2–4 projection only. Unknown/newer or unsuitable status, duplicate
+keys/IDs, unknown speakers, invalid selected text/timing and unrecognized line shape
+are refused. This is not full native note validation or reimport.
+
+Use explicit `--line` IDs to opt in to those raw saved transcript lines; no transcript
+is included otherwise. Selected lines retain their saved IDs, speaker IDs, exact
+relative millisecond offsets, and unfiltered text, with the note-level edited flag
+where present (not a claim of per-line provenance). Speaker display names, the title
+and all My notes are independent opt-ins and are omitted unless individually selected
+and reviewed. Omit whole lines or optional fields that contain information which
+should not be included. The helper does not infer semantic redactions, legal consent
+or whether separately selected notes duplicate withheld material.
+
+By default the original native note ID and full source-byte digest remain private.
+An explicit origin-identity selection includes the exact saved note ID and SHA-256
+of the input JSON bytes as a snapshot identity, not an authenticated deployment
+namespace or permission. The native source has no global scope namespace; do not
+invent one. The separate generated artifact identity and selected payload digest
+identify this representation, not the unsent source data. Absences are explicit,
+and the unsent original remains untouched.
+
+An interactive terminal displays the exact proposed JSON (with Unicode escaped
+losslessly to avoid interpreting text in the terminal) and its file digest. The
+user must review the precise content and selected local destination and enter the
+exact review response before the helper writes. It rechecks the source bytes,
+then publishes a complete new local JSON file without replacing an existing path.
+Cancel, refusal, changed source or publishing failure do not modify the note or
+an existing destination. Local filesystems without the required no-clobber hard-link
+operation are refused; a complete output with staging cleanup failure is explicitly
+reported rather than retried. No network or provider calls; choose an actual local,
+non-synced destination. Both parent directories must be trusted and stable during
+review and publication; this helper is not race-proof against adversarial filesystem
+changes. See [development tools](../docs/development/tools.md) for
+the command and precise limitations.
+
+The helper has executable synthetic tests against both saved native-format fixture
+families, including Unicode, selected relative timing, source identity opt-in,
+omitted repeated sensitive fixture text, changed source, no-clobber and failure
+semantics. Native desktop Save As/review integration, summary/highlight projections,
+Markdown from the same projection, scoped origin issuance, receiving-app import
+and actual fork UI remain future work. The bundle is JSON-only and partial, never a
+lossless backup, automatic sharing or successful cross-platform reimport claim.
+
 ## Acceptance checks before implementation is called ready
 
 1. A small shared synthetic fixture containing a nonzero millisecond end,
