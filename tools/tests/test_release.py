@@ -58,6 +58,22 @@ class Refusals(unittest.TestCase):
         self.commit("two")
         self.refused("not on origin/main")
 
+    def test_only_the_installer_built_from_this_commit_goes_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "Delia_0.4.0_x64-setup.exe"
+            file.write_bytes(b"an installer")
+            with self.assertRaisesRegex(release.Stop, "no installer of its own"):
+                release.built_here(self.root, file)
+            file.with_suffix(".json").write_text(json.dumps(release.record(self.root, file)))
+            release.built_here(self.root, file)
+            self.commit("two")
+            with self.assertRaisesRegex(release.Stop, "no installer of its own"):
+                release.built_here(self.root, file)
+            file.with_suffix(".json").write_text(json.dumps(release.record(self.root, file)))
+            file.write_bytes(b"another one!")
+            with self.assertRaisesRegex(release.Stop, "no installer of its own"):
+                release.built_here(self.root, file)
+
     def test_the_server_is_named_and_https(self):
         for env in ({}, {"DELIA_UPDATE_URL": "http://updates.example"}):
             with self.assertRaises(release.Stop):

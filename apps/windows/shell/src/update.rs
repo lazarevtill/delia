@@ -245,6 +245,12 @@ fn look(app: &AppHandle, server: &str, asked: bool) -> bool {
     }
 }
 
+/// R3, R5: whether a download under way stops: for a call always; one the user did not ask for also once the switch is
+/// off or the connection turned metered.
+fn pauses(call: bool, asked: bool, auto: bool, metered: impl FnOnce() -> bool) -> bool {
+    call || (!asked && (!auto || metered()))
+}
+
 fn get(app: &AppHandle, server: &str, dir: &Path, asked: bool) -> Result<Phase, NetError> {
     let io = |e: io::Error| NetError::Io(e.to_string());
     let http = Http::new();
@@ -269,7 +275,13 @@ fn get(app: &AppHandle, server: &str, dir: &Path, asked: bool) -> Result<Phase, 
         let (mut shown, mut cost) = (u64::MAX, CostWatch::new());
         let mut progress = |done: u64| {
             // Recording R45: a call comes first; the bytes so far stay for the next look.
-            if crate::call::on() || (!asked && cost.turned_metered()) {
+            let auto = app
+                .state::<NotesState>()
+                .settings
+                .lock()
+                .unwrap()
+                .auto_update;
+            if pauses(crate::call::on(), asked, auto, || cost.turned_metered()) {
                 stop.store(true, Ordering::SeqCst);
             }
             let percent = done * 100 / release.size.max(1);
@@ -344,7 +356,7 @@ pub fn update_install(app: AppHandle, state: State<NotesState>) -> Result<(), St
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, LIST, TRIED, due, options, staged};
+    use super::{CONFIG, LIST, TRIED, due, options, pauses, staged};
     use std::fs;
     use std::path::PathBuf;
 
@@ -427,6 +439,19 @@ mod tests {
         assert_eq!(due(&c.dir, "0.3.0", &c.key), None);
         assert!(c.dir.join(&c.file).exists());
         fs::remove_dir_all(&c.dir).unwrap();
+    }
+
+    // spec: updates R3 R5
+    #[test]
+    fn the_switch_a_call_and_a_metered_connection_stop_a_download() {
+        assert!(!pauses(false, false, true, || false));
+        assert!(pauses(true, true, true, || false), "a call stops both");
+        assert!(pauses(false, false, true, || true));
+        assert!(pauses(false, false, false, || false), "the switch went off");
+        assert!(
+            !pauses(false, true, false, || true),
+            "the user asked for this one"
+        );
     }
 
     // spec: updates R3 R4

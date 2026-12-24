@@ -44,7 +44,7 @@ python tools/release.py build
 python tools/release.py publish
 ```
 
-`build` makes the installer with the server's address in it. `publish` refuses a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the signed list and pushes the tag `v<version>`. From then on installed apps find the version within a day.
+`build` makes the installer with the server's address in it and notes beside it the commit it came from. `publish` refuses an installer that this commit did not make, a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the signed list and pushes the tag `v<version>`. From then on installed apps find the version within a day.
 
 A version that turns out bad is not taken back: raise the version, fix it and publish again.
 

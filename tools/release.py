@@ -79,14 +79,32 @@ def signed(secret, version, file):
     return {"release": release, "signature": made["signature"]}, made["public"]
 
 
-def ready(root, version, live):
-    """Refuses what would break the version rule: uncommitted work, a commit not on main, a version already out."""
+def commit(root):
+    """The commit the checkout is at, refused while tracked files differ from it."""
     if git(root, "status", "--porcelain", "--untracked-files=no")[1]:
         raise Stop("commit or drop the changes first")
+    return git(root, "rev-parse", "HEAD")[1]
+
+
+def record(root, file):
+    """What `build` writes beside the installer and `publish` compares: the commit it came from and its bytes."""
+    return {"commit": commit(root), "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+
+
+def built_here(root, file):
+    """Refuses an installer that `build` did not make from exactly this commit."""
+    note = file.with_suffix(".json")
+    if not file.is_file() or not note.is_file() or json.loads(note.read_text(encoding="utf-8")) != record(root, file):
+        raise Stop("this commit has no installer of its own: python tools/release.py build")
+
+
+def ready(root, version, live):
+    """Refuses what would break the version rule: uncommitted work, a commit not on main, a version already out."""
+    head = commit(root)
     if git(root, "merge-base", "--is-ancestor", "HEAD", "origin/main")[0]:
         raise Stop("this commit is not on origin/main")
     tagged = git(root, "rev-parse", "-q", "--verify", f"refs/tags/v{version}^{{commit}}")
-    if tagged[0] == 0 and tagged[1] != git(root, "rev-parse", "HEAD")[1]:
+    if tagged[0] == 0 and tagged[1] != head:
         raise Stop(f"v{version} names another commit: raise the version")
     if live is not None and number(version) <= number(live):
         raise Stop(f"the server has {live}: a version given out is never replaced, raise it")
@@ -151,8 +169,14 @@ def build(root, env):
     server(env)
     if not json.loads((root / CONFIG).read_text(encoding="utf-8"))["publicKey"]:
         raise Stop("make the signing key first: python tools/release.py keygen")
+    file, head = installer(root, env)[0], commit(root)
+    file.with_suffix(".json").unlink(missing_ok=True)
     subprocess.run([shutil.which("npm"), "run", "tauri", "build"], cwd=root / APP, env=env, check=True)
-    print(installer(root, env)[0])
+    note = record(root, file)
+    if note["commit"] != head:
+        raise Stop("the checkout moved during the build: build again")
+    file.with_suffix(".json").write_text(json.dumps(note), encoding="utf-8", newline="\n")
+    print(file)
 
 
 def upload(key, file, kind):
@@ -163,8 +187,7 @@ def upload(key, file, kind):
 def publish(root, env):
     url, version = server(env), version_of(root)
     file, program = installer(root, env)
-    if not file.is_file():
-        raise Stop("build it first: python tools/release.py build")
+    built_here(root, file)
     if url.encode() not in program.read_bytes():
         raise Stop("this build does not know the update server: python tools/release.py build")
     git(root, "fetch", "-q", "--tags", "origin")
