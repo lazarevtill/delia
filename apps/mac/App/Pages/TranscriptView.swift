@@ -203,7 +203,7 @@ struct TranscriptView: View {
         guard current, find.open, find.noteID == noteID, let match = find.current, match.line == revealing.line,
               let line = lines.first(where: { $0.id == match.line }) else { revealing.line = nil; return }
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
-        let visible = viewport.visible, frame = viewport.frames[match.line]
+        let visible = viewport.visibleNow, frame = viewport.frames[match.line]
         let text = frame == nil ? nil : viewport.wordsFrames[match.line].flatMap { $0.width > 0 ? $0 : nil }
         // The match's top and height in the content's space.
         let place: (y: CGFloat, height: CGFloat)? = frame.map { frame in
