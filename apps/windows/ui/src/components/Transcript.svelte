@@ -36,6 +36,7 @@
     act,
     onmark,
     onclip,
+    onretranscribe,
     tolive,
   }: {
     detail: NoteFile;
@@ -53,6 +54,8 @@
     act: (action: () => Promise<void>) => Promise<void>;
     onmark: (line: { id: string; startMs: number }, marked: boolean, comment: string | null) => Promise<boolean>;
     onclip: (clip: Clip) => void;
+    /** Recording R32: writes the transcript again; null while its audio is not kept. */
+    onretranscribe: ((from: HTMLElement) => void) | null;
     tolive: () => void;
   } = $props();
 
@@ -321,15 +324,29 @@
       onkeydown={keys}><span aria-hidden="true">{"\uE711"}</span></button
     >
   </div>
-{:else if detail.lines.length > 0}
-  <!-- Note R26: the bar can be found without its key: a visible button opens it. -->
-  <button
-    type="button"
-    class="find-open"
-    title={`${S.noteFind()} (${WINDOW.find.text})`}
-    aria-keyshortcuts={WINDOW.find.aria}
-    onclick={() => void find()}><span class="glyph" aria-hidden="true">{"\uE721"}</span>{S.noteFind()}</button
-  >
+{:else if detail.lines.length > 0 || onretranscribe !== null}
+  <!-- Note R23, R26: what is done to the transcript, on buttons that show: the find bar without its key, and
+       Re-transcribe. -->
+  <div class="over">
+    {#if detail.lines.length > 0}
+      <button
+        type="button"
+        class="labelled"
+        title={`${S.noteFind()} (${WINDOW.find.text})`}
+        aria-keyshortcuts={WINDOW.find.aria}
+        onclick={() => void find()}><span class="glyph" aria-hidden="true">{"\uE721"}</span>{S.noteFind()}</button
+      >
+    {/if}
+    {#if onretranscribe !== null}
+      <button
+        type="button"
+        class="labelled"
+        aria-disabled={pending || !editable}
+        onclick={(event) => !pending && editable && onretranscribe(event.currentTarget)}
+        ><span class="glyph" aria-hidden="true">{"\uE72C"}</span>{S.notesActionRetranscribe()}</button
+      >
+    {/if}
+  </div>
 {/if}
 {#if detail.lines.length === 0 && detail.status === "ready"}
   <p class="empty">{S.notesNoSpeech()}</p>
@@ -470,13 +487,18 @@
     flex: 1;
     min-width: 0;
   }
-  .find-open {
+  .over {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 0;
+  }
+  .over .labelled {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin: 12px 0 0;
   }
-  .find-open .glyph {
+  .over .glyph {
     font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
   }
   .said {

@@ -1205,7 +1205,7 @@
     },
     "notes.action.retranscribe": {
       "en": "Re-transcribe",
-      "ru": "Переписать",
+      "ru": "Расшифровать заново",
       "es": "Volver a transcribir",
       "platforms": [
         "windows"

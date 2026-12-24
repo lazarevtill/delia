@@ -933,7 +933,7 @@ dependencies = [
 
 [[package]]
 name = "delia"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ashpd",
  "delia-audio",
@@ -967,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "delia-audio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cpal",
  "delia-core",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "delia-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "serde",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "delia-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "delia-core",
  "delia-store",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "delia-net"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "delia-core",
  "serde",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "delia-notes"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cpal",
  "delia-audio",
@@ -1026,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "delia-speech"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "delia-audio",
  "delia-core",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "delia-store"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "delia-core",
  "libc",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "delia-strings"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]

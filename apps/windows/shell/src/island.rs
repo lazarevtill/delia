@@ -774,9 +774,10 @@ struct Layout {
     parts: Vec<(Part, D2D_RECT_F)>,
 }
 
-/// The look's layout on the work area `work` at `dpi`. The capsule is `edgeDip` from the work area's right edge,
-/// centred on its height, so a taskbar on the right is left free; the window around it reaches `zoneDip` beyond it
-/// on the other three sides, the zone in which the pointer counts as over the pill. In the open capsule the parts
+/// The look's layout on the work area `work` at `dpi`. The capsule and its window end `edgeDip` before the work
+/// area's right edge, so a maximized window's scroll bar there keeps its clicks, centred on its height, so a taskbar
+/// on the right is left free; the window reaches `zoneDip` beyond the capsule on the other three sides, the zone in
+/// which the pointer counts as over the pill. In the open capsule the parts
 /// follow one another `gapDip` apart, the first and the last centred in its round ends. The clock is `text_height`
 /// pixels tall, its lines as wide as the capsule's insets leave, and its longest word `word` pixels wide.
 fn layout(
@@ -815,11 +816,11 @@ fn layout(
         _ => (0.0, size.rest_length_dip * scale),
     };
     let zone = size.zone_dip * scale;
-    let edge = size.edge_dip * scale;
-    let width = (zone + thickness + edge).round() as i32;
+    let window_right = work.right - (size.edge_dip * scale).ceil() as i32;
+    let right = zone + thickness;
+    let width = right.ceil() as i32;
     let height = (length + 2.0 * zone).round() as i32;
     let top = work.top + (work.bottom - work.top - height) / 2;
-    let right = width as f32 - edge;
     let capsule_top = (height as f32 - length) / 2.0;
     let capsule = D2D_RECT_F {
         left: right - thickness,
@@ -845,9 +846,9 @@ fn layout(
         .collect();
     Layout {
         window: RECT {
-            left: work.right - width,
+            left: window_right - width,
             top,
-            right: work.right,
+            right: window_right,
             bottom: top + height,
         },
         capsule,
@@ -5006,6 +5007,8 @@ mod tests {
             assert!((0.0..=1.0).contains(&alpha), "{alpha}");
         }
         assert!(size.close_grace_ms > 0 && size.zone_dip > 0.0);
+        // The scroll bar of a maximized window, 17 DIPs, stays clear.
+        assert!(size.edge_dip > 17.0);
         assert!(size.raise_cooldown_ms > 0 && size.raise_limit > 0);
     }
 
@@ -5212,7 +5215,7 @@ mod tests {
             springing(&rest, &open, 0.5).parts.is_empty(),
             "the parts come at the end"
         );
-        // The window never leaves the work area's right edge, as the open one reaches it.
+        // The window keeps its right edge, off the scroll bar.
         assert_eq!(springing(&rest, &open, 1.1).window.right, open.window.right);
     }
 
