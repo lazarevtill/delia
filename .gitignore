@@ -14,3 +14,4 @@ apps/mac/Packages/DeliaKit/Frameworks/
 apps/mac/Vendor/
 apps/windows/shell/llama/
 apps/windows/shell/llama.partial/
+.wrangler/

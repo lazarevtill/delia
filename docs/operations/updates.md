@@ -2,13 +2,13 @@
 
 Set up the update server once, then give each Windows or Mac version out with two commands. Start in `tools/release.py`.
 
-The server is a small Cloudflare Worker, `tools/updates/worker.js`, in front of the R2 bucket `delia-releases`. It answers `/latest.json` and `/latest-mac.json`, the lists that installed apps read ([Updates](../specs/updates.md) R2); `/files/<installer>`; and `/download` and `/download/mac`, the newest installer for a new user. It cannot be written to over the web: only `tools/release.py`, with the owner's Cloudflare login, uploads. Its logs are off.
+The server is a small Cloudflare Worker, `tools/updates/worker.js`, in front of the R2 bucket `delia-releases`. Delia's one server serves it under `/updates`, beside the website ([Host the server](hosting.md)). It answers `/latest.json` and `/latest-mac.json`, the lists that installed apps read ([Updates](../specs/updates.md) R2); `/files/<installer>`; and `/download` and `/download/mac`, the newest installer for a new user. It cannot be written to over the web: only `tools/release.py`, with the owner's Cloudflare login, uploads. Its logs are off.
 
 A person who takes over the server still cannot give out an update. Windows apps take only a list signed with the owner's key, which never leaves the owner's Credential Manager. Mac apps take only a disk image and an app signed with the owner's Developer ID, whose key never leaves the Mac's Keychain.
 
 ## The server, once
 
-On either computer, from the repository root:
+On either computer, from the repository root. When somebody else runs the Cloudflare account, give them [Host the server](hosting.md) in place of these steps:
 
 1. In the Cloudflare dashboard, turn on R2 for the account.
 2. Log in, make the bucket and deploy the Worker. `deploy` prints the server's address:
@@ -16,17 +16,17 @@ On either computer, from the repository root:
    ```
    npx wrangler@4.173.1 login
    npx wrangler@4.173.1 r2 bucket create delia-releases
-   npx wrangler@4.173.1 deploy --config tools/updates/wrangler.jsonc
+   npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
    ```
 
-The address is not written into the repository: each computer that builds a version keeps it in `DELIA_UPDATE_URL`, as below. A Delia built before its computer was set up has no updater, so its user installs the first version made after by hand.
+The address is not written into the repository: each computer that builds a version keeps it, with `/updates` at its end, in `DELIA_UPDATE_URL`, as below. A Delia built before its computer was set up has no updater, so its user installs the first version made after by hand.
 
 ## Windows, once
 
 1. Save the address for your user, in PowerShell, and open a new terminal:
 
    ```
-   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the address deploy printed>", "User")
+   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the address deploy printed>/updates", "User")
    ```
 
 2. Make the signing key, then commit `shared/config/updates.json`, which now holds its public half:
@@ -51,7 +51,7 @@ It needs a paid Apple Developer Program membership.
 3. Add the server's address to your shell profile, and open a new terminal:
 
    ```
-   export DELIA_UPDATE_URL="https://<the address deploy printed>"
+   export DELIA_UPDATE_URL="https://<the address deploy printed>/updates"
    ```
 
 Keep the same Apple team for good: an installed Delia takes only updates of the team that signed it, and macOS keeps its permissions for that team alone. A renewed certificate of the same team changes nothing. The first Developer ID version is a new app to macOS for anyone who has a build signed another way, so it asks once more for the microphone, the call's sound and the calendar.
