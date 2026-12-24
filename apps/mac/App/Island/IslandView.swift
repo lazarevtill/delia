@@ -75,7 +75,9 @@ struct IslandView: View {
         let middle = island.row?.width ?? 0
         let side = (outline.rect.width - middle) / 2
         return HStack(spacing: 0) {
-            mascot(island.presence.mascotPoints).frame(width: side)
+            // As far from the island's edge as the words are on the other side; the peek is only as wide as she needs.
+            mascot(island.presence.mascotPoints).padding(.leading, min(sizes.cardInsetPoints, (side - island.presence.mascotPoints) / 2))
+                .frame(width: side, alignment: .leading)
             Color.clear.frame(width: middle)
             ZStack(alignment: .trailing) { // a slot of its own even when empty, so she stays left of the notch
                 if let r = island.recording {
@@ -94,16 +96,12 @@ struct IslandView: View {
                 } else if case .ready(let id) = island.phase {
                     // A button too, so VoiceOver can open the note without the pointer.
                     Button { island.actions.open(id); island.hide() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(hexColor(colours.tokens.dark.success))
-                            Text(S.islandNotesReady()).foregroundStyle(.white).multilineTextAlignment(.trailing)
-                        }
-                        .font(.system(size: 11, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8) // two lines in a longer language
+                        Text(S.islandNotesReady()).font(Font(readyFont)).foregroundStyle(.white).lineLimit(1).fixedSize() // the check is the mascot's
                     }
                     .buttonStyle(.plain).accessibilityHint(S.islandOpen())
                 }
             }
-            .padding(.trailing, 10)
+            .padding(.trailing, sizes.cardInsetPoints)
             .frame(width: side, alignment: .trailing)
         }
         .frame(width: outline.rect.width, height: outline.rect.height)
@@ -126,8 +124,8 @@ struct IslandView: View {
             }
             .padding(sizes.cardPaddingPoints)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: sizes.cardCornerPoints, style: .continuous).fill(Color(white: 0.11)))
-            .overlay(RoundedRectangle(cornerRadius: sizes.cardCornerPoints, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: sizes.cardCornerPoints, style: .circular).fill(Color(white: 0.11)))
+            .overlay(RoundedRectangle(cornerRadius: sizes.cardCornerPoints, style: .circular)
                 .strokeBorder(Color.white.opacity(strong ? 0.6 : 0.06), lineWidth: 1))
             .padding([.horizontal, .bottom], sizes.cardInsetPoints)
             .padding(.top, 2)
@@ -245,6 +243,10 @@ struct IslandView: View {
             .frame(width: size, height: size)
     }
 }
+
+/// "Notes ready" beside the notch, and how wide it is on one line.
+@MainActor private let readyFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+@MainActor func readyWidth(_ words: String) -> CGFloat { (words as NSString).size(withAttributes: [.font: readyFont]).width.rounded(.up) }
 
 /// The island's one outline, centred at the top of its rect: `width` by `height`, with concave ears flaring into the top
 /// edge while `shoulder` is negative and convex top corners while it is positive, so it passes through square corners

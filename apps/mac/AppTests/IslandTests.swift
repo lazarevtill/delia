@@ -9,7 +9,7 @@ import Testing
 private let notched = ScreenInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), notch: CGRect(x: 656, y: 950, width: 200, height: 32), builtin: true)
 private let plain = ScreenInfo(id: 2, frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440), notch: nil, builtin: false)
 private let sizes = IslandSizes(peekSidePoints: 38, compactSidePoints: 76, pillGapPoints: 8, pillHeightPoints: 24, openWidthPoints: 460,
-                                openHeightPoints: 166, recordingOpenHeightPoints: 196, promptOpenHeightPoints: 136, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
+                                openHeightPoints: 134, recordingOpenHeightPoints: 164, promptOpenHeightPoints: 104, earPoints: 14, cornerPoints: 14, openCornerPoints: 22,
                                 springResponseMs: 500, springDamping: 0.72, cardMascotPoints: 56, cardCornerPoints: 20, cardPaddingPoints: 16,
                                 cardInsetPoints: 10, capsuleHorizontalPoints: 12, capsuleVerticalPoints: 7, meterWidthPoints: 64,
                                 meterHeightPoints: 3)
@@ -42,7 +42,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(islandPanelFrame(prompt, open: false, on: notched, sizes: sizes) == CGRect(x: 526, y: 846, width: 460, height: 136))
     #expect(islandPanelFrame(prompt, open: true, on: notched, sizes: sizes) == CGRect(x: 526, y: 846, width: 460, height: 136))
     // Without a notch it hangs from the top centre, as an open recording's island does there.
-    #expect(islandGeometry(.openPrompt, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1304, width: 460, height: 136))
+    #expect(islandGeometry(.openPrompt, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1312, width: 460, height: 128))
 }
 
 // spec: recording R40 R42: the Mac island is one shape out of the top of the screen: the rect of its body, with ears
@@ -55,7 +55,10 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(islandGeometry(.openRecording, on: notched, sizes: sizes) == IslandGeometry(rect: CGRect(x: 526, y: 786, width: 460, height: 196), ear: 0, top: 14, bottom: 22))
     // Without a notch: a pill of the gap's width at the top centre, `pillHeightPoints` high whatever the menu bar's height.
     #expect(islandGeometry(.compact, on: plain, sizes: sizes) == IslandGeometry(rect: CGRect(x: 2712, y: 1416, width: 160, height: 24), ear: 14, top: 0, bottom: 14))
-    #expect(islandGeometry(.open, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1274, width: 460, height: 166))
+    #expect(islandGeometry(.open, on: plain, sizes: sizes).rect == CGRect(x: 2562, y: 1282, width: 460, height: 158))
+    // A taller notch, as at a scaled resolution, leaves the card the same height under it.
+    let tall = ScreenInfo(id: 6, frame: CGRect(x: 0, y: 0, width: 1800, height: 1169), notch: CGRect(x: 790, y: 1131, width: 220, height: 38), builtin: true)
+    #expect(islandGeometry(.open, on: tall, sizes: sizes).rect.height == 38 + 134 && islandGeometry(.openRecording, on: tall, sizes: sizes).rect.height == 38 + 164)
     let negative = ScreenInfo(id: 3, frame: CGRect(x: -2560, y: -300, width: 2560, height: 1440), notch: nil, builtin: false)
     #expect(islandGeometry(.compact, on: negative, sizes: sizes).rect == CGRect(x: -1360, y: 1116, width: 160, height: 24))
     let flatNotch = ScreenInfo(id: 4, frame: CGRect(x: 0, y: 0, width: 100, height: 100), notch: CGRect(x: 40, y: 100, width: 20, height: 0), builtin: true)
@@ -72,7 +75,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(islandPanelFrame(recording, open: true, on: notched, sizes: sizes) == CGRect(x: 526, y: 786, width: 460, height: 196))
     #expect(islandPanelFrame(recording, open: true, on: wide, sizes: sizes) == CGRect(x: 466, y: 786, width: 580, height: 196))
     #expect(islandPanelFrame(.ready(noteID: "n"), open: false, on: plain, sizes: sizes) == CGRect(x: 2698, y: 1416, width: 188, height: 24))
-    #expect(islandPanelFrame(.ready(noteID: "n"), open: true, on: plain, sizes: sizes) == CGRect(x: 2562, y: 1274, width: 460, height: 166))
+    #expect(islandPanelFrame(.ready(noteID: "n"), open: true, on: plain, sizes: sizes) == CGRect(x: 2562, y: 1282, width: 460, height: 158))
     #expect(islandPanelFrame(.hidden, open: false, on: notched, sizes: sizes).isNull)
     #expect(chooseScreen(pointer: CGPoint(x: 2000, y: 100), screens: [notched, plain])?.id == 2)
     #expect(chooseScreen(pointer: nil, screens: [plain, notched])?.id == 1)
@@ -424,6 +427,19 @@ private func coral(_ p: [UInt8]) -> Bool { p[3] == 255 && p[0] > 200 && p[1] > 1
     #expect(pixel(open, x: 4, y: 160)[3] == 0 && pixel(open, x: 1, y: 1)[3] == 0) // the panel's round corners
 }
 
+// spec: recording R40: with notes ready, "Notes ready" stays on one line beside the notch, in the longest of the languages too: each
+// side is as wide as the words and their margins, and never narrower than while recording
+@MainActor @Test func notesReadyIsOneLineBesideTheNotch() throws {
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(EmptyView()) })
+    island.screens = { [notched] }; island.pointer = { nil }
+    island.showReady(noteID: "n"); defer { island.hide() }
+    let side = (try #require(island.outline).rect.width - 200) / 2, words = readyWidth(S.islandNotesReady())
+    #expect(side >= sizes.compactSidePoints && side >= words + 2 * sizes.cardInsetPoints)
+    #expect(readyWidth("Заметки готовы") > readyWidth("Notes ready"), "a longer language makes it wider")
+    let line = readyWidth("Notes ready")
+    #expect(line > 50 && line < 80)
+}
+
 // spec: recording R42: on the Mac, the window server sends the resting island only the pointer over its peek; beside and
 // under it a click reaches the window below. Open, the whole panel takes it, its menu-bar row too, and once the pointer
 // leaves, the next click beside or under the peek is not Delia's. Read with `windowNumber(at:)`, the window a mouse-down
@@ -559,7 +575,7 @@ private final class SlowReads: @unchecked Sendable {
             NSWindow.windowNumber(at: NSPoint(x: notch.midX, y: notch.maxY - depth), belowWindowWithWindowNumber: 0) == panel.windowNumber
         }
         island.pointerInside(true)
-        let deadline = ContinuousClock.now + .seconds(3), bottom = CGFloat(sizes.openHeightPoints)
+        let deadline = ContinuousClock.now + .seconds(3), bottom = CGFloat(sizes.openHeightPoints) + 32
         while ContinuousClock.now < deadline, !hits(bottom - 4) {
             if hits(notch.height + 30) { return true } // past the closed bottom, short of the open one
             try await Task.sleep(for: .milliseconds(2))

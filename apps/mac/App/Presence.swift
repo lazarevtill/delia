@@ -31,10 +31,12 @@ struct PresenceConfig: Decodable, Sendable, Equatable {
 /// (docs/architecture/configuration.md).
 struct IslandSizes: Decodable, Sendable, Equatable {
     /// Each side of the notch, in the peek at rest and in the compact island.
-    let peekSidePoints, compactSidePoints: Double
+    let peekSidePoints: Double
+    var compactSidePoints: Double
     /// The notch's stand-in on a screen without one: the gap between the two sides, and the row's height.
     let pillGapPoints, pillHeightPoints: Double
-    /// The open island; a recording's is taller, a meeting's prompt shorter.
+    /// The open island: its width, and its heights under the top row, whatever that row's own; a recording's is taller, a meeting's
+    /// prompt shorter.
     let openWidthPoints, openHeightPoints, recordingOpenHeightPoints, promptOpenHeightPoints: Double
     /// The concave ears while small, which are the convex top corners when open; the bottom corners, small and open.
     let earPoints, cornerPoints, openCornerPoints: Double
