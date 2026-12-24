@@ -185,7 +185,7 @@ private let day = Duration.seconds(24 * 3600), soon = Duration.seconds(30 * 60)
     held.during = { seen = updates.phase }
     try await held.waited(1)
     #expect(seen == .downloading(version: "0.4.0", percent: 0))
-    #expect(updates.phase == .ready(version: "0.4.0") && updates.line == S.updateReady("0.4.0") && !updates.busy)
+    #expect(updates.phase == .ready(version: "0.4.0") && updates.line == S.updateReadyMac("0.4.0") && !updates.busy)
     #expect(held.steps == ["list", "room", "download", "keep"] && held.waits == [day])
     held.forget(); held.wake()
     try await held.waited(2)
@@ -210,13 +210,14 @@ private let day = Duration.seconds(24 * 3600), soon = Duration.seconds(30 * 60)
     #expect(updates.phase == .failed && held.waits.last == soon)
 }
 
-// spec: updates R2: an image that is not signed as this app is goes, and is never offered
+// spec: updates R1 R2: an image that is not signed as this app is goes, is never offered, and is not downloaded again before the next
+// day's look
 @MainActor @Test(.timeLimit(.minutes(1))) func anImageOfAnotherSignatureIsDeleted() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let held = Held(); held.genuine = false
     let (updates, _, following) = updates(held, dir); defer { following.cancel() }
     try await held.waited(1)
-    #expect(updates.phase == .failed && held.steps.last == "clear" && held.waits == [soon])
+    #expect(updates.phase == .failed && held.steps.last == "clear" && held.waits == [day])
 }
 
 // spec: updates R1 R5: a look by itself waits for a call and for a connection that costs nothing; a click looks whatever the

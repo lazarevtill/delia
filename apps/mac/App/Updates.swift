@@ -68,8 +68,8 @@ struct UpdateOperations {
         case .checking: S.updateChecking()
         case .current: S.updateCurrent()
         case .downloading(let version, let percent): S.updateDownloading(version, String(percent))
-        case .ready(let version): S.updateReady(version)
-        case .failed: S.updateFailed()
+        case .ready(let version): S.updateReadyMac(version)
+        case .failed: S.updateFailedMac()
         }
     }
 
@@ -121,7 +121,8 @@ struct UpdateOperations {
             if let release = await operations.staged() { phase = .ready(version: release.version) }
             else { phase = error is CancellationError ? .idle : .failed }
             appLog.error("update-check-failed \((error as? UpdateFailure)?.rawValue ?? (error as? ModelDownloadError)?.rawValue ?? "stopped", privacy: .public)")
-            return false
+            // An image that is not Delia's was a look that ended: it is not downloaded again before the next day's.
+            return error as? UpdateFailure == .image
         }
     }
     /// R1, R3, R5: whether a look or its download waits: for a call always; one the user did not ask for also once the switch is

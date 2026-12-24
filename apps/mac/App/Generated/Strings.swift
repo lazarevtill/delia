@@ -690,10 +690,10 @@ enum S {
         return fill(pick(en, ru, es), [a0, a1])
     }
 
-    static func updateReady(_ a0: String) -> String {
-        let en = "Version {0} is ready. It installs the next time Delia starts."
-        let ru = "Версия {0} готова. Она установится при следующем запуске Delia."
-        let es = "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia."
+    static func updateReadyMac(_ a0: String) -> String {
+        let en = "Version {0} is ready and installs the next time Delia starts."
+        let ru = "Версия {0} готова и установится при следующем запуске Delia."
+        let es = "La versión {0} está lista y se instalará la próxima vez que se inicie Delia."
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -704,10 +704,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func updateFailed() -> String {
-        let en = "Delia could not get the update. It tries again later."
-        let ru = "Не удалось получить обновление. Delia попробует ещё раз позже."
-        let es = "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde."
+    static func updateFailedMac() -> String {
+        let en = "Delia couldn't get the update and will try again later."
+        let ru = "Delia не удалось получить обновление, она попробует ещё раз позже."
+        let es = "Delia no pudo obtener la actualización y lo intentará de nuevo más tarde."
         return pick(en, ru, es)
     }
 

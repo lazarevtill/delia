@@ -441,7 +441,7 @@ struct UICheckConfig: Decodable {
         updates.phase = .downloading(version: "9.9.9", percent: 40)
         try await until("updates-downloading") { shows(settings, S.updateDownloading("9.9.9", "40")) }
         updates.phase = .ready(version: "9.9.9")
-        try await until("updates-ready") { shows(settings, S.updateReady("9.9.9"), S.updateRestart()) && shows(w, S.updateRestart()) }
+        try await until("updates-ready") { shows(settings, S.updateReadyMac("9.9.9"), S.updateRestart()) && shows(w, S.updateRestart()) }
         await frame(settings)
         try windowImage(settings).write(to: report.appending(path: "settings-update.png"))
         try windowImage(w).write(to: report.appending(path: "sidebar-update.png"))

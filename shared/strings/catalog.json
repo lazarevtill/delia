@@ -1073,8 +1073,15 @@
       "ru": "Версия {0} готова. Она установится при следующем запуске Delia.",
       "es": "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia.",
       "platforms": [
-        "mac",
         "windows"
+      ]
+    },
+    "update.ready-mac": {
+      "en": "Version {0} is ready and installs the next time Delia starts.",
+      "ru": "Версия {0} готова и установится при следующем запуске Delia.",
+      "es": "La versión {0} está lista y se instalará la próxima vez que se inicie Delia.",
+      "platforms": [
+        "mac"
       ]
     },
     "update.restart": {
@@ -1091,8 +1098,15 @@
       "ru": "Не удалось получить обновление. Delia попробует ещё раз позже.",
       "es": "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.",
       "platforms": [
-        "mac",
         "windows"
+      ]
+    },
+    "update.failed-mac": {
+      "en": "Delia couldn't get the update and will try again later.",
+      "ru": "Delia не удалось получить обновление, она попробует ещё раз позже.",
+      "es": "Delia no pudo obtener la actualización y lo intentará de nuevo más tarde.",
+      "platforms": [
+        "mac"
       ]
     },
     "update.move-mac": {
