@@ -347,6 +347,34 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(setup.speechDownloading, "gone, so it downloads again")
 }
 
+// spec: summary R30: with settings that could not be read, or were set aside, what the user chose is unknown, so no download starts with
+// no click, also at a later launch; Download still starts it, and an engine chosen since is known again
+@MainActor @Test(.timeLimit(.minutes(1))) func settingsThatCouldNotBeReadStartNoDownloadByThemselves() async throws {
+    for readable in [true, false] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let file = dir.root.appending(path: "settings.json")
+        try Data("not settings".utf8).write(to: file)
+        if !readable { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path) }
+        for launch in 1...2 {
+            let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+            runtime.onThisMac.listed = true
+            await runtime.onThisMac.load()
+            #expect(runtime.engines.chosen.id == SummaryEngines.delia && runtime.heldOnThisMac.steps.isEmpty && runtime.onThisMac.line == .idle,
+                    "readable \(readable), launch \(launch)")
+            await runtime.appSettings.settle()
+            guard launch == 2 else { continue }
+            runtime.onThisMac.download()
+            try await waitUntil { runtime.heldOnThisMac.downloading }
+            guard readable else { continue }
+            #expect(await runtime.engines.choose(SummaryEngines.delia))
+            let again = try AppRuntime(dir: dir, reconcileModels: false)
+            again.onThisMac.listed = true
+            await again.onThisMac.load()
+            try await waitUntil { again.heldOnThisMac.downloading }
+        }
+    }
+}
+
 // spec: summary R30: Remove stops the download and waits for its stop before it deletes the file
 @MainActor @Test(.timeLimit(.minutes(1))) func removeWaitsForTheDownloadsStopBeforeItDeletes() async throws {
     let held = HeldOnThisMac(), local = local(held)
