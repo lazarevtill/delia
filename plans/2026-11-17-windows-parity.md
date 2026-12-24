@@ -4,6 +4,8 @@
 
 **The Mac:** these tasks build Windows; `plans/2026-11-17-mac-parity.md` is the Mac session's list of the same features.
 
+**Status:** Tasks 1 to 15 are done; Task 16, video, is open in [its own plan](2026-11-17-video-recording.md).
+
 **Specs:** each task extends the spec named in it, or adds one, in the same pull request as its code; new fixtures are listed in `shared/fixtures/pending.json` for the Mac until a Mac session builds them. The design is `plans/delia-design.md`; its §2 and §3 change with the first task that sends data somewhere new (Task 10).
 
 ## What those paid plans hold, and where it lands

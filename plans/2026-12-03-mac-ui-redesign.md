@@ -481,8 +481,8 @@ Each lands after its foundations, is small, carries its docs (Mac lines only; cu
 `python3 tools/delia.py strings` after a catalog change, and passes `check-all.sh` and the UI check with its pictures
 looked at. An audit PR named "kept" keeps its scope from the audit; this section gives only what changes.
 
-**Foundations, in flight:** F1 window-size, F2 note-tabs, F3 disclosure-label; F4 On this Mac PRs 1 to 4 (its PR 1 is in
-`delia-llama-server`). F4's PR 3 and this plan's PRs 2 and 10 change `SummaryView.swift`, `SummarySettings.swift` and the
+**Foundations:** F1 window-size (done, #272), F2 note-tabs (open), F3 disclosure-label (done, #274); F4 On this Mac PRs 1 to 4
+(1 to 3 done, #264, #273 and #275). F4's PR 3 and this plan's PRs 2 and 10 change `SummaryView.swift`, `SummarySettings.swift` and the
 catalog: whichever starts second rebases.
 
 **PR 1. Call rows on Home and Notes** (audit PR 1, kept). After F1, F2.

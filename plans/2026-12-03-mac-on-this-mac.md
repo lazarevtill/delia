@@ -4,6 +4,8 @@ The Mac's design to port On this PC to the Mac: `apps/mac/App`, `shared/config/l
 
 Design, 2026-12-03, for `main` at 2e779a61.
 
+**Status:** PR 1 (#264), PR 2 (#273) and PR 3 (#275) are done; PR 4, On this Mac by itself, and the owner's checks are open.
+
 ## Why
 
 The owner: "summary should be written the same way as on Windows — automatically too", and later, binding: "make same way as on win - all should be autoinstalled and configured best possible way for each hw and without anything while call running to avoid troubles and noises".
