@@ -1,0 +1,20 @@
+// The one server's Cloudflare settings (docs/operations/hosting.md): the website, and the update server under /updates.
+// Its address belongs to the account that serves it, and this repository does not name it.
+{
+  "name": "delia",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No log of who asks.
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/", "/download", "/download/*", "/updates/*"]
+  },
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "delia-releases" }],
+  // "yes" shows the Windows download on the page, for everyone. The owner decides when.
+  "vars": { "OFFER_DOWNLOAD": "no" }
+}
