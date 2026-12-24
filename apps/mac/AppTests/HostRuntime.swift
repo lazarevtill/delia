@@ -86,6 +86,8 @@ import Synchronization
     private(set) lazy var hotKeys = HotKey.Registry { [weak self] in if let self { toggleRecording(self, library) } }
     /// Launch at login over stand-ins, so the host never registers with macOS.
     let login: LaunchAtLogin
+    /// Delia's own updates: a test build has none, unless a test sets them.
+    var updates: Updates?
     /// The host is never the UI check's runtime.
     let synthetic = false
     /// `list` stands in for the library's listing, and `noteWrite` and `removeRetainedFile` are the store's, so a test can

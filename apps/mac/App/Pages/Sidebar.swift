@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Home, Meetings (calendar R16) and Notes (setup R13), the user's collections (collections R5), then Settings at the bottom, which opens the Settings
 /// window: Setup and Settings are not pages (setup R23). A note shows under Notes. While notes are transcribed, a line above
-/// Settings names the one transcribed now (note R24). The search field at the top lists, while it has the cursor and holds a
+/// Settings names the one transcribed now (note R24), and once a newer Delia is downloaded, Restart to update shows there
+/// (updates R4). The search field at the top lists, while it has the cursor and holds a
 /// word, the notes it finds in place of the pages (search R3).
 struct Sidebar: View {
     @Bindable var library: NotesLibrary
@@ -13,6 +14,7 @@ struct Sidebar: View {
     let search: NoteSearch
     let collections: NoteCollections
     let ui: UIState
+    var updates: Updates?
     @Environment(\.openSettings) private var openSettings
     /// R3: the option Return opens, the first after each change of the words.
     @State private var active = 0
@@ -55,6 +57,7 @@ struct Sidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 Divider()
                 ActivityLine(library: library, transcription: transcription)
+                if let updates { SidebarUpdate(updates: updates) }
                 Button { openSettings() } label: { Label(S.pageSettings(), systemImage: "gearshape") }
                     .buttonStyle(.borderless).padding(.horizontal, 18).padding(.vertical, 12)
             }

@@ -45,6 +45,8 @@ struct MacSettings: Codable, Equatable, Sendable {
     var retentionUnknown = false
     /// The webhook's format, nil for JSON (webhook R1); never its address, which only the Keychain holds.
     var webhookFormat: WebhookFormat?
+    /// "Update Delia automatically" (updates R5).
+    var autoUpdate = true
     /// The engine summaries are written by, nil until one is chosen: On this Mac where it is listed, else Apple's on-device model
     /// (summary R12, `SummaryEngines`).
     var summaryEngine: String?
@@ -74,7 +76,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
         case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, audioBudgetUnlimited, audioCopyFolder, audioCopiesOwed, audioCopyWriter, retentionUnknown, webhookFormat
-        case summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto, summaryAutoWaiting
+        case autoUpdate, summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto, summaryAutoWaiting
     }
     // A file from before a key existed keeps its other values and takes that key's default.
     init(from decoder: any Decoder) throws {
@@ -101,6 +103,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         retentionUnknown = try c.decodeIfPresent(Bool.self, forKey: .retentionUnknown) ?? false
         // A format this version does not know is JSON, never a file set aside.
         webhookFormat = (try? c.decodeIfPresent(WebhookFormat.self, forKey: .webhookFormat)) ?? nil
+        autoUpdate = try c.decodeIfPresent(Bool.self, forKey: .autoUpdate) ?? true
         // A value of another shape is the default, never a file set aside.
         summaryEngine = (try? c.decodeIfPresent(String.self, forKey: .summaryEngine)) ?? nil
         summaryEngines = (try? c.decodeIfPresent([String: EngineSetting].self, forKey: .summaryEngines)) ?? [:]
@@ -140,6 +143,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encodeIfPresent(audioCopyWriter, forKey: .audioCopyWriter)
         if retentionUnknown { try c.encode(retentionUnknown, forKey: .retentionUnknown) }
         try c.encode(webhookFormat, forKey: .webhookFormat)
+        try c.encode(autoUpdate, forKey: .autoUpdate)
         try c.encode(summaryEngine, forKey: .summaryEngine)
         try c.encode(summaryEngines, forKey: .summaryEngines)
         try c.encode(summaryTemplate, forKey: .summaryTemplate)

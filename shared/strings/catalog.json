@@ -1028,6 +1028,7 @@
       "ru": "Обновлять Delia автоматически",
       "es": "Actualizar Delia automáticamente",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1036,6 +1037,7 @@
       "ru": "Проверить обновления",
       "es": "Buscar actualizaciones",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1044,6 +1046,7 @@
       "ru": "Проверяем обновления…",
       "es": "Buscando actualizaciones…",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1052,6 +1055,7 @@
       "ru": "У вас самая новая версия.",
       "es": "Tienes la versión más reciente.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1060,6 +1064,7 @@
       "ru": "Загружаем версию {0}: {1} %",
       "es": "Descargando la versión {0}: {1} %",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1068,6 +1073,7 @@
       "ru": "Версия {0} готова. Она установится при следующем запуске Delia.",
       "es": "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1076,6 +1082,7 @@
       "ru": "Перезапустить и обновить",
       "es": "Reiniciar para actualizar",
       "platforms": [
+        "mac",
         "windows"
       ]
     },
@@ -1084,7 +1091,16 @@
       "ru": "Не удалось получить обновление. Delia попробует ещё раз позже.",
       "es": "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.",
       "platforms": [
+        "mac",
         "windows"
+      ]
+    },
+    "update.move-mac": {
+      "en": "Delia can update itself only from a folder you can change, such as Applications.",
+      "ru": "Delia может обновлять себя только из папки, которую вы можете изменять, например из «Программ».",
+      "es": "Delia solo puede actualizarse desde una carpeta que puedas modificar, como Aplicaciones.",
+      "platforms": [
+        "mac"
       ]
     },
     "update.recording": {
@@ -1092,6 +1108,7 @@
       "ru": "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.",
       "es": "Detén primero la grabación y luego reinicia para actualizar.",
       "platforms": [
+        "mac",
         "windows"
       ]
     },

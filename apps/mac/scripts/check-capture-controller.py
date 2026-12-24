@@ -61,6 +61,8 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
                      'apps/mac/App/LlamaTextModel.swift', 'apps/mac/App/OnThisMac.swift', 'apps/mac/AppTests/OnThisMacTests.swift',
                      'apps/mac/App/ChineseModel.swift', 'apps/mac/AppTests/ChineseModelTests.swift',
+                     # Delia's own updates over stand-ins, and their install over a disk image the test makes.
+                     'apps/mac/App/Updates.swift', 'apps/mac/App/UpdateFolder.swift', 'apps/mac/AppTests/UpdatesTests.swift',
                      # The summary runs, who writes them, the user's templates and their Settings.
                      'apps/mac/App/SummaryEngines.swift', 'apps/mac/App/SummaryProblem.swift', 'apps/mac/App/SummaryRunner.swift',
                      'apps/mac/App/SummaryAuto.swift', 'apps/mac/AppTests/SummaryAutoTests.swift',
@@ -91,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'shared/config/llama-server.json', 'shared/config/llama-server-mac.json', 'shared/config/models.json',
                      'shared/config/mcp-mac.json', 'shared/config/people.json', 'shared/config/ask.json', 'shared/config/calendar.json',
                      'shared/config/calendar-mac.json', 'shared/config/detection.json', 'shared/config/detection-mac.json', 'shared/config/window-mac.json',
+                     'shared/config/updates.json', 'shared/config/updates-mac.json',
                      'shared/strings/catalog.json',
                      'shared/brand/mascot/delia-base.svg', 'shared/brand/mascot/delia-recording.svg', 'shared/brand/mascot/delia-ready.svg',
                      'shared/fixtures/mascot/art.json']:

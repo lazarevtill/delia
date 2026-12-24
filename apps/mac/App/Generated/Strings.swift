@@ -655,6 +655,76 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func updateAuto() -> String {
+        let en = "Update Delia automatically"
+        let ru = "Обновлять Delia автоматически"
+        let es = "Actualizar Delia automáticamente"
+        return pick(en, ru, es)
+    }
+
+    static func updateCheck() -> String {
+        let en = "Check for updates"
+        let ru = "Проверить обновления"
+        let es = "Buscar actualizaciones"
+        return pick(en, ru, es)
+    }
+
+    static func updateChecking() -> String {
+        let en = "Checking for updates…"
+        let ru = "Проверяем обновления…"
+        let es = "Buscando actualizaciones…"
+        return pick(en, ru, es)
+    }
+
+    static func updateCurrent() -> String {
+        let en = "You have the newest version."
+        let ru = "У вас самая новая версия."
+        let es = "Tienes la versión más reciente."
+        return pick(en, ru, es)
+    }
+
+    static func updateDownloading(_ a0: String, _ a1: String) -> String {
+        let en = "Downloading version {0}: {1} %"
+        let ru = "Загружаем версию {0}: {1} %"
+        let es = "Descargando la versión {0}: {1} %"
+        return fill(pick(en, ru, es), [a0, a1])
+    }
+
+    static func updateReady(_ a0: String) -> String {
+        let en = "Version {0} is ready. It installs the next time Delia starts."
+        let ru = "Версия {0} готова. Она установится при следующем запуске Delia."
+        let es = "La versión {0} está lista. Se instalará la próxima vez que se inicie Delia."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func updateRestart() -> String {
+        let en = "Restart to update"
+        let ru = "Перезапустить и обновить"
+        let es = "Reiniciar para actualizar"
+        return pick(en, ru, es)
+    }
+
+    static func updateFailed() -> String {
+        let en = "Delia could not get the update. It tries again later."
+        let ru = "Не удалось получить обновление. Delia попробует ещё раз позже."
+        let es = "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde."
+        return pick(en, ru, es)
+    }
+
+    static func updateMoveMac() -> String {
+        let en = "Delia can update itself only from a folder you can change, such as Applications."
+        let ru = "Delia может обновлять себя только из папки, которую вы можете изменять, например из «Программ»."
+        let es = "Delia solo puede actualizarse desde una carpeta que puedas modificar, como Aplicaciones."
+        return pick(en, ru, es)
+    }
+
+    static func updateRecording() -> String {
+        let en = "Stop the recording first, then restart to update."
+        let ru = "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её."
+        let es = "Detén primero la grabación y luego reinicia para actualizar."
+        return pick(en, ru, es)
+    }
+
     static func settingsReadyNotification() -> String {
         let en = "Show a notification when notes are ready"
         let ru = "Показывать уведомление, когда заметки готовы"

@@ -2,7 +2,8 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Settings, the standard macOS Settings window (⌘, and the app menu): the version (setup R25); Recording, the microphone and the call's sound
+/// Settings, the standard macOS Settings window (⌘, and the app menu): the version (setup R25) with Delia's own updates in a build
+/// that has them (updates R1, R4, R5); Recording, the microphone and the call's sound
 /// (recording R41) and meeting detection's switches (detection R6); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
 /// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Summaries, who writes them, and Templates
 /// (summary R12, R13, R19, R20); AI apps, its switch and each app's Connect and Copy (mcp R1); Hide filler words (fillers R2); Vocabulary
@@ -22,6 +23,9 @@ struct SettingsPage: View {
         Form {
             if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                 Text(S.appName() + " " + version).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if let updates = runtime.updates {
+                UpdateRows(updates: updates, ui: runtime.ui, work: runtime.settingsWork, auto: runtime.appSettings.value.autoUpdate)
             }
             Section(S.settingsRecording()) {
                 MicrophonePicker(runtime: runtime)
