@@ -128,8 +128,8 @@ private func app(_ url: URL, _ version: String, identifier: String) throws {
 /// Stand-ins for the server, the connection, the disk and the waits.
 @MainActor private final class Held {
     var answer: Result<Data, any Error> = .success(list("0.4.0")), free = true, staged: Release?, genuine = true
-    /// Told at a third of the download; the download ends when `cancelled` or once this returned.
-    var during: @MainActor () -> Void = {}
+    /// Told while the list is on its way, and as the download starts.
+    var asking: @MainActor () -> Void = {}, during: @MainActor () -> Void = {}
     private(set) var steps: [String] = [], waits: [Duration] = [], cancelled = false
     private var sleeping: CheckedContinuation<Void, Never>?
     private var told: ((Bool) -> Void)?
@@ -137,7 +137,7 @@ private func app(_ url: URL, _ version: String, identifier: String) throws {
     func operations(running: String = "0.3.0") -> UpdateOperations {
         UpdateOperations(
             running: running,
-            list: { try await MainActor.run { self.steps.append("list"); return try self.answer.get() } },
+            list: { try await MainActor.run { self.steps.append("list"); self.asking(); return try self.answer.get() } },
             download: { release, progress in
                 await MainActor.run { self.steps.append("download"); self.cancelled = false; self.during() }
                 await progress(release.size / 2)
@@ -251,6 +251,19 @@ private let day = Duration.seconds(24 * 3600), soon = Duration.seconds(30 * 60)
     await updates.setAuto(true)
     try await held.waited(7)
     #expect(held.steps == ["list"] && settings.value.autoUpdate)
+}
+
+// spec: updates R1 R3 R5: a call, the connection's cost or the switch, once the list was asked for, starts no download
+@MainActor @Test(.timeLimit(.minutes(1))) func whatChangesWhileTheListIsOnItsWayStartsNoDownload() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let held = Held(), call = Shared(false)
+    held.asking = { call.value = true }
+    let (updates, _, following) = updates(held, dir, call: call); defer { following.cancel() }
+    try await held.waited(1)
+    #expect(held.steps == ["list"] && updates.phase == .idle && held.waits == [soon])
+    call.value = false; held.asking = { held.allow(false) }; held.forget(); held.wake()
+    try await held.waited(2)
+    #expect(held.steps == ["list"] && updates.phase == .idle)
 }
 
 // spec: updates R3 R5: a call stops any download; the switch and the connection's cost stop one the user did not ask for

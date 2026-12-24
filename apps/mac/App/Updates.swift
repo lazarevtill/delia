@@ -133,6 +133,7 @@ struct UpdateOperations {
         guard let release = Release(list: list) else { throw UpdateFailure.list }
         guard release.newer(than: operations.running) else { return .current }
         if await operations.staged() != release {
+            guard !stops(asked) else { throw CancellationError() } // a call, the switch or the cost, since the list was asked for
             try await operations.makeRoom(release)
             phase = .downloading(version: release.version, percent: 0)
             try await operations.download(release) { [weak self] done in await self?.moved(release, done, asked) }
