@@ -18,7 +18,8 @@ import Testing
 /// reports what is missing.
 @MainActor private func until(_ done: () -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(20)
-    while !done(), ContinuousClock.now < deadline {
+    while !done() {
+        guard ContinuousClock.now < deadline else { Issue.record("not reached in 20 s", sourceLocation: sourceLocation); return }
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         try await Task.sleep(for: .milliseconds(20))
     }
@@ -755,7 +756,7 @@ private func noon(_ day: Int) -> Date {
         let window = show(NotePage(runtime: runtime, library: runtime.library), width: 1100, height: height)
         NSApp.finishLaunching(); askOwnAccessibility()
         let viewport = runtime.viewport
-        try await until { viewport.frames["l0"] != nil }
+        try await until { !viewport.frames.isEmpty } // the first line can be a hidden one
         if let line { try await read(runtime, "l\(line)", offset: offset) }
         return (runtime, window, note.header.id, dir)
     }

@@ -1727,6 +1727,7 @@ private final class Writes: Sendable {
     // the note says.
     try await Task.sleep(for: .milliseconds(50)) // longer than alignToleranceMs, so these samples are placed by their own time
     try await rig.feed(0.5)
+    try await Task.sleep(for: .milliseconds(5)) // the sound, 1 ms from when it was fed, is over at the stop
     let clock = try #require(rig.opened.session).clock
     let earliest = clock.position(mach_continuous_time())
     controller.stopAtCallEnd(id: controller.generation)
