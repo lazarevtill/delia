@@ -254,7 +254,7 @@ private struct SidebarResults: View {
                         let said = optionWords(option, words: words)
                         Button { open(option) } label: { row(option).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                             .buttonStyle(.plain).padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(index == active ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .background(index == active ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
                             .help(said.label + "\n" + said.value) // whole, where a narrow sidebar cuts them
                             .accessibilityLabel(said.label).accessibilityValue(said.value)
                             .accessibilityAddTraits(index == active ? .isSelected : [])
@@ -296,7 +296,8 @@ private struct ActivityLine: View {
         if let shown = activity(library.rows, last: transcription.progress.last, waiting: transcription.pendingByNote,
                                    call: transcription.callOn) {
             Button { library.selection = .note(shown.note.id) } label: {
-                Label(shown.text, systemImage: "waveform").font(.callout).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                // Never `fixedSize`: at the narrowest it would ask for a line a word, and make the window's content taller than the window.
+                Label(shown.text, systemImage: "waveform").font(.callout).multilineTextAlignment(.leading).lineLimit(4)
             }
             .buttonStyle(.borderless).help(shown.note.header.title)
             .padding(.horizontal, 18).padding(.top, 12)

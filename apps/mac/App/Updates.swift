@@ -213,7 +213,7 @@ struct SidebarUpdate: View {
         if case .ready = updates.phase {
             VStack(alignment: .leading, spacing: 4) {
                 RestartToUpdate(updates: updates)
-                if let problem = updates.problem { Text(problem).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let problem = updates.problem { Text(problem).font(.caption).foregroundStyle(.secondary).lineLimit(4) }
             }
             .padding(.horizontal, 18).padding(.top, 12)
         }

@@ -21,6 +21,9 @@ struct NotePage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
+    /// Whether the note's parts need more height than the window has, so the page scrolls.
+    @State private var overflows = false
+
     /// The editor's binding: its setter is the only place that records typing, so hydration never looks like it.
     private func editorText(_ id: String) -> Binding<String> {
         Binding(get: { text }, set: { new in
@@ -35,40 +38,19 @@ struct NotePage: View {
             GeometryReader { geometry in
                 let narrow = geometry.size.width < 700
                 let tokens = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TitleField(runtime: runtime, library: library, header: note.header)
-                        let paused = pausedForCall(note.header, waiting: runtime.transcription.pendingByNote, call: runtime.transcription.callOn)
-                        Text(pageLine(note.header, recording: runtime.feed.summary?.noteID, paused: paused)).font(.caption).foregroundStyle(.secondary)
-                        CollectionPick(runtime: runtime, id: note.header.id)
-                    }
-                    PlayerBar(runtime: runtime, note: note)
-                    capture(note)
-                    transcription(note)
-                    PeopleView(runtime: runtime, id: note.header.id).id(note.header.id)
-                    if summaryShown(note, myNotes: text), summaryNeedsRoom(runtime, note.header.id) {
-                        // A summary, a run or why one wrote nothing: My notes and Summary share the column in the system's own
-                        // split, the summary's side the larger, its divider kept while the window shows notes with one.
-                        VSplitView {
-                            myNotes(note, tokens: tokens).padding(.bottom, 10).frame(minHeight: 110, maxHeight: .infinity)
-                                .background(SplitStart(first: 170))
-                            SummaryView(runtime: runtime, note: note, roomy: true, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id).padding(.top, 10)
-                                .frame(minHeight: 240, maxHeight: .infinity)
-                        }
-                    } else {
-                        myNotes(note, tokens: tokens)
-                        if summaryShown(note, myNotes: text) {
-                            SummaryView(runtime: runtime, note: note, roomy: false, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id)
-                        }
-                    }
-                    if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
+                // The page fills the window; only while its parts need more than that at their smallest does it scroll.
+                Group {
+                    if overflows { ScrollView { column(note, geometry.size.height, narrow: narrow, tokens: tokens) } }
+                    else { column(note, geometry.size.height, narrow: narrow, tokens: tokens) }
                 }
-                .padding(24)
-                .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // Any height will do: a page that asked for more than the window has ran AppKit out of layout passes as a narrowed
+                // window folded the transcript under it, which ends the app.
+                .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
-                    transcript(note).inspectorColumnWidth(min: 260, ideal: 340)
+                    // One surface, up under the toolbar, for the lines and the bars over them (`.background`).
+                    transcript(note).background { Rectangle().fill(.background).ignoresSafeArea() }.backgroundStyle(hexColor(tokens.surface))
+                        .inspectorColumnWidth(min: 260, ideal: 340)
                 }
             }
             .toolbar {
@@ -140,6 +122,44 @@ struct NotePage: View {
         }
     }
 
+    /// The note's parts, one under another, at `height` or at their smallest when that is more.
+    private func column(_ note: StoredNote, _ height: CGFloat, narrow: Bool, tokens: BrandColours.Mode) -> some View {
+        AtLeast(height: height) {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TitleField(runtime: runtime, library: library, header: note.header)
+                    let paused = pausedForCall(note.header, waiting: runtime.transcription.pendingByNote, call: runtime.transcription.callOn)
+                    Text(pageLine(note.header, recording: runtime.feed.summary?.noteID, paused: paused)).font(.caption).foregroundStyle(.secondary)
+                    CollectionPick(runtime: runtime, id: note.header.id)
+                }
+                PlayerBar(runtime: runtime, note: note)
+                capture(note)
+                transcription(note)
+                PeopleView(runtime: runtime, id: note.header.id).id(note.header.id)
+                if summaryShown(note, myNotes: text), summaryNeedsRoom(runtime, note.header.id) {
+                    // A summary, a run or why one wrote nothing: My notes and Summary share the column in the system's own
+                    // split, the summary's side the larger, its divider kept while the window shows notes with one.
+                    VSplitView {
+                        myNotes(note, tokens: tokens).padding(.bottom, 10).frame(minHeight: 110, maxHeight: .infinity)
+                            .background(SplitStart(first: 170))
+                        SummaryView(runtime: runtime, note: note, roomy: true, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id).padding(.top, 10)
+                            .frame(minHeight: 240, maxHeight: .infinity)
+                    }
+                    .frame(minHeight: 352) // both sides' least and the divider: the split gives a side less rather than ask
+                } else {
+                    myNotes(note, tokens: tokens)
+                    if summaryShown(note, myNotes: text) {
+                        SummaryView(runtime: runtime, note: note, roomy: false, picked: runtime.ui.pickedTemplate(note.header.id)).id(note.header.id)
+                    }
+                }
+                if narrow && runtime.ui.showTranscript { transcript(note).frame(minHeight: 200) }
+            }
+            .padding(24)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.height > height + 0.5 } action: { overflows = $0 }
+    }
     /// My notes: its heading, the editor, which takes the height it is given, and what its last save or action ran into.
     @ViewBuilder private func myNotes(_ note: StoredNote, tokens: BrandColours.Mode) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -153,6 +173,7 @@ struct NotePage: View {
                 }
                 .focused($editing)
                 .accessibilityLabel(S.notesMyNotes())
+                .frame(minHeight: 60)
             if runtime.saver.failed.contains(note.header.id) { Text(S.noteSaveFailed()).font(.caption) }
             if !runtime.ui.noteMessage.isEmpty { Text(runtime.ui.noteMessage).font(.caption) }
         }
@@ -290,6 +311,18 @@ private struct SplitStart: NSViewRepresentable {
             placed = true
             DispatchQueue.main.async { split.setPosition(self.first, ofDividerAt: 0) } // after this layout pass, never inside it
         }
+    }
+}
+
+/// Its one view at `height`, or at its own smallest height when that is more, so a scroll view around it scrolls only then.
+struct AtLeast: Layout {
+    let height: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let smallest = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: 0)), height = max(height, smallest.height)
+        return CGSize(width: subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: height)).width, height: height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
