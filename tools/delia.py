@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from delialib import config, docs, energy, fixtures, models, notice, rules, strings, transcription_evidence
+from delialib import config, docs, energy, fixtures, models, notice, note_handoff, rules, strings, transcription_evidence
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,9 +34,24 @@ def main(argv=None, root=ROOT):
     cmd.add_argument("capture", nargs="+", help="pairs: a bench run's capture, then its baseline capture")
     cmd = commands.add_parser("evidence", help="check the Mac transcription evidence index and its artifacts: accepted, provisional or invalid")
     cmd.add_argument("index", help="the index; its artifacts are relative to its folder")
+    cmd = commands.add_parser("note-handoff", help="review a selected local structured note handoff (development tool)")
+    cmd.add_argument("note", type=Path, help="explicit saved note.json")
+    cmd.add_argument("output", type=Path, help="new local JSON file; never replaces a file")
+    cmd.add_argument("--line", action="append", default=[], help="explicit saved transcript line ID; repeat")
+    cmd.add_argument("--notes", action="store_true", help="explicitly review and include all saved My notes")
+    cmd.add_argument("--title", action="store_true", help="explicitly review and include title")
+    cmd.add_argument("--speaker-names", action="store_true", help="explicitly include selected speakers' names")
+    cmd.add_argument("--origin-identity", action="store_true", help="explicitly include private native note ID and source snapshot digest")
     commands.add_parser("check", help="run every check")
     args = parser.parse_args(argv)
 
+    if args.command == "note-handoff":
+        try:
+            return note_handoff.command(args, root)
+        except note_handoff.HandoffError as e:
+            return _report([str(e)])
+        except OSError:
+            return _report(["Local handoff could not be read or saved"])
     if args.command == "docs":
         errors = docs.write_index(root) if args.write else []
         return _report(errors or docs.check(root))
