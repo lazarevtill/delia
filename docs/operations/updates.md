@@ -8,7 +8,7 @@ A person who takes over the server still cannot give out an update: installed ap
 
 ## Once
 
-On the Windows PC, from the repository root:
+On the Windows PC, from the repository root. When somebody else runs the Cloudflare account, give them [Host the servers](hosting.md) in place of steps 1 and 2:
 
 1. In the Cloudflare dashboard, turn on R2 for the account.
 2. Log in, make the bucket and deploy the Worker. `deploy` prints the server's address:
