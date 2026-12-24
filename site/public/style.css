@@ -1,0 +1,911 @@
+/* Delia's website. Colours are the brand's (shared/brand/tokens/delia-colours.css), light and dark by the system's choice. */
+
+@font-face {
+  font-family: "Delia Sans";
+  src: url("/fonts/google-sans-flex-rounded.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8f5f0, #14141a);
+  --surface: light-dark(#fff, #1e1e26);
+  --text: light-dark(#252530, #f7f3ee);
+  --muted: light-dark(#696377, #a6a1b8);
+  --line: light-dark(#25253024, #f7f3ee24);
+  --recording: light-dark(#bf263b, #ff4d5e);
+  --success: light-dark(#23734f, #7ed6ad);
+  --coral: #ff8575;
+  --peach: #ffc49b;
+  --ink: #1c1917;
+  --gutter: clamp(1.25rem, 5vw, 4rem);
+  --wide: 72rem;
+  --settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 2rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 1.125rem/1.55 "Delia Sans", system-ui, sans-serif;
+  font-optical-sizing: auto;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.75rem, 6.5vw, 5.75rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+h2 {
+  font-size: clamp(2.25rem, 5.2vw, 4.25rem);
+  letter-spacing: -0.03em;
+}
+
+h3 {
+  font-size: clamp(1.5rem, 2.4vw, 2rem);
+}
+
+p,
+dd,
+li {
+  text-wrap: pretty;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--coral);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+a:hover {
+  text-decoration-thickness: 4px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+svg {
+  display: block;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.defs {
+  position: absolute;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 2;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+}
+
+.skip:focus {
+  top: 1rem;
+}
+
+.lead {
+  max-width: 44ch;
+  font-size: clamp(1.1875rem, 1.6vw, 1.375rem);
+  line-height: 1.45;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.7em 1.4em;
+  border-radius: 99px;
+  background: linear-gradient(135deg, var(--coral), var(--peach));
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.button:hover {
+  background: var(--coral);
+}
+
+/* The top of the page */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: 1.5rem var(--gutter);
+}
+
+.name {
+  width: 6.5rem;
+  aspect-ratio: 312 / 80;
+}
+
+.top nav,
+.ground nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  font-size: 1rem;
+}
+
+nav a {
+  padding-block: 0.25rem;
+  text-decoration-color: transparent;
+}
+
+nav a:hover {
+  text-decoration-color: var(--coral);
+}
+
+/* The call: what is said lies along her two sides, the microphone's on the left and the computer's on the right */
+
+.hero {
+  padding: clamp(1rem, 3vh, 3rem) var(--gutter) 0;
+  text-align: center;
+}
+
+.hero h1 {
+  margin-bottom: 1.25rem;
+}
+
+.hero > .lead {
+  max-width: 52ch;
+  margin-inline: auto;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem 1.75rem;
+  margin-top: 1.75rem;
+}
+
+.call {
+  /* One unit of her 128-unit drawing. */
+  --u: clamp(3px, min(0.33vw, 0.43vh), 5.2px);
+  --gap: 1.5rem;
+  position: relative;
+  max-width: 84rem;
+  margin: 2.25rem auto 0;
+  padding-bottom: 1rem;
+}
+
+.delia {
+  width: calc(128 * var(--u));
+  height: calc(128 * var(--u));
+  margin-inline: auto;
+  overflow: visible;
+}
+
+.shadow {
+  fill: light-dark(#25253014, #00000059);
+}
+
+.turn {
+  transform-origin: 64px 70px;
+}
+
+.lids {
+  fill: none;
+  stroke: #252530;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.blink .eyes {
+  opacity: 0;
+}
+
+.blink .lids {
+  opacity: 1;
+}
+
+.eyes {
+  transition: transform 0.5s var(--settle);
+}
+
+.light {
+  fill: #ff4d5e;
+  opacity: 0;
+}
+
+.light circle:first-child {
+  opacity: 0.16;
+}
+
+.check {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: translate(64px, 4px) scale(0.75) translate(-64px, -4px);
+}
+
+[data-state="playing"] .light {
+  opacity: 1;
+}
+
+[data-state="playing"] .check {
+  opacity: 0;
+}
+
+.finished .turn {
+  animation: turn 0.7s linear;
+}
+
+.finished .check {
+  animation: arrive 0.7s step-end;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.lines li {
+  --half: calc((8.66 + (var(--y) - 21) * 0.577) * var(--u) + var(--gap));
+  position: absolute;
+  top: calc(var(--y) * var(--u));
+  width: min(21rem, 50% - var(--half));
+  translate: 0 -50%;
+  font-size: 1.1875rem;
+  line-height: 1.3;
+  transition:
+    opacity 0.4s,
+    transform 0.6s var(--settle);
+}
+
+.lines li:nth-child(1) {
+  --y: 22;
+}
+.lines li:nth-child(2) {
+  --y: 38;
+}
+.lines li:nth-child(3) {
+  --y: 54;
+}
+.lines li:nth-child(4) {
+  --y: 70;
+}
+.lines li:nth-child(5) {
+  --y: 86;
+}
+.lines li:nth-child(6) {
+  --y: 101;
+}
+
+.mine {
+  right: calc(50% + var(--half));
+  text-align: right;
+  --from: -2rem;
+}
+
+.theirs {
+  left: calc(50% + var(--half));
+  text-align: left;
+  --from: 2rem;
+}
+
+.lines b {
+  margin-right: 0.3em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.lines span {
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding: 0.1em 0.25em;
+  margin-inline: -0.25em;
+  transition: background-color 0.3s;
+}
+
+[data-state="playing"] .lines li:not(.said) {
+  opacity: 0;
+  transform: translateX(var(--from));
+}
+
+.lines li.found span,
+.lines li:target span {
+  background: var(--peach);
+  color: var(--ink);
+}
+
+.side {
+  position: absolute;
+  top: calc(118 * var(--u));
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.mine-side {
+  right: calc(50% + 62 * var(--u));
+}
+
+.theirs-side {
+  left: calc(50% + 62 * var(--u));
+}
+
+.control {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.control small {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.record {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 11rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  padding: 0.5rem 1.25rem;
+  border: 2px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.record:hover {
+  border-color: var(--text);
+}
+
+.record i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--recording);
+  transition: border-radius 0.2s;
+}
+
+[data-state="playing"] .record i {
+  border-radius: 2px;
+}
+
+/* The note the call turns into */
+
+.note {
+  position: relative;
+  max-width: 43rem;
+  margin: clamp(2rem, 5vw, 3.5rem) auto 0;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  border-radius: 28px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.note h2 {
+  font-size: clamp(1.625rem, 3vw, 2.25rem);
+  letter-spacing: -0.02em;
+}
+
+.note h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.1875rem;
+  letter-spacing: 0;
+}
+
+.note h2 + p {
+  margin-top: 0.9rem;
+}
+
+.note li {
+  position: relative;
+  padding: 0.2rem 0 0.2rem 2rem;
+}
+
+.note li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid var(--muted);
+  border-radius: 4px;
+}
+
+.time {
+  display: inline-block;
+  padding: 0 0.55em;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.time:hover {
+  background: var(--peach);
+  color: var(--ink);
+}
+
+.written {
+  transition: opacity 0.6s;
+}
+
+.waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 1.5rem;
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.note.empty .written {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.note.empty .waiting {
+  opacity: 1;
+}
+
+.after-note {
+  margin-top: 1.25rem;
+  color: var(--muted);
+}
+
+/* Before, during and after */
+
+.day,
+.tongues,
+.get,
+.know {
+  max-width: calc(var(--wide) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding: clamp(6rem, 13vw, 11rem) var(--gutter) 0;
+}
+
+.moment {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: 2rem clamp(2rem, 8vw, 7rem);
+  margin-top: clamp(3.5rem, 7vw, 6rem);
+}
+
+.say p {
+  max-width: 42ch;
+  margin-top: 0.9rem;
+}
+
+.prompt {
+  justify-self: center;
+  width: min(100%, 25rem);
+}
+
+.peeker {
+  width: 9rem;
+  height: 4.5rem;
+  margin-inline: auto;
+}
+
+/* Like the app's own bar, always black. */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0.9rem 0.9rem 1.75rem;
+  border-radius: 99px;
+  background: #000;
+  color: #f7f3ee;
+  line-height: 1.3;
+}
+
+.bar b {
+  font-weight: 600;
+}
+
+.fake {
+  padding: 0.55em 1.3em;
+  border-radius: 99px;
+  background: linear-gradient(135deg, var(--coral), var(--peach));
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.typed {
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+.caret {
+  display: inline-block;
+  width: 3px;
+  height: 1.05em;
+  margin-left: 0.1em;
+  background: var(--coral);
+  vertical-align: -0.15em;
+}
+
+.ask p:not(.question) {
+  max-width: 40ch;
+  margin-top: 1rem;
+}
+
+.question {
+  width: fit-content;
+  margin-left: auto;
+  padding: 0.7rem 1.3rem;
+  border-radius: 24px 24px 4px;
+  background: var(--surface);
+  font-weight: 500;
+}
+
+.from {
+  color: var(--muted);
+}
+
+.window {
+  margin-top: clamp(4.5rem, 9vw, 8rem);
+}
+
+.window img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.window figcaption {
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+/* What she keeps: always night, her eyes closed */
+
+.privacy {
+  color-scheme: dark;
+  margin-top: clamp(6rem, 13vw, 11rem);
+  padding: clamp(5rem, 10vw, 9rem) var(--gutter);
+  background: var(--night, #1e1e26);
+  color: var(--text);
+}
+
+.privacy > * {
+  max-width: var(--wide);
+  margin-inline: auto;
+}
+
+.keeps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 3rem clamp(2rem, 6vw, 5rem);
+  margin-top: clamp(2.5rem, 5vw, 4rem);
+}
+
+.held {
+  container-type: inline-size;
+  position: relative;
+  color: #252530;
+}
+
+.closed {
+  fill: none;
+  stroke: #252530;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* The words widen with her. */
+.held ul {
+  position: absolute;
+  inset: auto 0 6%;
+  font-size: 7cqw;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.leaves dl {
+  margin-block: 2rem;
+}
+
+.leaves div {
+  margin-top: 1.25rem;
+}
+
+.leaves dt {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.leaves dd,
+.leaves > p:last-child {
+  color: var(--muted);
+}
+
+.leaves a {
+  color: var(--text);
+}
+
+/* Languages */
+
+.tongues ul {
+  margin-block: clamp(2rem, 5vw, 3.5rem);
+  font-size: clamp(1.625rem, 4.4vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.tongues li:nth-child(even) {
+  text-align: right;
+  color: var(--muted);
+}
+
+.tongues [lang|="zh"] {
+  letter-spacing: 0;
+}
+
+.tongues > p {
+  max-width: 52ch;
+}
+
+/* Get Delia, good to know */
+
+.get > .lead {
+  margin-top: 1.5rem;
+  max-width: 50ch;
+}
+
+.platforms {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 6fr) auto;
+  column-gap: 2rem;
+  margin-block: clamp(2rem, 5vw, 3.5rem) 2rem;
+}
+
+.platforms li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 6rem;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.platforms p {
+  color: var(--muted);
+}
+
+.know {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 2.5rem clamp(2rem, 6vw, 5rem);
+}
+
+summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-block: 1rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Her own shape points down, and up once open. */
+summary::after {
+  content: "";
+  flex: none;
+  width: 0.95rem;
+  height: 0.8rem;
+  margin-top: 0.4rem;
+  background: var(--coral);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transition: rotate 0.25s var(--settle);
+}
+
+[open] > summary::after {
+  rotate: 180deg;
+}
+
+details p {
+  max-width: 56ch;
+  padding-bottom: 1.25rem;
+  color: var(--muted);
+}
+
+/* The end of the page */
+
+footer {
+  margin-top: clamp(6rem, 13vw, 11rem);
+  overflow: clip;
+}
+
+.goodbye {
+  width: clamp(12rem, 26vw, 20rem);
+  aspect-ratio: 2;
+  margin-inline: auto;
+}
+
+.ground {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+  padding: 2.5rem max(var(--gutter), 50vw - var(--wide) / 2);
+  background: var(--surface);
+}
+
+.lost {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.5rem;
+  min-height: 100svh;
+  padding: var(--gutter);
+  text-align: center;
+}
+
+@media (max-width: 60rem) {
+  /* No room beside her: she stands above, and the call reads down the page. */
+  .call {
+    --u: clamp(1.6px, 0.45vw, 3px);
+    display: grid;
+    max-width: 34rem;
+  }
+
+  .delia {
+    order: -1;
+  }
+
+  .lines {
+    display: grid;
+    gap: 0.9rem;
+    margin-top: 1.5rem;
+  }
+
+  .lines li {
+    position: static;
+    width: auto;
+    max-width: 26ch;
+    translate: none;
+  }
+
+  .lines .mine {
+    justify-self: end;
+  }
+
+  .side {
+    display: none;
+  }
+
+  .control {
+    margin-top: 1.75rem;
+  }
+
+  .moment,
+  .keeps,
+  .know {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .held {
+    width: min(100%, 30rem);
+    margin-inline: auto;
+  }
+
+  .window img {
+    /* The open note alone, large enough to read. */
+    aspect-ratio: 1;
+    object-fit: cover;
+    object-position: 97% 0;
+  }
+
+  .platforms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .platforms li {
+    gap: 0.35rem;
+    justify-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .button,
+  .record,
+  .fake,
+  .note {
+    border: 1px solid;
+  }
+}

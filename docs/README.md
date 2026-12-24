@@ -48,6 +48,8 @@ Every doc in this repository, one line each: its title and what it covers.
 - [Build](operations/build.md) — Build and package the Windows, Mac or Linux app. Start in `apps/windows/`, `apps/mac/` or `apps/linux/`.
 - [CI](operations/ci.md) — Understand which checks GitHub runs, which are local, and how to read a result. Start in `.github/workflows/shared.yml`.
 - [Calendar access](operations/google-calendar-access.md) — Connect a calendar on Windows, by Google sign-in or by private link, and identify access that needs an administrator. Start in `apps/windows/shell/src/calendar.rs`.
+- [Host the server](operations/hosting.md) — Put Delia's website and update server on a Cloudflare account, under one address, by hand or as infrastructure code. Start in `site/wrangler.jsonc`.
+- [The website](operations/site.md) — Change, check and publish Delia's one-page website. Start in `site/public/index.html`.
 - [Troubleshooting](operations/troubleshooting.md) — Find the first failing stage in setup, recording, transcription, note storage, or integrations in `apps/windows/` and `apps/mac/`.
 - [Give a version out](operations/updates.md) — Set up the update server once, then give each Windows version out with two commands. Start in `tools/release.py`.
 
