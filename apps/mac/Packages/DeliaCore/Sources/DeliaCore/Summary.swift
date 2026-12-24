@@ -71,8 +71,8 @@ public struct EngineRequest: Sendable, Equatable {
 /// Why no request can be made: R1's note with neither a transcript line nor My notes, or R3's last request still too long.
 public enum SummaryRequestError: String, Error, Sendable { case nothing, tooLong }
 
-/// R3: one request, or the part requests whose answers `summaryFinal` turns into the last one.
-public enum SummaryPlan: Sendable, Equatable { case single(EngineRequest), parts([EngineRequest]) }
+/// R3: one request, or the parts' lines, each part asked by `partRequest`, whose answers `summaryFinal` turns into the last one.
+public enum SummaryPlan: Sendable, Equatable { case single(EngineRequest), parts([[String]]) }
 
 /// R1 to R3: the requests that summarize `note` with `instructions`, a template's or a follow-up's, for an engine that takes
 /// at most `maxRequestChars` of the user's text, a part's transcript at most `partShare` of that.
@@ -86,11 +86,23 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
     if user.unicodeScalars.count <= maxRequestChars || lines.isEmpty {
         return .single(EngineRequest(system: prompt.systemText(instructions, language: note.language), user: user))
     }
-    let parts = packed(lines, maxChars: Int(Double(maxRequestChars) * partShare))
-    return .parts(parts.enumerated().map { i, part in
-        EngineRequest(system: prompt.partText(note.language), user: prompt.labels.title + ": " + note.title + "\n\n"
-            + numbered(prompt.labels.transcriptPart, i + 1, parts.count) + ":\n" + part.joined(separator: "\n"))
-    })
+    return .parts(packed(lines, maxChars: Int(Double(maxRequestChars) * partShare)))
+}
+
+/// R3: the request of part `i` of `n`, from 1, whose lines are `part`.
+public func partRequest(_ note: SummaryNote, prompt: SummaryPrompt, part: [String], _ i: Int, of n: Int) -> EngineRequest {
+    EngineRequest(system: prompt.partText(note.language), user: prompt.labels.title + ": " + note.title + "\n\n"
+        + numbered(prompt.labels.transcriptPart, i, n) + ":\n" + part.joined(separator: "\n"))
+}
+
+/// R3: a part whose notes the engine cut, as the two parts read in its place: its lines while their text, joined by line
+/// breaks, is at most half the part's, at least one, then the rest; nil for a part of one line.
+public func halves(_ part: [String]) -> (first: [String], rest: [String])? {
+    guard part.count > 1 else { return nil }
+    let chars = part.map(\.unicodeScalars.count), half = (chars.reduce(0, +) + part.count - 1) / 2
+    var at = 1, length = chars[0]
+    while at < part.count - 1, length + 1 + chars[at] <= half { length += 1 + chars[at]; at += 1 }
+    return (Array(part[..<at]), Array(part[at...]))
 }
 
 /// R3: the last request, built from the part requests' answers in order; `tooLong` when it is still longer than

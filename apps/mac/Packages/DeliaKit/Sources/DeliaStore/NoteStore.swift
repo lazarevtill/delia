@@ -347,18 +347,22 @@ public actor NoteStore {
         guard !Self.blank(title) else { throw NoteFileError.invalid }
         return try update(id) { $0.header.title = title; $0.header.titleOwn = nil }
     }
-    /// Summary R27: Delia's name for a note, in one actor turn, only while `gate` is open, the note still has the title `from`
-    /// it was read with, compared scalar by scalar, and the mark of a title Delia gave, and its meeting file names no calendar
-    /// meeting: none, or one with no event. The mark goes; the user's mark of their changes stays as it is. Nil, and nothing
-    /// written, otherwise.
-    public func renameIf(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate) throws -> StoredNote? {
+    /// Summary R27: Delia's name for a note, in one actor turn, only while `gate` is open and the note still has the title
+    /// `from` it was read with, compared scalar by scalar; and, unless the user asked for it (`asked`, Name the call), the mark
+    /// of a title Delia gave, and its meeting file names no calendar meeting: none, or one with no event. The title is Delia's
+    /// from then on, so a later summary names the call again; the user's mark of their changes stays as it is. Nil, and
+    /// nothing written, otherwise.
+    public func renameIf(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate, asked: Bool = false) throws -> StoredNote? {
         guard gate.isOpen, !Self.blank(to) else { return nil }
         var note = try load(id)
-        guard note.header.titleOwn == true, note.header.title.unicodeScalars.elementsEqual(from.unicodeScalars) else { return nil }
-        switch readMeeting(id, limits: limits) {
-        case .none: break
-        case .file(let file) where file.event == nil: break
-        default: return nil
+        guard note.header.title.unicodeScalars.elementsEqual(from.unicodeScalars) else { return nil }
+        if !asked {
+            guard note.header.titleOwn == true else { return nil }
+            switch readMeeting(id, limits: limits) {
+            case .none: break
+            case .file(let file) where file.event == nil: break
+            default: return nil
+            }
         }
         note.header.title = to; note.header.titleOwn = nil
         return try save(note)

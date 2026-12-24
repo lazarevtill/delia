@@ -78,6 +78,7 @@ struct NotePage: View {
                 }
                 .disabled(!canExport(note.header))
                 Menu(S.noteMore(), systemImage: "ellipsis.circle") {
+                    NameCallButton(runtime: runtime, header: note.header)
                     CopyPartButtons(runtime: runtime, id: note.header.id, myNotes: text)
                     WebhookSendButton(runtime: runtime, header: note.header)
                     DeleteAudioButton(runtime: runtime, header: note.header)
@@ -409,6 +410,19 @@ private struct CopyPartButtons: View {
         let offers = copyOffers(myNotes: myNotes, lines: model.noteID == id ? model.lines : [], fillers: fillers)
         if offers.notes { Button(S.noteCopyNotes(), systemImage: "doc.on.doc") { copyFromMore(.myNotes, of: id, runtime: runtime) } }
         if offers.transcript { Button(S.noteCopyTranscript(), systemImage: "doc.on.doc") { copyFromMore(.transcript, of: id, runtime: runtime) } }
+    }
+}
+
+/// Summary R27: More's Name the call, for a ready note with a saved summary: its name written again from that summary, whatever it
+/// is now. It is a run of the note, so it is off while one goes on, and the summary's row shows it with Cancel.
+private struct NameCallButton: View {
+    let runtime: AppRuntime
+    let header: NoteHeader
+    var body: some View {
+        if header.status == .ready, case .file(let file)? = runtime.noteSummary.file(header.id), file.summary != nil {
+            Button(S.noteTitleWrite(), systemImage: "text.badge.star") { runtime.summaries.name(header.id) }
+                .disabled(runtime.summaries.running[header.id] != nil).help(S.noteTitleWriteTip())
+        }
     }
 }
 

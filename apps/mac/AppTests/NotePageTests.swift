@@ -1252,7 +1252,7 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     #expect(await naming.value && saved == ["Release planning"] && edited == ["Release planning"])
     #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.title == "Release planning")
     let named = try await store.load(note.header.id)
-    #expect(named.header.titleOwn == nil && named.body.edited == nil)
+    #expect(named.header.titleOwn == true && named.body.edited == nil)
 }
 
 // spec: note R25 recording R34: the note's line says its end, the stop's own time, in local `HH:mm`, or for a quiet stop its minutes

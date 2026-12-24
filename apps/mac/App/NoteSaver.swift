@@ -121,15 +121,15 @@ struct AppTimings: Decodable { let uiAutosaveMs: Int }
         }
     }
     /// Summary R27: Delia's name for note `id`, a link of the one chain, so it lands after every change asked for before it;
-    /// written only while `gate` is open, the note still has the title `from` it was read with and the mark of one Delia gave
-    /// (`NoteStore.renameIf`), and published as a rename is. Quit does not count it; a failure is logged by its code, never
+    /// written only while `gate` is open, the note still has the title `from` it was read with and, unless the user `asked` for
+    /// it, the mark of one Delia gave (`NoteStore.renameIf`), and published as a rename is. Quit does not count it; a failure is logged by its code, never
     /// said on the page. True when it renamed the note.
-    @discardableResult func name(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate) -> Task<Bool, Never> {
+    @discardableResult func name(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate, asked: Bool = false) -> Task<Bool, Never> {
         let previous = saving, store = store
         let task = Task { () -> Bool in
             await previous?.value
             do {
-                guard let written = try await store.renameIf(id, from: from, to: to, limits: limits, gate: gate) else { return false }
+                guard let written = try await store.renameIf(id, from: from, to: to, limits: limits, gate: gate, asked: asked) else { return false }
                 saved(written); edited(written); return true
             } catch { appLog.error("note-name-failed \((error as NSError).code, privacy: .public)"); return false }
         }

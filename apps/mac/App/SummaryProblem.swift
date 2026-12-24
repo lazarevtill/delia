@@ -17,6 +17,8 @@ enum SummaryProblem: Error, Equatable {
     case unsavedPeople
     /// The summary file could not be written or read, and the earlier one stays.
     case notSaved
+    /// R27: Name the call's answer cleaned to nothing, so the call keeps its name.
+    case noTitle
     /// R6, R9: the engine's answer held the request's whole key, so it was neither shown nor kept.
     case keyInAnswer
 
@@ -29,6 +31,14 @@ enum SummaryProblem: Error, Equatable {
         case .request(let error): "request-" + error.rawValue
         case .url(let error): "url-" + error.rawValue
         default: String(describing: self)
+        }
+    }
+
+    /// The engine stopped at its length limit (R3, R6).
+    var isCut: Bool {
+        switch self {
+        case .engine(.cut, _), .model(.cut): true
+        default: false
         }
     }
 
@@ -84,6 +94,7 @@ enum SummaryProblem: Error, Equatable {
         case .unsaved: (S.summaryUnsavedMac(), nil)
         case .unsavedPeople: (S.peopleUnsavedMac(), nil)
         case .notSaved: (S.noteChangeFailed(), nil)
+        case .noTitle: (S.summaryErrorNoTitle(), nil)
         case .keyInAnswer: (S.summaryErrorKeyInAnswerMac(), nil)
         }
     }

@@ -68,7 +68,8 @@ private func replay(_ f: RequestFixture) throws {
         switch plan {
         case .single(let single): #expect(request(single) == c.expected.single, "\(c.name)")
         case .parts(let parts):
-            #expect(parts.map(request) == c.expected.parts, "\(c.name)")
+            let asked = parts.enumerated().map { partRequest(note, prompt: prompt, part: $1, $0 + 1, of: parts.count) }
+            #expect(asked.map(request) == c.expected.parts, "\(c.name)")
             let final = try #require(c.expected.final, "\(c.name)")
             do {
                 let last = try summaryFinal(note, instructions: c.instructions, prompt: prompt, answers: c.answers ?? [], maxRequestChars: c.maxRequestChars)
@@ -76,6 +77,17 @@ private func replay(_ f: RequestFixture) throws {
             } catch { #expect(error.rawValue == final.error, "\(c.name)") }
         }
     }
+}
+
+// spec: summary R3: `shared/fixtures/summary-halves/halves.json`: the two parts a part whose notes were cut is read again as
+@Test func halvesReplayEveryFixtureCase() throws {
+    struct Case: Decodable { let name: String; let lines: [String]; let expected: [[String]]? }
+    struct Fixture: Decodable { let rules: [String]; let cases: [Case] }
+    let shape = Shape.object(["rules": .list(.string), "cases": .list(.object(["name": .string, "lines": .list(.string), "expected": .null(.list(.list(.string)))]))])
+    let data = try Data(contentsOf: shared.appending(path: "fixtures/summary-halves/halves.json"))
+    let f = try JSONDecoder().decode(Fixture.self, from: shaped(data, shape, "halves.json"))
+    #expect(f.rules == ["R3"] && !f.cases.isEmpty)
+    for c in f.cases { #expect(halves(c.lines).map { [$0.first, $0.rest] } == c.expected, "\(c.name)") }
 }
 
 // spec: summary R3: the Mac's rounds over the parts' notes pack each note whole, a note longer than a part being a part of

@@ -1099,14 +1099,15 @@ private func versionOnDisk(_ store: NoteStore, _ id: String) throws -> Int? {
     #expect(imported.header.titleOwn == nil && reread.header.titleOwn == nil)
 }
 
-// spec: summary R27: every rename clears the mark: the user's, Delia's own, a calendar meeting's title taken and a start undone
-@Test func everyPathThatRenamesClearsTheMark() async throws {
+// spec: summary R27: every rename but Delia's own clears the mark: the user's, a calendar meeting's title taken and a start
+// undone
+@Test func everyRenameButDeliasOwnClearsTheMark() async throws {
     let (store, done) = try ownStore(); defer { done() }
     let user = try await ownReady(store, startMs: 1)
     #expect(try await store.rename(user.header.id, to: "Budget").header.titleOwn == nil)
     let delia = try await ownReady(store, startMs: 2)
     let named = try await store.renameIf(delia.header.id, from: delia.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == nil && named?.header.schemaVersion == 2)
+    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == true && named?.header.schemaVersion == 4)
     // A marked draft, as no path makes one, takes a calendar meeting's title and loses the mark in the same write.
     var draft = try await store.create(startMs: 3, title: "New note", startLocal: "2026-11-25 10:03", status: .ready)
     draft.header.titleOwn = true; draft = try await store.save(draft)
@@ -1198,7 +1199,8 @@ private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> 
     #expect(try await store.rename(edited.header.id, to: "Budget").header.schemaVersion == 3 && (try versionOnDisk(store, edited.header.id)) == 3)
     let plain = try await ownReady(store, startMs: 2)
     let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(try named?.header.schemaVersion == 2 && versionOnDisk(store, plain.header.id) == 2)
+    #expect(try named?.header.schemaVersion == 4 && versionOnDisk(store, plain.header.id) == 4, "Delia's own title keeps the mark")
+    #expect(try await store.rename(plain.header.id, to: "Budget").header.schemaVersion == 2 && (try versionOnDisk(store, plain.header.id)) == 2)
 }
 
 // spec: summary R27: a title the user gives is theirs even when it reads as a default
@@ -1293,11 +1295,61 @@ private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> 
     let (store, done) = try ownStore(); defer { done() }
     let plain = try await ownReady(store, startMs: 1)
     let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(named?.header.titleOwn == nil && named?.body.edited == nil && named?.body == plain.body)
+    #expect(named?.header.titleOwn == true && named?.body.edited == nil && named?.body == plain.body)
+    let again = try await store.renameIf(plain.header.id, from: "Release planning", to: "Release and budget", limits: ownLimits, gate: RunGate())
+    #expect(again?.header.title == "Release and budget" && again?.header.titleOwn == true)
     let edited = try await ownReady(store, startMs: 2)
     _ = try await store.editLine(edited.header.id, line: "l1", text: "We ship on Monday.")
     let renamed = try await store.renameIf(edited.header.id, from: edited.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())
-    #expect(renamed?.header.titleOwn == nil && renamed?.body.edited == true && renamed?.header.schemaVersion == 3)
+    #expect(renamed?.header.titleOwn == true && renamed?.body.edited == true && renamed?.header.schemaVersion == 4)
+}
+
+// spec: summary R27: Name the call replaces whatever the call is named, a typed title and a calendar meeting's included, and
+// the title is Delia's from then on; not a title that changed since it was read, and nothing once Cancel closed the gate
+@Test func aTitleTheUserAskedForReplacesAnyTitle() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    let id = try await ownReady(store).header.id
+    _ = try await store.rename(id, to: "Budget")
+    _ = try await store.changePeople(id, limits: ownLimits) { _ in
+        MeetingFile(attendees: ["Anna"], agenda: "Plan", event: MeetingEvent(id: "e1", startMs: 1, endMs: 2))
+    }
+    func ask(_ from: String, _ gate: RunGate = RunGate(), asked: Bool = true) async throws -> StoredNote? {
+        try await store.renameIf(id, from: from, to: "Release planning", limits: ownLimits, gate: gate, asked: asked)
+    }
+    let closed = RunGate(); closed.close()
+    #expect(try await ask("Budget", asked: false) == nil)
+    #expect(try await ask("Call · 11-25 10:01") == nil)
+    #expect(try await ask("Budget", closed) == nil)
+    #expect(try await store.load(id).header.title == "Budget")
+    let named = try await ask("Budget")
+    #expect(named?.header.title == "Release planning" && named?.header.titleOwn == true && named?.body.edited == nil)
+}
+
+// spec: note R19: two speakers of a ready note are one person until Undo; both are the user's change, and a note still
+// recording, a speaker it does not have and an Undo after the lines changed are refused with nothing written
+@Test func mergedSpeakersAreSavedAndUndone() async throws {
+    let (store, done) = try ownStore(); defer { done() }
+    var note = try await ownReady(store); let id = note.header.id
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true), NoteSpeaker(id: "s1", name: "Speaker 1", color: 1, isMe: false),
+                          NoteSpeaker(id: "s2", name: "Anna", color: 2, isMe: false)]
+    note.body.lines = [("a", "s1"), ("b", "s2"), ("c", "s1")].enumerated().map {
+        NoteLine(id: $1.0, speaker: $1.1, startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "Hello.")
+    }
+    note = try await store.save(note)
+    let numbered: @Sendable (NoteSpeaker) -> Bool = { $0.name.hasPrefix("Speaker ") }
+    let (merged, undo) = try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered)
+    #expect(merged.body.lines.map(\.speaker) == ["s2", "s2", "s2"] && merged.body.speakers.map(\.id) == ["me", "s2"] && merged.body.edited == true)
+    #expect(try await store.load(id) == merged)
+    await #expect(throws: NoteFileError.invalid) { try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered) }
+    let back = try await store.unmergeSpeakers(id, undo)
+    #expect(back.body.lines == note.body.lines && back.body.speakers == note.body.speakers && back.body.edited == true)
+    let (again, stale) = try await store.mergeSpeakers(id, from: "s1", into: "s2", automatic: numbered)
+    var replaced = again; replaced.body.speakers = [note.body.speakers[0]]; replaced.body.lines = []
+    replaced = try await store.save(replaced)
+    await #expect(throws: NoteFileError.invalid) { try await store.unmergeSpeakers(id, stale) }
+    #expect(try await store.load(id) == replaced)
+    let live = try await store.create(startMs: 9, title: "Call", startLocal: "2026-11-25 10:09")
+    await #expect(throws: NoteFileError.invalid) { try await store.mergeSpeakers(live.header.id, from: "s1", into: "s2", automatic: numbered) }
 }
 
 // spec: summary R27: a closed gate writes no title
