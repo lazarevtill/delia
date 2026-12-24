@@ -259,6 +259,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
         } else {
             saveSwitch = true
         }
+        // Which engine a lost file held is unknown, On this Mac's removal included, so none of its download starts unasked: Apple's
+        // model until the user chooses (summary R12, R30).
+        if loaded.summaryEngine == nil, loaded.retentionUnknown || !writable { loaded.summaryEngine = SummaryEngines.apple }
         value = loaded; self.writable = writable
         // Before any sweep can read it: the defaults with the audio choices unknown, so no later launch sweeps by the
         // defaults a broken file never chose.

@@ -349,30 +349,26 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     #expect(setup.speechDownloading, "gone, so it downloads again")
 }
 
-// spec: summary R30: with settings that could not be read, or were set aside, what the user chose is unknown, so no download starts with
-// no click, also at a later launch; Download still starts it, and an engine chosen since is known again
+// spec: summary R12 R30: after settings that could not be read, or were set aside, what the user chose is unknown, so Apple's model is the
+// engine and nothing downloads, also at later launches and once the audio's settings were chosen again; choosing On this Mac does
 @MainActor @Test(.timeLimit(.minutes(1))) func settingsThatCouldNotBeReadStartNoDownloadByThemselves() async throws {
     for readable in [true, false] {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let file = dir.root.appending(path: "settings.json")
         try Data("not settings".utf8).write(to: file)
         if !readable { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path) }
-        for launch in 1...2 {
-            let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        for launch in 1...3 {
+            let runtime = try AppRuntime(dir: dir, reconcileModels: false), engines = runtime.engines
             runtime.onThisMac.listed = true
             await runtime.onThisMac.load()
-            #expect(runtime.engines.chosen.id == SummaryEngines.delia && runtime.heldOnThisMac.steps.isEmpty && runtime.onThisMac.line == .idle,
+            #expect(engines.chosen.id == SummaryEngines.apple && runtime.heldOnThisMac.steps.isEmpty && !runtime.onThisMac.asked,
                     "readable \(readable), launch \(launch)")
             await runtime.appSettings.settle()
-            guard launch == 2 else { continue }
-            runtime.onThisMac.download()
-            try await waitUntil { runtime.heldOnThisMac.downloading }
             guard readable else { continue }
-            #expect(await runtime.engines.choose(SummaryEngines.delia))
-            let again = try AppRuntime(dir: dir, reconcileModels: false)
-            again.onThisMac.listed = true
-            await again.onThisMac.load()
-            try await waitUntil { again.heldOnThisMac.downloading }
+            if launch == 1 { try await runtime.appSettings.update { $0.keepAudioDays = 30; $0.retentionUnknown = false } }
+            guard launch == 3 else { continue }
+            #expect(await engines.choose(SummaryEngines.delia))
+            try await waitUntil { runtime.heldOnThisMac.downloading }
         }
     }
 }

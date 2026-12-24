@@ -128,9 +128,6 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         let id = settings.value.summaryEngine ?? Self.delia
         return preset(id) != nil || id == Self.delia && listsLocal ? id : Self.apple
     }
-    /// R30: whether the engine now is one the user chose or a readable file's default. After settings that could not be read, or
-    /// were set aside, the choice they held is unknown, so nothing big starts by itself on the default's word.
-    var choiceKnown: Bool { settings.value.summaryEngine != nil || settings.writable && !settings.value.retentionUnknown }
     private var listsLocal: Bool { local?.listed() == true }
     /// The model on this Mac engine `id` writes with: Apple's, On this Mac's, or none for a server.
     func onDevice(_ id: String) -> (any TextModel)? {

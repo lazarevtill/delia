@@ -31,6 +31,7 @@ func launchedBefore(_ dir: DataDir) throws -> DataDir {
     let recovered = AppSettings(dir: dir)
     var defaults = MacSettings(); defaults.retentionUnknown = true // the audio choices the bad file held are unknown (R43)
     defaults.mcpServer = false // and AI apps get nothing until the user turns them on (mcp R1)
+    defaults.summaryEngine = "apple" // nor is the engine it held known, so Apple's model writes until one is chosen (summary R12)
     #expect(recovered.value == defaults)
     #expect(FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
 }
@@ -74,6 +75,7 @@ func launchedBefore(_ dir: DataDir) throws -> DataDir {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
     let held = AppSettings(dir: dir)
     var off = MacSettings(); off.mcpServer = false // AI apps get nothing from a file that cannot be read (mcp R1)
+    off.summaryEngine = "apple" // and Apple's model writes, as the engine it holds is unknown (summary R12)
     #expect(held.value == off)
     await #expect(throws: CocoaError.self) { try await held.update { $0.launchAtLoginRegistered = true } }
     #expect(!FileManager.default.fileExists(atPath: dir.root.appending(path: "settings.json.bad").path))
@@ -89,6 +91,7 @@ func launchedBefore(_ dir: DataDir) throws -> DataDir {
     try FileManager.default.createDirectory(at: dir.root.appending(path: "settings.json.bad"), withIntermediateDirectories: false)
     let settings = AppSettings(dir: dir)
     var off = MacSettings(); off.mcpServer = false // AI apps get nothing from a bad file (mcp R1)
+    off.summaryEngine = "apple" // and Apple's model writes, as the engine it held is unknown (summary R12)
     #expect(settings.value == off)
     await #expect(throws: CocoaError.self) { try await settings.update { $0.launchAtLoginRegistered = true } }
     #expect(try Data(contentsOf: file) == Data("{".utf8))
@@ -603,6 +606,9 @@ private func savedAuto(_ dir: DataDir) throws -> NSDictionary? {
         try await settings.update { $0.welcomed = true }
         #expect(try savedSettings(dir)["summaryEngine"] as? String == "apple", "\(fields)")
     }
+    // A file an earlier version wrote after it had set one aside: what that one held is unknown.
+    let (lost, lostDir) = try read(#", "retentionUnknown": true"#); defer { try? FileManager.default.removeItem(at: lostDir.root) }
+    #expect(lost.value.summaryEngine == "apple")
     for (fields, engine) in [("", nil), (#", "summaryAuto": {"delia": {"host": null, "on": false}}"#, nil),
                              (#", "summaryEngine": "openai", "summaryAuto": {"apple": {"host": null, "on": true}}"#, "openai")] as [(String, String?)] {
         let (other, dir) = try read(fields); defer { try? FileManager.default.removeItem(at: dir.root) }

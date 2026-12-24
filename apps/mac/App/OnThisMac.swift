@@ -120,8 +120,6 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
     @ObservationIgnored var stateChanged: (TextModelState) -> Void = { _ in }
     /// Whether On this Mac is the engine now, chosen or with nothing chosen.
     @ObservationIgnored var chosen: () -> Bool = { false }
-    /// Whether that is the user's choice or a readable settings file's default (`SummaryEngines.choiceKnown`).
-    @ObservationIgnored var choiceKnown: () -> Bool = { true }
     /// Remove's second step: every run on it stops as Cancel stops it.
     @ObservationIgnored var stopRuns: () -> Void = {}
     /// Remove's step before the deletion: Apple Intelligence chosen, in one save with its consent (R12, R25); false when it was
@@ -185,12 +183,12 @@ func onThisMacFiles(_ catalog: ModelCatalog, rows: [DownloadRow], set: String, m
         following = Observed { [weak self] in _ = held(); Task { self?.pump() } }
     }
     /// At launch, once: whether the file is in place, by its size alone, so a launch hashes nothing (models R6); while On this
-    /// Mac is the engine and its file is not in place, its download starts, or goes on, by itself (R30), unless the
-    /// settings that say so could not be read. Also when a request finds the file gone, so the engine waits for it again.
+    /// Mac is the engine and its file is not in place, its download starts, or goes on, by itself (R30). Also when a request
+    /// finds the file gone, so the engine waits for it again.
     func load() async {
         inPlace = await operations.installed()
         stateChanged(state)
-        if !inPlace && chosen() && choiceKnown() { asked = true }
+        if !inPlace && chosen() { asked = true }
         pump()
     }
     /// R12, R30: the engine chosen changed; choosing On this Mac asks for its download, and choosing another stops it,
@@ -361,7 +359,6 @@ func anywaySize(_ bytes: Int64) -> String {
 @MainActor func connectOnThisMac(_ local: OnThisMac, engines: SummaryEngines, summaries: SummaryRunner, ask: AskRunner) {
     engines.chose = { [weak local] in local?.chose($0) }
     local.chosen = { [weak engines] in engines?.chosen.id == SummaryEngines.delia }
-    local.choiceKnown = { [weak engines] in engines?.choiceKnown ?? false }
     local.stopRuns = { [weak summaries, weak ask] in
         summaries?.cancelAll(engine: SummaryEngines.delia)
         if let ask, let scope = ask.asking, ask.writers[scope]?.engine == SummaryEngines.delia { ask.cancel() }
