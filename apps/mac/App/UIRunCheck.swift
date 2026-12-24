@@ -1487,7 +1487,10 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: String...) -> Bool { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try await until("brief-button") { nodes().contains { $0.role == "AXButton" && $0.label == S.briefLabel(review) } }
         try require(pressAccessibilityElement(w, label: S.briefLabel(review)), "brief-open")
-        try await until("brief-line") { ask.plans[scope]?.ids == [call] && shows(S.briefStaysMac("1"), S.briefSend(), S.briefClose()) }
+        try await until("brief-line") {
+            guard let plan = ask.plans[scope], plan.ids == [call] else { return false }
+            return shows(S.briefStaysMac("1"), askNames(plan), S.briefSend(), S.briefClose())
+        }
         guard let plan = ask.plans[scope], plan.target == .onThisMac else { throw UICheckFailure.step("brief-plan") }
         let before = model.requests.count
         try require(pressAccessibilityElement(w, label: S.briefSend()), "brief-send")
