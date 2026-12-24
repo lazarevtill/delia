@@ -29,7 +29,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
         let d=diarization
         guard (1...Int(Int32.max)).contains(threads),clusterDistance.isFinite,clusterDistance>0,
             [d.partSeconds,d.minSeconds,d.minPrintSeconds,d.printMaxSeconds,d.fragmentLongestSeconds,d.fragmentTotalSeconds,d.quietWindowSeconds,d.cutSearchSeconds].allSatisfy({$0.isFinite && $0>0}),
-            d.partSeconds<=1800,d.quietWindowSeconds<=d.partSeconds,d.cutSearchSeconds<=d.partSeconds,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),
+            d.partSeconds<=1800,d.quietWindowSeconds<=d.partSeconds,d.cutSearchSeconds<=d.partSeconds,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),(-1...1).contains(d.mergeSimilarity),
             d.segmentationBatch>0,d.embeddingBatch>0,d.segmentationStepRatio>0,d.segmentationStepRatio<=1,
             measurement.captureSeconds>=3600,measurement.scaleSeconds>=7200,measurement.copyBytes>0,
             measurement.liveShiftSeconds>0,measurement.liveShiftSeconds<=live.keepSeconds,measurement.liveTailSeconds>0,

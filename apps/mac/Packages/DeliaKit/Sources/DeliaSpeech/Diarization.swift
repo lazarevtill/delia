@@ -5,7 +5,7 @@ import CryptoKit
 import DeliaCore
 public struct DiarizationParameters: Decodable, Sendable {
     public let partSeconds: Double, minSeconds: Double, minPrintSeconds: Double, printMaxSeconds: Double
-    public let fragmentLongestSeconds: Double, fragmentTotalSeconds: Double, fragmentShare: Double, linkSimilarity: Double
+    public let fragmentLongestSeconds: Double, fragmentTotalSeconds: Double, fragmentShare: Double, linkSimilarity: Double, mergeSimilarity: Double
     public let segmentationBatch: Int, embeddingBatch: Int
     public let clusteringThreshold: Double, warmStartFa: Double, warmStartFb: Double
     public let embeddingMinimum: Double, segmentationStepRatio:Double, reembedZeroVotes: Bool

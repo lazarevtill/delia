@@ -366,8 +366,11 @@ func pageLine(_ header: NoteHeader, recording: String?, paused: Bool) -> String 
 /// Note R7: " · " and the call's length once the call has an end and the note no longer says Recording; else nothing.
 private func lengthShown(_ header: NoteHeader) -> String {
     guard header.status != .recording, let end = header.endMs else { return "" }
-    return " · " + lengthText(callMinutes(startMs: header.startMs, endMs: end), minutes: S.notesLengthMinutes, hours: S.notesLengthHours,
-                              hoursEven: S.notesLengthHoursEven)
+    return " · " + callLength(startMs: header.startMs, endMs: end)
+}
+/// Note R7: a call's length in words.
+func callLength(startMs: Int64, endMs: Int64) -> String {
+    lengthText(callMinutes(startMs: startMs, endMs: endMs), minutes: S.notesLengthMinutes, hours: S.notesLengthHours, hoursEven: S.notesLengthHoursEven)
 }
 
 /// Note R24: what a row says a note is at: that it is paused during the call (`pausedForCall`), else the stage it is

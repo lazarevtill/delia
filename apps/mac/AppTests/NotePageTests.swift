@@ -348,6 +348,59 @@ import Testing
     v.restore(.bottom, lines: lines); #expect(asked.last == .greatestFiniteMagnitude)
 }
 
+// spec: recording R34: so does one that waits for a row with no frame, when the rows measured where the view came instead give the
+// same estimate again, as rows of one height do
+@MainActor @Test func aRestoreAsksForTheSameEstimateAgainUntilTheViewIsThere() {
+    let v = TranscriptViewport()
+    let lines = (0..<100).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    v.open("n", lines: lines)
+    for i in 80..<85 { v.rowFrame("l\(i)", CGRect(x: 0, y: CGFloat(i * 20), width: 300, height: 18)) }
+    v.viewport(CGRect(x: 0, y: 1600, width: 300, height: 100), contentHeight: 2000)
+    v.restore(.anchor(lineID: "l50", offset: 0), lines: lines)
+    #expect(v.requestedY == 1000 && asked.last == 1000)
+    v.viewport(CGRect(x: 0, y: 1200, width: 300, height: 100), contentHeight: 2000) // the view came elsewhere
+    let count = asked.count
+    for i in 60..<65 { v.rowFrame("l\(i)", CGRect(x: 0, y: CGFloat(i * 20), width: 300, height: 18)) } // the same estimate
+    #expect(asked.count == count)
+    v.viewport(CGRect(x: 0, y: 1200, width: 300, height: 100), contentHeight: 2100)
+    #expect(v.requestedY == 1000 && asked.count > count && asked.last == 1000 && v.pending != nil)
+}
+
+// spec: recording R34: a row with no frame is never looked for inside a line far taller than the view, where no other row would
+// measure and the restore would wait for good: its estimate starts below that line, with or without a measured row after it
+@MainActor @Test func aRowBelowATallLineIsEstimatedBelowItsEnd() {
+    let v = TranscriptViewport()
+    let lines = (0..<100).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for i in 0...10 { v.rowFrame("l\(i)", CGRect(x: 0, y: CGFloat(i * 20), width: 300, height: i == 10 ? 2000 : 18)) }
+    #expect(v.estimatedY("l50") == 2980)
+    v.rowFrame("l99", CGRect(x: 0, y: 3960, width: 300, height: 18))
+    #expect(v.estimatedY("l50") == 2980 && v.estimatedY("l11") == 2200)
+}
+
+// spec: recording R34: an estimate past the last line's end, where no row is drawn and none would ever measure, is taken back half way
+// to the last row measured, again and again until a row is drawn; that row's measurement then gives the next estimate
+@MainActor @Test func aRestoreComesBackFromWhereNoRowIsDrawn() {
+    let v = TranscriptViewport()
+    let lines = (0..<100).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    v.open("n", lines: lines)
+    for i in 60...70 { v.rowFrame("l\(i)", CGRect(x: 0, y: CGFloat(i * 20), width: 300, height: 20)) }
+    v.viewport(CGRect(x: 0, y: 1300, width: 300, height: 100), contentHeight: 3000)
+    v.restore(.anchor(lineID: "l90", offset: 0), lines: lines)
+    #expect(asked.last == 1800)
+    v.viewport(CGRect(x: 0, y: 1800, width: 300, height: 100), contentHeight: 3000) // no row there
+    #expect(asked.last == 1610 && v.pending != nil)
+    v.viewport(CGRect(x: 0, y: 1610, width: 300, height: 100), contentHeight: 3000) // nor there
+    #expect(asked.last == 1515)
+    v.viewport(CGRect(x: 0, y: 1515, width: 300, height: 100), contentHeight: 3000)
+    for i in 71...99 { v.rowFrame("l\(i)", CGRect(x: 0, y: CGFloat(1420 + (i - 71) * 5), width: 300, height: 5)) } // the rest is short: l90 is here
+    #expect(v.pending == nil && v.requestedY == nil && asked.last == 1515, "there, once the row measured where the view is")
+}
+
 // spec: recording R34 note R26: a restore asked above the content's start, as a find's match in the first lines brought to
 // the middle, completes at the top, where the view cannot go further, and the reader's place is kept from there again
 @MainActor @Test func aRestoreAboveTheStartCompletesAtTheTop() {
@@ -477,6 +530,31 @@ import Testing
     #expect(v.anchor == there && v.atBottom && asked.count == count && published == [there], "nothing changes: asked \(asked)")
 }
 
+// spec: recording R34 note R26: once the scroll of a restore ran, a find's match placed before a geometry pass goes by where it
+// stopped; the restore itself ends only at that pass, which asks again when the view is elsewhere, as under bars not known before
+@MainActor @Test func aMatchIsPlacedByWhereTheScrollStoppedButOnlyAGeometryPassEndsTheRestore() {
+    let v = TranscriptViewport()
+    let lines = (0..<20).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for (i, line) in lines.enumerated() { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(i * 40), width: 300, height: 40)) }
+    v.viewport(CGRect(x: 0, y: 600, width: 300, height: 100), contentHeight: 800)
+    v.restore(.anchor(lineID: "l5", offset: 0), lines: lines)
+    v.rowFrame("l5", CGRect(x: 0, y: 200, width: 300, height: 40))
+    #expect(v.requestedY == 200 && v.visible.minY == 600)
+    v.landed(asked: 200, at: 200)
+    #expect(v.visibleNow == CGRect(x: 0, y: 200, width: 300, height: 100) && v.visible.minY == 600)
+    v.rowFrame("l5", CGRect(x: 0, y: 200, width: 300, height: 40)) // measured again before the pass
+    v.viewport(v.visible, contentHeight: 810) // the content's new height says nothing of the view's place
+    #expect(v.pending != nil && v.visibleNow.minY == 200)
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    v.viewport(CGRect(x: 0, y: 148, width: 300, height: 100), contentHeight: 810) // elsewhere
+    #expect(asked == [200] && v.pending != nil && v.visibleNow.minY == 148)
+    v.landed(asked: 200, at: 200)
+    v.viewport(CGRect(x: 0, y: 200, width: 300, height: 100), contentHeight: 810)
+    #expect(v.pending == nil && v.firstVisibleID == "l5" && v.anchor == ViewportAnchor(timeMs: 5000, offset: 0))
+}
+
 // spec: recording R34: a row measured in a new layout before the content's new height: the restore is not ended by the old
 // height, which put the view at the end, but where the scroll view stops after the layout, the grown content's end
 @MainActor @Test func aRestoreEndsWhereTheScrollViewStopsNotByAnOlderContentHeight() {
@@ -574,8 +652,8 @@ import Testing
     v.rowFrame("l3", CGRect(x: 0, y: 350, width: 300, height: 40))
     #expect(v.frames["l5"] == nil && v.frames["l6"] == nil && v.frames["l7"] == nil && v.frames["l8"] != nil && v.requestedY == 400)
     v.rowFrame("l4", CGRect(x: 0, y: 400, width: 300, height: 40))
-    // Its share of the space between l4 and l9's frame, still in order with every row measured.
-    #expect(v.frames["l8"] == nil && v.frames["l0"] != nil && v.frames["l9"] != nil && v.requestedY == 440 && v.pending != nil)
+    // Its share of the space between l4's end and l9's frame, still in order with every row measured.
+    #expect(v.frames["l8"] == nil && v.frames["l0"] != nil && v.frames["l9"] != nil && v.requestedY == 447.5 && v.pending != nil)
     v.rowFrame("l8", CGRect(x: 0, y: 600, width: 300, height: 40))
     #expect(v.requestedY == 600 && v.pending != nil)
     v.viewport(CGRect(x: 0, y: 600, width: 300, height: 100), contentHeight: 700)
@@ -1174,7 +1252,7 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
     #expect(await naming.value && saved == ["Release planning"] && edited == ["Release planning"])
     #expect(runtime.library.rows.first { $0.id == note.header.id }?.header.title == "Release planning")
     let named = try await store.load(note.header.id)
-    #expect(named.header.titleOwn == nil && named.body.edited == nil)
+    #expect(named.header.titleOwn == true && named.body.edited == nil)
 }
 
 // spec: note R25 recording R34: the note's line says its end, the stop's own time, in local `HH:mm`, or for a quiet stop its minutes

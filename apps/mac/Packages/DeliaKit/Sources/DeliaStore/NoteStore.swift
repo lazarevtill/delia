@@ -49,9 +49,14 @@ public actor NoteStore {
     private let atomicWrite: @Sendable (Data, URL) throws -> Void
     private let removeRetainedFile: @Sendable (URL) throws -> Void
     private let trashItem: @Sendable (URL) throws -> URL?
-    /// The closures let tests fail a write or a deletion, or keep the Trash in a folder of their own; the defaults are the
+    private let liveSave: Duration
+    /// The note being recorded as its last live window left it, and since when a line of it waits to be saved (recording R34), so
+    /// a long call's whole note is neither read nor written at each window. `load` gives it, so any other change of the note
+    /// saves its lines too, Stop's among them.
+    private var live: (note: StoredNote, waitingSince: ContinuousClock.Instant?)?
+    /// `liveSaveSeconds` is how long a live line may wait to be saved; 0 saves each live window. The closures let tests fail a write or a deletion, or keep the Trash in a folder of their own; the defaults are the
     /// production operations.
-    public init(dir: DataDir, headerLimit: Int,
+    public init(dir: DataDir, headerLimit: Int, liveSaveSeconds: Double = 0,
                 atomicWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
                 removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
                 trashItem: @escaping @Sendable (URL) throws -> URL? = { url in
@@ -59,6 +64,7 @@ public actor NoteStore {
                     try FileManager.default.trashItem(at: url, resultingItemURL: &moved)
                     return moved as URL?
                 }) throws {
+        liveSave = .seconds(liveSaveSeconds)
         self.atomicWrite = atomicWrite; self.removeRetainedFile = removeRetainedFile; self.trashItem = trashItem
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -121,12 +127,16 @@ public actor NoteStore {
         let bytes = try NoteCodec.encode(note, limit: limit)
         _ = try NoteCodec.decode(bytes)
         try atomicWrite(bytes, folder(note.header.id).appending(path: "note.json"))
+        if live?.note.header.id == note.header.id {
+            live = note.header.status == .recording && note.header.endMs == nil ? (note, nil) : nil
+        }
         return note
     }
     public func update(_ id: String, _ change: @Sendable (inout StoredNote) throws -> Void) throws -> StoredNote {
         var note = try load(id); try change(&note); return try save(note)
     }
     public func load(_ id: String) throws -> StoredNote {
+        if let live, live.note.header.id == id { return live.note }
         let url = try folder(id).appending(path: "note.json")
         let data = try Data(contentsOf: url) // I/O failures never rename a file.
         do {
@@ -337,20 +347,24 @@ public actor NoteStore {
         guard !Self.blank(title) else { throw NoteFileError.invalid }
         return try update(id) { $0.header.title = title; $0.header.titleOwn = nil }
     }
-    /// Summary R27: Delia's name for a note, in one actor turn, only while `gate` is open, the note still has the title `from`
-    /// it was read with, compared scalar by scalar, and the mark of a title Delia gave, and its meeting file names no calendar
-    /// meeting: none, or one with no event. The mark goes; the user's mark of their changes stays as it is. Nil, and nothing
-    /// written, otherwise.
-    public func renameIf(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate) throws -> StoredNote? {
+    /// Summary R27: Delia's name for a note, in one actor turn, only while `gate` is open and the note still has the title
+    /// `from` it was read with, compared scalar by scalar; and, unless the user asked for it (`asked`, Name the call), the mark
+    /// of a title Delia gave, and its meeting file names no calendar meeting: none, or one with no event. The title is Delia's
+    /// from then on, so a later summary names the call again; the user's mark of their changes stays as it is. Nil, and
+    /// nothing written, otherwise.
+    public func renameIf(_ id: String, from: String, to: String, limits: MeetingLimits, gate: RunGate, asked: Bool = false) throws -> StoredNote? {
         guard gate.isOpen, !Self.blank(to) else { return nil }
         var note = try load(id)
-        guard note.header.titleOwn == true, note.header.title.unicodeScalars.elementsEqual(from.unicodeScalars) else { return nil }
-        switch readMeeting(id, limits: limits) {
-        case .none: break
-        case .file(let file) where file.event == nil: break
-        default: return nil
+        guard note.header.title.unicodeScalars.elementsEqual(from.unicodeScalars) else { return nil }
+        if !asked {
+            guard note.header.titleOwn == true else { return nil }
+            switch readMeeting(id, limits: limits) {
+            case .none: break
+            case .file(let file) where file.event == nil: break
+            default: return nil
+            }
         }
-        note.header.title = to; note.header.titleOwn = nil
+        note.header.title = to; note.header.titleOwn = true
         return try save(note)
     }
     /// The name the user gave a speaker of a ready note, for this note only (note R19); refused while the note records or
@@ -362,6 +376,23 @@ public actor NoteStore {
                 throw NoteFileError.invalid
             }
             note.body.speakers[index].name = name; note.body.edited = true
+        }
+    }
+    /// Two speakers of a ready note are one person (note R19): `from`'s lines go to `into`; `automatic` tells a name Delia gave.
+    /// With the note as saved, what Undo takes back.
+    public func mergeSpeakers(_ id: String, from: String, into: String, automatic: @Sendable (NoteSpeaker) -> Bool) throws -> (note: StoredNote, merge: SpeakerMerge) {
+        var note = try load(id)
+        guard note.header.status == .ready, let merge = DeliaCore.mergeSpeakers(&note.body, from: from, into: into, automatic: automatic) else {
+            throw NoteFileError.invalid
+        }
+        note.body.edited = true
+        return (try save(note), merge)
+    }
+    /// Undo of `merge` (note R19); refused with `invalid` once the note no longer has its speakers, as after a new transcript.
+    public func unmergeSpeakers(_ id: String, _ merge: SpeakerMerge) throws -> StoredNote {
+        try update(id) { note in
+            guard note.header.status == .ready, DeliaCore.unmergeSpeakers(&note.body, merge) else { throw NoteFileError.invalid }
+            note.body.edited = true
         }
     }
     /// The words the user fixed in one line of a ready note (note R20). Its id, speaker and times stay: nothing else in
@@ -582,7 +613,8 @@ extension NoteStore {
         return try update(token.id) { $0.header.status = .failed; $0.body.error = NoteFailure(code: code) }
     }
     /// Replaces one source's live lines while the note records; after Stop, or for a stale generation, revision or
-    /// sequence, it changes nothing and returns nil.
+    /// sequence, it changes nothing and returns nil. The lines are in the note at once and in its file once one has waited
+    /// `liveSaveSeconds`; a save that fails leaves the note without them.
     public func replaceLive(_ id: String, captureGeneration: String, languageRevision: Int, sequence: Int,
                             source: CaptureSource, lines: [NoteLine], speakers: [NoteSpeaker]) throws -> StoredNote? {
         var note = try load(id)
@@ -596,7 +628,12 @@ extension NoteStore {
         note.header.liveSequence = sequence; note.body.speakers = speakers
         note.body.lines.removeAll { $0.id.hasPrefix(prefix) }
         note.body.lines = (note.body.lines + lines).sorted { ($0.startMs, $0.id) < ($1.startMs, $1.id) }
-        return try save(note)
+        let now = ContinuousClock.now, since = (live?.note.header.id == id ? live?.waitingSince : nil) ?? now
+        guard now - since < liveSave else { note = try save(note); live = (note, nil); return note }
+        note.header.schemaVersion = NoteCodec.version(note)
+        try NoteCodec.validate(note) // a line refused here can never make a later save, as Stop's, fail
+        live = (note, since)
+        return note
     }
 }
 

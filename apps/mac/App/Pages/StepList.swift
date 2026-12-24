@@ -6,14 +6,15 @@ struct StepList: View {
     let setup: SetupController
 
     var body: some View {
-        ForEach(setup.states, id: \.0) { id, state in
+        ForEach(setup.states, id: \.0) { id, own in
+            let behind = own == .done ? setup.behind(id) : nil, state = behind == nil ? own : .running
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(Self.name(id))
                     Spacer()
                     Text(Self.label(state))
                         .foregroundStyle(.secondary)
-                    if let percent = setup.percent(id) {
+                    if let percent = behind ?? setup.percent(id) {
                         Text(S.unitPercent(String(percent)))
                             .foregroundStyle(.secondary)
                     }

@@ -20,7 +20,7 @@ import Testing
 }
 
 @Test func anUnknownEngineIsRefused() throws {
-    let config = try SpeechConfig(json: Data(#"{"threads": 4, "minDecodeSeconds": 0.25, "lastWordSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "engines": {"mac": {"parakeet": {"version": "v3", "maxChunkSeconds": 14.96, "minDecodeSeconds": 0.3}, "parakeetVariants": {"v3": {"set": "p"}}, "gigaam": {"set": "g", "maxChunkSeconds": 20}}}}"#.utf8))
+    let config = try SpeechConfig(json: Data(#"{"threads": 4, "minDecodeSeconds": 0.25, "lastWordSeconds": 0.25, "cut": {"quietWindowSeconds": 0.1, "searchSeconds": 8}, "chinese": {"set": "c", "frameSeconds": 0.02, "pauseSeconds": 0.3, "quietShare": 0.1, "quietLevel": 0.004, "sure": 0.8, "minSeconds": 0.4, "marginSeconds": 0.1, "minLetters": 2, "lettersPerSecond": 2.5}, "engines": {"mac": {"parakeet": {"version": "v3", "maxChunkSeconds": 14.96, "minDecodeSeconds": 0.3}, "parakeetVariants": {"v3": {"set": "p"}}, "gigaam": {"set": "g", "maxChunkSeconds": 20}}}}"#.utf8))
     let manifest = try ModelManifest(json: Data("[]".utf8))
     #expect(throws: BenchError.self) { try load("whisper", modelsDir: URL(filePath: "/tmp"), config: config, manifest: manifest) }
 }

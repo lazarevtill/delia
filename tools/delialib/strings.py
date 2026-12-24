@@ -169,7 +169,17 @@ export function each<T>(text: () => T): T[] {
 SWIFT_PRELUDE = """import Foundation
 
 enum S {
+    /// The language `each` asks for while it calls its accessors; none otherwise.
+    @TaskLocal private static var asked: String?
+
+    /// What `text`, a call of accessors, gives in each language of the catalog, English, Russian and Spanish, whatever the
+    /// Mac's own: for a rule that must know a text in every language, as the names Delia gave speakers.
+    static func each<T>(_ text: () -> T) -> [T] {
+        ["en", "ru", "es"].map { $asked.withValue($0, operation: text) }
+    }
+
     private static func lang() -> String {
+        if let asked { return asked }
         let first = (Locale.preferredLanguages.first ?? "en").lowercased()
         return first.hasPrefix("ru") ? "ru" : first.hasPrefix("es") ? "es" : "en"
     }

@@ -1,26 +1,153 @@
-# Delia
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="shared/brand/wordmarks/delia-horizontal-dark.png">
+    <img src="shared/brand/wordmarks/delia-horizontal-light.png" alt="Delia" width="260">
+  </picture>
+</p>
 
-Delia is a meeting notetaker for Windows, Mac and Linux. It records microphone and computer audio, transcribes on the same computer and turns the result into a searchable note. No meeting bot joins the call.
+<h1 align="center">Be present in the conversation.</h1>
+
+<p align="center">
+  Delia is a quiet meeting notetaker for Windows, Mac and Linux.<br>
+  Record your conversations, get a transcript and turn them into notes you can come back to.
+</p>
+
+<p align="center">
+  <strong>On-device transcription · No meeting bot · Open source</strong>
+</p>
+
+<p align="center">
+  <a href="#get-delia">Get Delia</a> ·
+  <a href="#what-you-can-do">Features</a> ·
+  <a href="#your-conversations-your-choice">Privacy</a> ·
+  <a href="#getting-help">Help</a>
+</p>
+
+Most of us have been there: a useful conversation ends, and the next morning
+you can't remember exactly what was agreed. Delia helps keep the important parts,
+so you can focus on the people in front of you instead of writing everything down.
+
+It works on your own computer, without inviting a recording bot into the meeting.
+
+## Get Delia
+
+**Delia is open source and currently in active development.** There are no
+publicly published installers yet. The source code and build instructions are
+available for people who want to try a development build.
+
+- [Public releases](https://github.com/lazarevtill/delia/releases) — the place to
+  check for future installers.
+- [Build from source](docs/development/getting-started.md) — for developers.
+
+| Your computer | Current development target |
+| --- | --- |
+| **Windows** | Windows 11, build 22000 or later; documented x64 build |
+| **Mac** | macOS 26 or later, with an Apple Silicon chip |
+| **Linux** | x86_64 or ARM64; [supported package formats and tested configurations](docs/platforms/linux.md#packages-and-compatibility) |
+
+Linux native packages require glibc 2.39 or newer; the Flatpak build uses GNOME 51.
+Platform and hardware qualification differs. The table describes development
+targets, not the availability of an installer or certification of every device.
 
 ## What you can do
 
-1. Open Delia and follow setup. It checks the OS, permissions and speech models; you can use the rest of the app while it works.
-2. Record a call or import an existing audio or video file. When transcription finishes, open the note to review the text, edit your notes, and find important parts.
-3. Export Markdown or play audio you chose to keep. Delia writes a ready note's summary and title by itself, on Windows by default on the PC itself and on the Mac with Apple's on-device model, and Settings turns that off. A follow-up or an answer about your calls is written on a click; check where it goes first.
+<p align="center">
+  <img src="shared/brand/mascot/delia-ready.png" alt="Delia's quiet rounded triangle character" width="112">
+</p>
 
-| | Windows | Mac | Linux |
-| --- | --- | --- | --- |
-| Supported host | Windows 11, build 22000 or later; the documented build is x64 | macOS 26 or later on Apple Silicon | x86_64 / ARM64; native glibc 2.39+, or GNOME 51 Flatpak; [qualification matrix](docs/platforms/linux.md#packages-and-compatibility) |
-| Recording controls | Main window, tray and floating pill | Main window, menu bar and island | Main window, available tray and GTK floating panel |
-| Speech recognition | Local Parakeet Ultra, and SenseVoice for Chinese, through sherpa-onnx | Local Parakeet Ultra through Core ML | As on Windows |
-| Calendar | Google Calendar, or any calendar by its private link, once connected | macOS Calendar, once permission is granted | Google Calendar or a private calendar link |
+**Stay focused.** Record microphone and computer audio without a meeting bot.
+Delia can also notice supported meeting apps and offer to record. Manual recording
+is available when automatic detection is not supported.
 
-Recording audio and transcription processing stay local, and so do the default AI engines, On this PC on Windows and Linux and Apple's on-device model on the Mac. Another AI engine you choose receives transcript and note text when you click, and also by itself when a note is ready unless you turn that off; a saved webhook receives a note only on a click. An AI client connected to Delia can have its own data flow. Read [Privacy and network](docs/architecture/privacy.md) for what goes where and when.
+**Find the important parts later.** Local speech recognition turns conversations
+into searchable notes. Search by words, people or dates; highlight passages,
+write your own notes alongside the transcript, and revisit audio you chose to retain.
 
-## Where to start
+**Turn a conversation into something useful.** Generate a summary and action
+items, draft a follow-up email, or ask a question about saved meetings.
+Check the result and edit it before sharing. Local summary engines are the
+default; other engines are optional.
 
-- **Understand the app:** [A tour of Delia](docs/development/project-tour.md) follows a call from recording to a saved note and shows where each piece lives.
-- **Build or contribute:** [Getting started](docs/development/getting-started.md), then [Build](docs/operations/build.md) and the [repository rules](AGENTS.md).
-- **Build Linux:** [Linux](docs/platforms/linux.md) covers the shared Rust/Svelte desktop, Arch/Manjaro, Ubuntu/Debian, RPM, AppImage and Flatpak packages for x86_64 and ARM64, with the exact automated and hardware validation boundaries.
-- **Fix a problem:** [Troubleshooting](docs/operations/troubleshooting.md), then the [Windows](docs/platforms/windows.md) or [Mac](docs/platforms/mac.md) guide.
-- **Verify exact behavior:** the [documentation index](docs/README.md) links to each feature contract, component, and test guide. [Plans](plans/README.md) describe future work and open checks, not shipped behavior.
+**Bring earlier conversations along.** Import an existing audio or video file
+to transcribe its audio. Export a note as Markdown, a simple text format you
+can keep with your other notes.
+
+**Know what is coming.** Connect a supported calendar to see meeting details
+and prepare a brief from relevant earlier conversations. Calendar setup and
+meeting detection depend on your platform.
+
+### What a meeting note could look like
+
+*Illustrative example, not an actual recording or screenshot.*
+
+> **Project check-in**
+>
+> **Summary:** We agreed to simplify the onboarding flow and test it with a
+> small group before expanding the rollout.
+>
+> **Next steps**
+> - Maya: prepare the revised onboarding outline.
+> - Alex: gather feedback from test participants.
+>
+> **Open question:** Which part should be ready for the next review?
+
+Delia keeps the source conversation and the note together. You can check what
+was actually said rather than trusting a generated summary on its own.
+
+## Your first meeting
+
+Once you have a development build or, when available, a released installer:
+
+1. Open Delia. Follow the first-run guidance and allow the microphone and
+   computer-audio permissions you need. Speech models download during setup;
+   you can still use the rest of the app while they prepare.
+2. Let participants know you plan to record, obtain any required consent, and
+   follow your organization’s recording rules. Start recording from Delia.
+3. Stop when you're done. Delia transcribes the audio on your computer.
+4. Open the ready note. Read the transcript, add your own thoughts, review the
+   summary and action items if available, and export or copy what you need.
+
+If a meeting was missed, try manual recording first. Delia records audio, not
+the call's video. Setup, recording and playback behavior can vary by OS and device.
+
+## Your conversations, your choice
+
+Delia is designed to keep your conversations close to home.
+
+- **Audio and transcription:** recording and speech recognition take place on your
+  own computer. Retained audio and notes are stored locally.
+- **Summaries:** the local summary engine is the default (on the PC on Windows
+  and Linux; Apple's on-device model on Mac). Availability depends on your device
+  and model readiness. You can turn off automatic summaries.
+- **Other AI services:** if you choose an external AI engine, it receives relevant
+  transcript and note text when you request an answer or summary, and can receive
+  it automatically when a note is ready while automatic summaries are enabled.
+  Check the chosen destination in Settings before using it.
+- **Optional connections:** model downloads and calendar connections require a
+  network; a configured webhook sends note content on your action. An AI app
+  you connect to Delia can independently send data to its provider.
+- **No telemetry or analytics** in the app's documented network behavior.
+
+Recording is local, but "local" is not the same as "every feature is offline."
+Read the [Privacy and network guide](docs/architecture/privacy.md) for the exact
+data, destinations and triggers.
+
+## Getting help
+
+- [Troubleshooting](docs/operations/troubleshooting.md) — setup, audio, transcription
+  and integration problems.
+- [Windows](docs/platforms/windows.md) · [Mac](docs/platforms/mac.md) ·
+  [Linux](docs/platforms/linux.md) — platform-specific limitations and controls.
+- [Report a problem](https://github.com/lazarevtill/delia/issues) — include the
+  app version, operating system and observable error. Please do not share
+  private audio, transcripts, credentials or note files.
+
+## For developers
+
+Delia is built as native macOS and shared Windows/Linux desktop applications.
+The [project tour](docs/development/project-tour.md), [build guide](docs/operations/build.md),
+[documentation index](docs/README.md) and [repository rules](AGENTS.md) cover
+implementation, contribution and verification. Future work and open checks are in
+[Plans](plans/README.md), not presented as shipped behavior.
+
+Licensed under the [MIT License](LICENSE).

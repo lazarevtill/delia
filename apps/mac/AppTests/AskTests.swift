@@ -1207,6 +1207,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(plan.ids == ["3000", "1000"] && plan.titles == ["Budget", "Sync with Ana"] && plan.left == 0 && plan.blocked == nil)
         #expect(plan.user.contains("Call 1: Budget") && plan.user.contains("Call 2: Sync with Ana") && !plan.user.contains("Hiring"))
         #expect(askLine(plan, scope: id) == [S.briefStaysMac("2")])
+        #expect(askNames(plan).split(separator: "\n").count == 2, "each call named, one to a line, before Send")
     }
 
     // spec: ask R5: a brief's question is `brief.question` in Delia's language, then the meeting's title, people and agenda,

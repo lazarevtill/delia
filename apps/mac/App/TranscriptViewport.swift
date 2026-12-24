@@ -12,6 +12,11 @@ import Observation
     /// Note R26: the frame of each marked line's words, for a find's match to be placed in them; not observed.
     @ObservationIgnored private(set) var wordsFrames: [String: CGRect] = [:]
     private(set) var visible = CGRect.zero
+    /// Where the last scroll stopped, until a geometry pass says where the view is. Only that pass ends a restore, as a scroll run
+    /// before the view knows its bars can be off by them.
+    @ObservationIgnored private var scrolledTo: CGFloat?
+    /// `visible`, after a scroll that no geometry pass has reported yet too, for a find's match placed in between (note R26).
+    var visibleNow: CGRect { CGRect(x: visible.minX, y: scrolledTo ?? visible.minY, width: visible.width, height: visible.height) }
     private(set) var contentHeight: CGFloat = 0
     private(set) var atBottom = true
     private(set) var firstVisibleID: String?
@@ -55,7 +60,7 @@ import Observation
         pending = nil; awaitingLayout = nil
         // A new window, a resized one or the inline slot lays rows out again: every old frame and the old view's
         // position are stale, so a restore never takes the old window's position for the new one's.
-        frames = [:]; wordsFrames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero
+        frames = [:]; wordsFrames = [:]; measured = [:]; requestedY = nil; requestedBottom = false; openGeneration += 1; visible = .zero; scrolledTo = nil
         layout += 1
         if noteID != id { contentHeight = 0; atBottom = anchors[id] == nil; firstVisibleID = nil; noteID = id }
         self.lines(lines)
@@ -121,11 +126,16 @@ import Observation
         if shows(y, visible) { complete(at: y) } else { requestedY = y }
     }
     /// While a restore waits for a row that has no frame, every new measurement and content height revises its
-    /// estimate, so the view keeps moving towards the row until the lazy stack creates it and it reports its exact y.
-    private func reviseEstimate() {
+    /// estimate, so the view keeps moving towards the row until the lazy stack creates it and it reports its exact y. The same
+    /// estimate is asked again when the view came to `seen` instead, as the lazy stack lays out its content again while it scrolls.
+    /// Where no row is drawn, as past the last line's end while the content's height is still the stack's own estimate, nothing
+    /// would ever measure: the view goes half way back to the end of the nearest measured row above.
+    private func reviseEstimate(seen: CGFloat? = nil) {
         guard let id = awaitingLayout, frames[id] == nil, pending != nil else { return }
-        let y = estimatedY(id)
-        if requestedY.map({ abs($0 - y) > 1 }) ?? true { requestedY = y }
+        var y = estimatedY(id)
+        if let seen, topRow(visible) == nil, let end = frames.values.map(\.maxY).filter({ $0 <= seen }).max() { y = (end + seen) / 2 }
+        let asked = requestedY.map { abs($0 - y) <= 1 } ?? false, there = seen.map { abs($0 - y) <= 1 } ?? true
+        if !asked || !there { requestedY = y }
     }
     /// The view's scroll geometry arrived at `y`: the restore is complete when that is the requested y and the row's own
     /// measurement has come. Arriving at an estimate changes nothing, also when the row measured in that same layout
@@ -137,7 +147,8 @@ import Observation
     /// Where a row with no frame probably is: between two measured rows, its share of the space between the nearest one on
     /// each side, as the lazy stack's own estimates for rows it has not laid out can be far from the pitch elsewhere; past
     /// them, the nearest measured row's top moved by the index distance times the measured pitch (top to top, spacing
-    /// included, between the measured rows farthest apart; one row's height when only one measured); with nothing measured,
+    /// included, between the measured rows farthest apart; one row's height when only one measured), and never inside a
+    /// measured row above it far taller than that, where nothing new would measure; with nothing measured,
     /// its share of the content height. The scroll there creates the rows around it, which revise the estimate, and the
     /// row's own measurement then gives the exact y.
     func estimatedY(_ id: String) -> CGFloat {
@@ -149,9 +160,11 @@ import Observation
         }
         if nearest.offset != index, let above = known.filter({ $0.offset < index }).max(by: { $0.offset < $1.offset }),
            let below = known.filter({ $0.offset > index }).min(by: { $0.offset < $1.offset }) {
-            return above.frame.minY + (below.frame.minY - above.frame.minY) * CGFloat(index - above.offset) / CGFloat(below.offset - above.offset)
+            let rows = CGFloat(below.offset - above.offset), next = above.frame.minY + max(above.frame.height, (below.frame.minY - above.frame.minY) / rows)
+            return next + (below.frame.minY - next) * CGFloat(index - above.offset - 1) / (rows - 1)
         }
         let pitch = last.offset > first.offset ? (last.frame.minY - first.frame.minY) / CGFloat(last.offset - first.offset) : nearest.frame.height
+        if index > nearest.offset { return nearest.frame.minY + max(nearest.frame.height, pitch) + CGFloat(index - nearest.offset - 1) * pitch }
         return max(0, nearest.frame.minY + CGFloat(index - nearest.offset) * pitch)
     }
     func viewport(_ rect: CGRect, contentHeight: CGFloat) {
@@ -159,13 +172,14 @@ import Observation
         // rows replace their estimated heights or a line lands, is followed too.
         if requestedBottom && rect.minY < visible.minY - 1 { requestedBottom = false }
         if visible.width > 0, abs(rect.width - visible.width) > 0.5 { layout += 1 } // a new width lays every row out again
+        if rect != visible { scrolledTo = nil }
         // The content's newest measurement; only before it has one, the lowest row measured stands in.
         visible = rect; self.contentHeight = contentHeight > 0 ? contentHeight : frames.values.map(\.maxY).max() ?? 0
         // At the bottom: the content's end is in view, or the last line is in full view, as a long lazy transcript's
         // scroll view can stop a few points before the content's measured end.
         atBottom = self.contentHeight <= rect.maxY + 4 || order.last.flatMap { frames[$0] }.map { $0.maxY <= rect.maxY + 4 } == true
         if requestedBottom && !atBottom { scroll(.greatestFiniteMagnitude) }
-        reviseEstimate()
+        reviseEstimate(seen: rect.minY)
         let first = topRow(rect)
         firstVisibleID = first?.key
         // A pending restore completes from a geometry pass only with the row's frame of this generation, never a stale
@@ -182,6 +196,7 @@ import Observation
     /// `y`: short of `asked`, as at the content's end or its start, the view is as near as the scroll view reaches, and a restore
     /// whose row measured ends there, also when the view did not move and no geometry pass follows.
     func landed(asked: CGFloat, at y: CGFloat) {
+        scrolledTo = y
         guard pending != nil, awaitingLayout == nil, let requested = requestedY, abs(requested - asked) <= 1, abs(y - asked) > 1 else { return }
         // The view is where the scroll view stopped before a geometry pass says so: that place, not the one before, is the
         // view's, kept and published; the pass that reports it later changes nothing.

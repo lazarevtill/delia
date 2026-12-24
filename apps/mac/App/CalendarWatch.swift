@@ -170,6 +170,24 @@ struct MeetingRowOffer: Equatable { var now = false, brief = false, record = fal
 /// day, so the coming days sit above it and the past below; none with no day.
 func meetingsOpenDay(_ days: [DayGroup], today: String) -> [String]? { (days.first { $0.day <= today } ?? days.last)?.id }
 
+/// R16: whether a listed note is a call that took place: neither a draft nor one still recording.
+private func tookPlace(_ note: NoteHeader) -> Bool { !note.isDraft && note.status != .recording && note.endMs != nil }
+/// R16: the calls of `notes` that started at `fromMs` or later and that no meeting of `meetings`, by id, has, each as a row of
+/// its own with its people, and its note's id: so a call shows without the calendar, and one recorded outside it, or from a
+/// meeting moved since.
+func ownCalls(_ notes: [NoteHeader], files: [String: MeetingFile], meetings: Set<String>, fromMs: Int64) -> [(row: CalendarEvent, note: String)] {
+    notes.compactMap { note in
+        guard tookPlace(note), let end = note.endMs, note.startMs >= fromMs, files[note.id]?.event.map({ meetings.contains($0.id) }) != true else { return nil }
+        return (CalendarEvent(id: "note/" + note.id, title: note.title, startMs: note.startMs, endMs: end, conference: false,
+                              attendees: files[note.id]?.attendees ?? [], agenda: ""), note.id)
+    }
+}
+/// R16: where the page's calls start once Show earlier calls is clicked: `days` whole local days before the newest call older
+/// than `fromMs`; nil with none older.
+func earlierCalls(_ notes: [NoteHeader], fromMs: Int64, days: Int) -> Int64? {
+    notes.filter { tookPlace($0) && $0.startMs < fromMs }.map(\.startMs).max().map { meetingsPageRange(nowMs: $0, pastDays: days, aheadDays: 0).fromMs }
+}
+
 /// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
 /// microphone's and the call sound's dialogs are answered, the window is on screen showing Home with no sheet or other dialog
 /// open, nothing records or starts, and it is no check launch.
@@ -177,6 +195,9 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                     dialogOpen: Bool) -> Bool {
     setupComplete && welcomed && audioAnswered && homeShown && idle && !checkLaunch && !dialogOpen
 }
+
+/// R11: how Home's last read of the calendar went, which it says while it lists no meeting; `reading` until the first ends.
+enum CalendarRead { case reading, done, failed }
 
 @MainActor @Observable final class CalendarWatch {
     private(set) var permission: CalendarPermission = .notAsked
@@ -188,6 +209,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     /// midnight.
     private(set) var today: [CalendarEvent] = []
     private(set) var listedMs: Int64 = 0
+    private(set) var homeRead = CalendarRead.reading
     /// The Meetings page's meetings (R16): those that start within its days as of its last read, by start, in memory only, and
     /// only while the page shows and macOS allows the calendar.
     private(set) var pageEvents: [CalendarEvent] = []
@@ -204,6 +226,15 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         didSet {
             guard pageShown != oldValue else { return }
             if pageShown { readPage() } else { pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false; refresh() }
+        }
+    }
+    /// The month the page shows as a calendar (R16), nil while it shows its list. Another month's meetings are not these days',
+    /// so they go until its read lands.
+    var pageMonth: MeetingMonth? {
+        didSet {
+            guard pageMonth != oldValue else { return }
+            pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false
+            if pageShown { refresh(); readPage() }
         }
     }
     /// The moment the page's rows are read against: its last read, or Home's list worked out again, at each read, at each start
@@ -357,7 +388,7 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
     private func disarm() {
         followers.forEach { $0.cancel() }; followers = []
         timer?.cancel(); timer = nil; wakeAt = nil
-        again = false; events = []; today = []; headsUp = nil
+        again = false; events = []; today = []; headsUp = nil; homeRead = .reading
         pageAgain = false; pageEvents = []; pageDays = []; pageMs = 0; pageFailed = false
     }
     private func follow(_ stream: AsyncStream<Void>, _ action: @escaping @MainActor (CalendarWatch) -> Void) -> Task<Void, Never> {
@@ -393,10 +424,10 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if mine == epoch, allowed {
             switch result {
             case .success(let made):
-                events = made
+                events = made; homeRead = .done
                 log("calendar-read \(events.count)")
             case .failure:
-                events = []
+                events = []; homeRead = .failed
                 log("calendar-read-failed")
             }
             refresh()
@@ -410,16 +441,16 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
         if again { again = false; read() } else if pageAgain { pageAgain = false; readPage() }
     }
 
-    /// R16: the Meetings page's read of its days, in turn with Home's, every meeting that starts within them made off the main
+    /// R16: the Meetings page's read of its days, or of the month it shows, in turn with Home's, every meeting that starts within them made off the main
     /// actor, as the days bound it, and put under its day there; only while the page shows on screen and macOS allows the calendar.
     private func readPage() {
         guard allowed, pageShown, windowOnScreen else { return }
         guard reading == nil else { pageAgain = true; return }
-        let at = now(), mine = epoch, source = source, mac = mac, meetings = meetings
+        let at = now(), mine = epoch, source = source, mac = mac, meetings = meetings, month = pageMonth
         var every = config
         every.maxEvents = .max // every meeting of the page's days, which bound the read
         let unbounded = every
-        let (from, to) = meetingsPageRange(nowMs: at, pastDays: mac.pastDays, aheadDays: mac.aheadDays)
+        let (from, to) = month?.range() ?? meetingsPageRange(nowMs: at, pastDays: mac.pastDays, aheadDays: mac.aheadDays)
         reading = Task {
             let result = await Task.detached(priority: .utility) { () -> Result<([CalendarEvent], [DayGroup]), any Error> in
                 do {
@@ -428,15 +459,15 @@ func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, ho
                     return .success((made, meetingDays(made)))
                 } catch { return .failure(error) }
             }.value
-            finishedPage(result, mine)
+            finishedPage(result, mine, month)
         }
     }
     /// Publishes the page's read as `finished` does Home's, only while the page shows; one that fails gives no meetings and
-    /// says so.
-    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int) {
+    /// says so; one of another month than the page now shows is dropped, and the one shown is read next.
+    private func finishedPage(_ result: Result<([CalendarEvent], [DayGroup]), any Error>, _ mine: Int, _ month: MeetingMonth?) {
         reading = nil
         if mine == epoch { _ = look() }
-        if mine == epoch, allowed, pageShown {
+        if mine == epoch, allowed, pageShown, month == pageMonth {
             switch result {
             case .success(let (made, days)):
                 pageEvents = made; pageDays = days; pageFailed = false

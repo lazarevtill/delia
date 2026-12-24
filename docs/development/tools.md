@@ -19,6 +19,42 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py energy <run capture> <its baseline capture>...` | Joules per subsystem of `delia-speech-bench` runs from `powermetrics` captures, in pairs: each run's own quiet baseline, scaled to the run's length, is subtracted and named, and the median of the runs' net totals is printed last ([Hardware tests](hardware-tests.md)). |
 | `python tools/delia.py evidence <index>` | Checks the Mac transcription evidence index, `_prive/transcription/evidence.json`, with `tools/delialib/transcription_evidence.py`, against the limits in `shared/config/transcription-mac.json`, `transcription-bench-mac.json`, `sherpa-diarizer-mac.json`, `mac-capture-checks.json` and `speech.json`. Every artifact must be a regular file inside the index's folder, not a symlink, with its listed SHA-256; every workload's metrics must meet its gate, the diarizer's being `diarizerGates` of `transcription-mac.json`, which its gate tests read too; the decision must be Parakeet Ultra for every language with the accepted sherpa-onnx diarizer of the configured version and print fingerprint; each release must be stable and at least 14 days old, FluidAudio 0.18.2 excepted. A row measured at an older SHA needs a written reason in `equivalentSHAs`; the model fingerprint must match on every row. The only measured miss the index may list as a limitation is the real boundary meeting's speaker count. It prints `accepted` when every workload passed, or `provisional` with the owner-pending workloads (live latency on both real sources, Stop through the controller, the app's own check, energy, 8 GB and macOS 26), and fails on provisional too. A workload an agent can run may never be pending. A repeated key, NaN, a home path or URL in the index, or any failed check is `invalid` with a fixed code ([Mac](../platforms/mac.md#system-stage-decision)). |
 | `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
+| `python tools/delia.py note-handoff <note.json> <new-local.json> --line ID` | Development-only selected structured export; exact terminal preview and digest confirmation. See Local note handoff below. |
+
+## Local note handoff (development tool)
+
+`tools/delialib/note_handoff.py` creates a reviewed JSON-only projection from one
+explicit ready saved `note.json` (Windows/Linux schema 4 or Mac envelope schemas
+2–4). It is not part of a native desktop app or import/backup functionality, and
+does not replace Markdown export.
+
+- Select each transcript line explicitly by its saved ID using repeatable
+  `--line ID`. Without a line selection no transcript is exported. Unfiltered
+  text, IDs and exact relative milliseconds of selected lines are retained.
+- `--notes` selects the entire saved My notes; `--title` selects the title;
+  `--speaker-names` selects names only for selected speakers. Each is independently
+  opt-in and must be checked for repeated withheld content. No summary, follow-up,
+  highlight, calendar or voice data embedded in the parsed source is exported.
+  No audio or sidecar files are opened.
+  The helper does not automatically redact words within a selected field.
+- `--origin-identity` explicitly includes the native note ID and SHA-256 of the
+  exact source JSON bytes; otherwise both remain withheld. Platform/schema
+  metadata and a separate new artifact ID are retained. No global namespace
+  or externally trusted signature is claimed.
+- Review the exact escaped JSON in a private interactive terminal and confirm its
+  displayed SHA-256. Unicode roundtrips as text; the source native bytes are not
+  copied. Use a new local destination that is not shared or synced. Both parent directories
+  must be trusted and stable during the operation; this is not a defense against
+  concurrent adversarial filesystem changes. If cancelled,
+  source changed, output exists or a local no-clobber publication is unsupported,
+  the original and any existing file remain untouched. No remote access, app
+  startup, provider call or unattended mode. Partial staging is removed where
+  possible; cleanup failure is reported.
+- Use only a note whose contents you are authorized to review locally. The
+  development helper does not establish recipient consent, legal authority or
+  downstream validity, nor verify the full native codec schema. A future native
+  picker/preview and consumer require their own acceptance tests. See
+  [portable note handoff plan](../../plans/2026-12-24-portable-note-handoff.md).
 
 ## Exit codes
 

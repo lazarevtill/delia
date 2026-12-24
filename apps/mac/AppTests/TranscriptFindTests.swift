@@ -348,13 +348,15 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         scroll.reflectScrolledClipView(scroll.contentView)
         try await until { abs(viewport.visible.minY - (from - 500)) <= 1 }
         try await turns(10)
-        let read = viewport.visible.minY, wide = try #require(viewport.wordsFrames["l150"]).width
+        // The reader's place in the line: the lazy stack places the line itself again by its own estimates of the rows above.
+        func read() -> CGFloat? { viewport.frames["l150"].map { viewport.visible.minY - $0.minY } }
+        let place = try #require(read()), wide = try #require(viewport.wordsFrames["l150"]).width
         window.setContentSize(NSSize(width: 340, height: 600))
         try await until { viewport.wordsFrames["l150"].map { $0.width < wide } == true }
         try await turns(20)
         // The rows' new layout can move the view a few points; bringing the match back would move it hundreds.
-        #expect(abs(viewport.visible.minY - read) < 50 && viewport.pending == nil && !findMatchShown(runtime),
-                "the reader's place: \(viewport.visible.minY), not \(read)")
+        #expect(read().map { abs($0 - place) < 50 } == true && viewport.pending == nil && !findMatchShown(runtime),
+                "the reader's place: \(String(describing: read())), not \(place)")
     }
 
     // spec: note R26 recording R34: a match at the end of a tall last line, whose middle is below the last place the view can

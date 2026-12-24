@@ -138,7 +138,7 @@ import Synchronization
         webhook = WebhookController(keys: webhookKeys, settings: appSettings, config: try json("config/webhook.json"), store: store, saver: saver,
                                     people: people)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
-            settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"),
+            settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"), sharedModels: data("config/models.json"),
             transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
             reconcileModels: reconcileModels)
         self.transcription = transcription
@@ -151,7 +151,7 @@ import Synchronization
         liveVisibility = LiveVisibility { transcription.setLiveViewVisible($0) }
         library = NotesLibrary(store: store, load: { try await store.load($0) }, list: list.map { list in { try await list(store) } })
         let peopleLimits = people.limits, notesConfig: NotesConfig = try json("config/notes.json")
-        library.trashNamed = notesConfig.trashNamed
+        library.trashNamed = notesConfig.trashNamed; library.paragraphChars = notesConfig.paragraphChars
         search = NoteSearch(library: library, limits: notesConfig.search, read: { try store.read($0) },
                             summary: { store.readSummary($0) },
                             meeting: { if case .file(let file) = store.readMeeting($0, limits: peopleLimits) { file.attendees } else { [] } })

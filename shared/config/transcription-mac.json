@@ -28,6 +28,7 @@
     "fragmentTotalSeconds": 20,
     "fragmentShare": 0.1,
     "linkSimilarity": 0.5,
+    "mergeSimilarity": 0.85,
     "segmentationBatch": 8,
     "embeddingBatch": 8,
     "clusteringThreshold": 0.15,
