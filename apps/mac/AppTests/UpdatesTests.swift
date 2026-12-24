@@ -11,11 +11,12 @@ private func list(_ version: String, bytes: Data = Data("an image".utf8)) -> Dat
     let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     return Data(#"{"version":"\#(version)","macos-arm64":{"file":"Delia_\#(version)_arm64.dmg","size":\#(bytes.count),"sha256":"\#(hash)"}}"#.utf8)
 }
+private let tools = UpdatesMacConfig(toolSeconds: 60, reopenPollSeconds: 0.2)
 private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
 /// A folder with 0.4.0 downloaded, for the running `version`.
 private func downloaded(_ dir: DataDir, running: String = "0.3.0", genuine: Bool = true) throws -> (folder: UpdateFolder, release: Release) {
-    let folder = UpdateFolder(root: dir.root.appending(path: "updates", directoryHint: .isDirectory), running: running, toolSeconds: 60, genuine: { _ in genuine })
+    let folder = UpdateFolder(root: dir.root.appending(path: "updates", directoryHint: .isDirectory), running: running, tools: tools, genuine: { _ in genuine })
     let release = try #require(Release(list: list("0.4.0")))
     try folder.makeRoom(for: release)
     try Data("an image".utf8).write(to: folder.image(release))
@@ -32,7 +33,7 @@ private func downloaded(_ dir: DataDir, running: String = "0.3.0", genuine: Bool
     #expect(folder.staged() == release)
     folder.tryAgain()
     #expect(folder.due() == release)
-    let updated = UpdateFolder(root: folder.root, running: "0.4.0", toolSeconds: 60, genuine: folder.genuine)
+    let updated = UpdateFolder(root: folder.root, running: "0.4.0", tools: tools, genuine: folder.genuine)
     #expect(updated.due() == nil && !exists(folder.root))
 }
 
@@ -91,7 +92,7 @@ private func app(_ url: URL, _ version: String, identifier: String) throws {
     /// The image listed as `listed`, for a Delia whose signature asks `image` of an image and `inside` of an app.
     func folder(_ name: String, listed: String = "0.4.0", image: String = rule, inside: String = rule) throws -> (UpdateFolder, Release) {
         let data = list(listed, bytes: bytes), release = try #require(Release(list: data))
-        let folder = UpdateFolder(root: dir.root.appending(path: name), running: "0.3.0", toolSeconds: 60,
+        let folder = UpdateFolder(root: dir.root.appending(path: name), running: "0.3.0", tools: tools,
                                   genuine: { meets($0.pathExtension == "dmg" ? image : inside, $0) })
         try folder.makeRoom(for: release); try bytes.write(to: folder.image(release)); try folder.keep(data)
         return (folder, release)
@@ -152,7 +153,8 @@ private func app(_ url: URL, _ version: String, identifier: String) throws {
             clear: { await MainActor.run { self.steps.append("clear") } },
             watch: { told in self.told = told; Task { @MainActor in told(self.free) }; return { self.told = nil } },
             sleep: { wait in await self.sleep(wait) },
-            restart: { self.steps.append("restart") })
+            restart: { self.steps.append("restart") },
+            reopen: { self.steps.append("reopen") })
     }
     private func sleep(_ wait: Duration) async {
         waits.append(wait)
@@ -298,10 +300,13 @@ private let day = Duration.seconds(24 * 3600), soon = Duration.seconds(30 * 60)
     try await held.waited(1)
     held.forget()
     await updates.restart()
+    updates.quitting() // an ordinary Quit
     #expect(updates.problem == S.updateRecording() && held.steps.isEmpty && !updates.restarting)
     recording.value = false
     await updates.restart()
     #expect(updates.problem == nil && held.steps == ["restart"] && updates.restarting)
+    updates.quitting()
+    #expect(held.steps == ["restart", "reopen"])
     let gone = Held(), other = Updates(config: UpdatesConfig(checkHours: 24, retryMinutes: 30, manifestMaxBytes: 1), settings: AppSettings(dir: dir),
                                        operations: gone.operations(), callOn: { false }, recording: { false })
     await other.restart()

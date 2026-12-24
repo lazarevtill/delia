@@ -572,7 +572,7 @@ private struct TrayLabel: View {
     func applicationWillTerminate(_ notification: Notification) {
         // Quit does not wait for a Connect; the AI apps' programs and the login shell it started are stopped now.
         AppRuntime.shared.aiApps.endPrograms()
-        if AppRuntime.shared.updates?.restarting == true { reopenOnceEnded(Bundle.main.bundleURL) } // updates R4
+        AppRuntime.shared.updates?.quitting() // updates R4
         if let instanceCheckTask {
             // Termination may exit before the cancelled task gets another turn.
             RunCheckReport.shared.fail(.checkCancelled)
