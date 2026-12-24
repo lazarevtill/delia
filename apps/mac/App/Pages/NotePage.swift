@@ -21,8 +21,6 @@ struct NotePage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
-    /// Whether the note's parts need more height than the window has, so the page scrolls.
-    @State private var overflows = false
 
     /// The editor's binding: its setter is the only place that records typing, so hydration never looks like it.
     private func editorText(_ id: String) -> Binding<String> {
@@ -38,14 +36,11 @@ struct NotePage: View {
             GeometryReader { geometry in
                 let narrow = geometry.size.width < 700
                 let tokens = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
-                // The page fills the window; only while its parts need more than that at their smallest does it scroll.
-                Group {
-                    if overflows { ScrollView { column(note, geometry.size.height, narrow: narrow, tokens: tokens) } }
-                    else { column(note, geometry.size.height, narrow: narrow, tokens: tokens) }
-                }
-                // Any height will do: a page that asked for more than the window has ran AppKit out of layout passes as a narrowed
-                // window folded the transcript under it, which ends the app.
-                .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                // The page fills the window and has nothing to scroll, unless its parts need more height than that at their smallest. In
+                // a scroll view at all times, so a resize never makes its fields anew and takes the cursor from what is being typed,
+                // and so it asks the window for no height: one that asked for more than there is ran AppKit out of layout passes as
+                // a narrowed window folded the transcript under it, which ends the app.
+                ScrollView { column(note, geometry.size.height, narrow: narrow, tokens: tokens) }.scrollBounceBehavior(.basedOnSize)
                 .background { hexColor(tokens.bg).ignoresSafeArea() } // up under the toolbar, beside the inspector
                 .inspector(isPresented: Binding(get: { !narrow && runtime.ui.showTranscript }, set: { if !narrow { runtime.ui.showTranscript = $0 } })) {
                     // One surface, up under the toolbar, for the lines and the bars over them (`.background`).
@@ -158,7 +153,6 @@ struct NotePage: View {
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onGeometryChange(for: Bool.self) { $0.size.height > height + 0.5 } action: { overflows = $0 }
     }
     /// My notes: its heading, the editor, which takes the height it is given, and what its last save or action ran into.
     @ViewBuilder private func myNotes(_ note: StoredNote, tokens: BrandColours.Mode) -> some View {

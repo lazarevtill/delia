@@ -938,6 +938,11 @@ private func todaysMeetings() -> [RawEvent] {
         func line() -> CGRect? { frame(window) { ($0.label + $0.value).contains("The beta goes out") } }
         func notes() -> CGRect? { frame(window) { $0.role == "AXTextArea" && $0.label == S.notesMyNotes() } }
         func beside() -> Bool { if let line = line(), let notes = notes() { line.minX >= notes.maxX } else { false } }
+        // The cursor in My notes, which no resize takes from it, whether the page has something to scroll or not.
+        func texts(_ view: NSView) -> [NSTextView] { ((view as? NSTextView).map { [$0] } ?? []) + view.subviews.flatMap(texts) }
+        try await waitUntil { beside() }
+        let typing = try #require(window.contentView.flatMap(texts)?.first { $0.isEditable && !$0.isFieldEditor })
+        window.makeFirstResponder(typing)
         for _ in 0..<2 {
             try await waitUntil { beside() }
             for width in stride(from: 1156.0, through: 735, by: -7) {
@@ -945,6 +950,7 @@ private func todaysMeetings() -> [RawEvent] {
                 try await Task.sleep(for: .milliseconds(5))
             }
             try await waitUntil { if let line = line(), let notes = notes() { line.maxY <= notes.minY } else { false } } // under it, in screen coordinates
+            #expect(window.firstResponder === typing, "the cursor stays in My notes")
             // Its parts keep their smallest heights there: the page scrolls rather than lay them over each other.
             #expect(try #require(notes()).height >= 60)
             window.setContentSize(NSSize(width: 1156, height: 700))
