@@ -1608,7 +1608,10 @@ struct UICheckConfig: Decodable {
         // This month by day (calendar R16), then the list again.
         let month = MeetingMonth(day: localDay(.now))
         calendar.pageMonth = month
-        try await until("meetings-month") {
+        // From here the window is told on screen again at each wait: covered by another window, or on a locked screen, it says it is
+        // off screen as it changes size, and then the page reads nothing.
+        func seen(_ name: String, _ condition: () -> Bool) async throws { try await until(name) { calendar.windowOnScreen = true; return condition() } }
+        try await seen("meetings-month") {
             let days = nodes().filter { $0.identifier == "external.meeting-day" }.map(\.label)
             return days.count == month?.days(firstDay: 1).days.count && days.contains { $0.contains(S.notesDayToday()) && $0.contains(current) }
                 && buttons().contains(S.calendarMeetingRecord(current))
@@ -1616,30 +1619,30 @@ struct UICheckConfig: Decodable {
         await frame(w)
         try windowImage(w).write(to: report.appending(path: "meetings-month.png"))
         calendar.pageMonth = nil
-        try await until("meetings-list-again") { !nodes().contains { $0.identifier == "external.meeting-day" } && texts().contains(coming) && buttons().contains(S.islandOpen()) }
+        try await seen("meetings-list-again") { !nodes().contains { $0.identifier == "external.meeting-day" } && texts().contains(coming) && buttons().contains(S.islandOpen()) }
         try require(pressAccessibilityElement(w, label: S.islandOpen()), "meetings-open-note")
-        try await until("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
+        try await seen("meetings-note") { runtime.library.selection == .note(note) && !calendar.pageShown }
         // Not asked, then refused: one sentence with its one button, which only a click presses.
         runtime.library.selection = .page(.meetings)
         let asks = fake.asks
         fake.set(permission: .notAsked); fake.change()
-        try await until("meetings-not-asked") {
+        try await seen("meetings-not-asked") {
             !calendar.allowed && texts().contains(S.meetingsNotAsked()) && buttons().contains(S.calendarShowMac()) && !texts().contains(coming)
         }
         try require(fake.asks == asks, "meetings-asks-nothing")
         try require(pressAccessibilityElement(w, label: S.calendarShowMac()), "meetings-show")
-        try await until("meetings-allowed") { fake.asks == asks + 1 && calendar.allowed }
+        try await seen("meetings-allowed") { fake.asks == asks + 1 && calendar.allowed }
         // The watch hears the window on screen again, as the step began: with the screen locked, the window's own occlusion can
         // have told it otherwise meanwhile, and the page never reads while hidden.
         calendar.windowOnScreen = false; calendar.windowOnScreen = true
-        try await until("meetings-back") { texts().contains(coming) }
+        try await seen("meetings-back") { texts().contains(coming) }
         fake.set(permission: .refused); fake.change()
-        try await until("meetings-refused") { texts().contains(S.calendarRefusedMac()) && buttons().contains(S.captureOpenSettings()) }
+        try await seen("meetings-refused") { texts().contains(S.calendarRefusedMac()) && buttons().contains(S.captureOpenSettings()) }
         var opened: [URL] = []
         runtime.noteSummary.openLink = { opened.append($0) }
         defer { runtime.noteSummary.openLink = { _ in } }
         try require(pressAccessibilityElement(w, label: S.captureOpenSettings()), "meetings-open-settings")
-        try await until("meetings-open-settings-seam") { opened.map(\.absoluteString) == [calendar.mac.settingsUrl] }
+        try await seen("meetings-open-settings-seam") { opened.map(\.absoluteString) == [calendar.mac.settingsUrl] }
     }
 
     // MARK: The ready notification
