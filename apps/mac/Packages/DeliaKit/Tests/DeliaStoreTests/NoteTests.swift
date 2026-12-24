@@ -1290,8 +1290,9 @@ private func transcribedAgain(_ store: NoteStore, _ id: String) async throws -> 
     #expect(try await store.renameIf(people.header.id, from: people.header.title, to: "Release planning", limits: ownLimits, gate: RunGate()) != nil)
 }
 
-// spec: summary R27: Delia's name clears the mark and leaves the user's mark of their changes as it was
-@Test func deliasRenameClearsTheMarkAndDoesNotSetEdited() async throws {
+// spec: summary R27: Delia's name keeps the mark, so a later summary names the call again, and leaves the user's mark of their
+// changes as it was
+@Test func deliasRenameKeepsTheMarkAndDoesNotSetEdited() async throws {
     let (store, done) = try ownStore(); defer { done() }
     let plain = try await ownReady(store, startMs: 1)
     let named = try await store.renameIf(plain.header.id, from: plain.header.title, to: "Release planning", limits: ownLimits, gate: RunGate())

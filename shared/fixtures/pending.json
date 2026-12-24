@@ -2,13 +2,7 @@
   "calendar-link": [
     "mac"
   ],
-  "calendar-month": [
-    "mac"
-  ],
   "call-end": [
-    "mac"
-  ],
-  "chinese": [
     "mac"
   ],
   "mac-capture": [
@@ -27,22 +21,7 @@
     "windows",
     "linux"
   ],
-  "mcp-cache": [
-    "mac"
-  ],
   "shortcuts": [
-    "mac"
-  ],
-  "speaker-merge": [
-    "mac"
-  ],
-  "summary-halves": [
-    "mac"
-  ],
-  "transcript-turns": [
-    "mac"
-  ],
-  "voice-merge": [
     "mac"
   ],
   "voices": [
@@ -50,9 +29,6 @@
     "linux"
   ],
   "windows-capture": [
-    "mac"
-  ],
-  "words": [
     "mac"
   ]
 }

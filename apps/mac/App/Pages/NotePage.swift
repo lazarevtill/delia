@@ -92,7 +92,7 @@ struct NotePage: View {
                 hydratedID = nil
                 text = runtime.saver.text(for: id, stored: note.body.myNotes) // hydration, through `text`, never the binding
                 hydratedID = id
-                runtime.ui.noteMessage = ""
+                runtime.ui.noteMessage = ""; runtime.ui.merged = nil
                 if library.takeFocus(id) { editing = true } // a new draft opens with the cursor in My notes
                 runtime.liveVisibility.inspector(noteID: id, presented: runtime.ui.showTranscript)
                 runtime.ui.find.show(note: id) // another note's find starts closed and empty (note R26)

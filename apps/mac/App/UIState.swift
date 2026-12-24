@@ -1,3 +1,4 @@
+import DeliaCore
 import Observation
 import SwiftUI
 
@@ -16,17 +17,20 @@ import SwiftUI
     var transcriptHeight = 0.0
     /// What the last note action said (an export, a failed Retry); cleared when another note shows.
     var noteMessage = ""
+    /// The last two speakers made one on the note page and the line it was asked from, for its Undo there until another note
+    /// shows, another merge or a new transcript (note R19).
+    var merged: (note: String, line: String, merge: SpeakerMerge)?
     /// Recording R31: whether a WAV of a note the page showed is in its folder, as last read or as its Delete audio left it.
     var audioOnDisk: [String: Bool] = [:]
     /// Recording R31: counts the Delete audio clicks that ended, by note, so that note's player alone opens again over audio no
     /// move took.
     var audioDeletes: [String: Int] = [:]
+    /// The Meetings page shows its month in place of its list, until Quit (calendar R16).
+    var meetingsMonth = false
     /// The find bar of the note page's transcript (note R26).
     let find = TranscriptFind()
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
     var shownLine: (note: String, line: String)?
-    /// The Meetings page shows its month in place of its list, until Quit (calendar R16).
-    var meetingsMonth = false
     /// The summary template the user chose on each note's page, kept while the window lives (summary R16).
     var pickedTemplates: [String: PickedTemplate] = [:]
     /// Note `id`'s choice, for its Summary in either layout.

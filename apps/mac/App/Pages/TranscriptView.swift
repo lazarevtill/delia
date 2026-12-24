@@ -1,7 +1,8 @@
 // The transcript with the follow rule (recording R34, R35): follow only from the bottom, keep the first visible line's
 // time and offset while reading, "Jump to live" returns, the final transcript keeps the position by time. In a ready
 // note the user names a speaker and fixes a line's words in place (note R19, R20), gives a speaker a name a summary engine
-// suggested with a click (summary R23), and highlights a line (marks R2). While Hide filler words is on, each line
+// suggested with a click (summary R23), makes two speakers one (note R19), and highlights a line (marks R2). The lines one
+// speaker says in a row read as one turn, in paragraphs (note R28). While Hide filler words is on, each line
 // is shown without its filler words and a line of nothing else is left out (fillers R2); an edit takes the saved words.
 // While the find bar is open, its matches are marked in the words shown, the current one apart, and the current one is
 // brought into view (note R26).
@@ -66,7 +67,7 @@ struct TranscriptView: View {
         let field = hexColor(mode.surface), outline = hexColor(contrast == .increased ? mode.text : mode.accent)
         let box = typed
         let actions = LineActions(edit: { id in if editingLine != id { finishOpenEdit() }; keepingPlace { editingLine = id } }, end: endEdit, typed: { (text: String) in box.text = text },
-                                  name: { naming = $0 }, rename: renameSpeaker,
+                                  name: { naming = $0 }, rename: renameSpeaker, merge: mergeSpeakers, undoMerge: undoMerge,
                                   register: { [ui = runtime.ui, noteID] kind, finish in ui.openEdits[kind + " " + noteID] = finish },
                                   play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) },
                                   mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) },
@@ -87,16 +88,21 @@ struct TranscriptView: View {
         // The lines highlighted, by id and start; none while the marks are not read, so no star shows (marks R2).
         let starred = markable ? runtime.marks.starred(noteID) : nil
         let suggestions = editable ? firstLineSuggestions(lines) : [:]
+        // Each speaker's lines in a row are one turn, by the words shown (note R28).
+        let starts = lineStarts(fillers.map { fillers in lines.map { var line = $0; line.text = withoutFillers(line.text, fillers: fillers); return line } } ?? lines,
+                                paragraphChars: runtime.library.paragraphChars)
+        let merged = editable ? runtime.ui.merged.flatMap { $0.note == noteID ? $0 : nil } : nil
         // The find bar's matches in this note's words, none while it is closed (note R26).
         let find = runtime.ui.find, found = find.noteID == noteID ? find.marks : [:], currentLine = find.noteID == noteID ? find.current?.line : nil
         let brand = runtime.mascot.colours.tokens.brand
         let tint = FindTint(match: hexColor(brand.peach), current: hexColor(brand.coral), text: hexColor(brand.eyes))
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(lines, id: \.id) { line in
-                    let speaker = names[line.speaker]
-                    LineRow(line: line, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0), editable: editable,
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(zip(lines, starts).enumerated()), id: \.element.0.id) { index, row in
+                    let (line, start) = row, speaker = names[line.speaker]
+                    LineRow(line: line, start: start, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0),
+                            others: naming == line.id ? model.speakers.filter { $0.id != line.speaker } : [], merged: merged?.line == line.id ? merged?.merge : nil, editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
                             suggestion: suggestions[line.id], found: found[line.id], opened: found[line.id] == nil ? 0 : openGeneration,
@@ -107,6 +113,8 @@ struct TranscriptView: View {
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
                             viewport.rowFrame(line.id, $0.frame)
                         }
+                        // Outside the measured frame, so the reader's place in a line stays when it comes to start a paragraph.
+                        .padding(.top, index == 0 ? 0 : start == .turn ? 14 : start == .paragraph ? 8 : 2)
                 }
                 if model.lines.isEmpty { Text(S.notesNoSpeech()).foregroundStyle(.secondary) }
             }
@@ -131,6 +139,7 @@ struct TranscriptView: View {
         // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
         .onChange(of: model.followRevision) {
             held.place = nil; revealing.line = nil // a reveal still open gives way to this restore (note R26)
+            if runtime.ui.merged?.note == noteID { runtime.ui.merged = nil } // its speakers are gone (note R19)
             if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
             viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
         }
@@ -255,6 +264,29 @@ struct TranscriptView: View {
         naming = nil
         let note = noteID, store = runtime.recording.store
         if name != speaker.name { change { try await store.renameSpeaker(note, speaker: speaker.id, to: name) } }
+    }
+    /// Same person as…: every line of `speaker`, whose name field `line` shows, is the other's (note R19). What was typed as the
+    /// name is dropped, as the other's stays.
+    private func mergeSpeakers(_ speaker: NoteSpeaker, _ into: String, _ line: String) {
+        naming = nil
+        let note = noteID, store = runtime.recording.store, ui = runtime.ui, library = runtime.library
+        change {
+            let (saved, merge) = try await store.mergeSpeakers(note, from: speaker.id, into: into, automatic: namedByDelia)
+            if library.selection == .note(note) { ui.merged = (note, line, merge); ui.announce(mergedText(merge)) }
+            return saved
+        }
+    }
+    /// Undo of the last merge, taken at the click; one that could not be saved can be undone again (note R19).
+    private func undoMerge() {
+        guard let last = runtime.ui.merged else { return }
+        let store = runtime.recording.store, ui = runtime.ui, library = runtime.library
+        ui.merged = nil
+        change {
+            do { return try await store.unmergeSpeakers(last.note, last.merge) } catch {
+                if !(error is NoteFileError), ui.merged == nil, library.selection == .note(last.note) { ui.merged = last }
+                throw error
+            }
+        }
     }
     /// One change of the user's, saved in the note saver's chain and shown in place, with the stamp taken before its save,
     /// so the reader stays where they are; a failure says so on the page.
@@ -383,6 +415,8 @@ struct TranscriptView: View {
 @MainActor final class LineActions {
     let edit: (String) -> Void, end: (NoteLine, String) -> Void, typed: (String) -> Void, name: (String?) -> Void
     let rename: (NoteSpeaker, String) -> Void
+    /// Makes a speaker one with the other of an id, asked from a line, and takes the last merge back (note R19).
+    let merge: (NoteSpeaker, String, String) -> Void, undoMerge: () -> Void
     /// Registers how an open field ends, or that it closed (`UIState.openEdits`).
     let register: (String, (@MainActor () -> Void)?) -> Void
     /// Plays from a time, and chooses a line for a clip or no longer (playback R2, R4).
@@ -393,9 +427,11 @@ struct TranscriptView: View {
     let words: (String, CGRect) -> Void
     init(edit: @escaping (String) -> Void, end: @escaping (NoteLine, String) -> Void, typed: @escaping (String) -> Void,
          name: @escaping (String?) -> Void, rename: @escaping (NoteSpeaker, String) -> Void,
+         merge: @escaping (NoteSpeaker, String, String) -> Void, undoMerge: @escaping () -> Void,
          register: @escaping (String, (@MainActor () -> Void)?) -> Void, play: @escaping (Int64) -> Void, choose: @escaping (String) -> Void,
          mark: @escaping (NoteLine) -> Void = { _ in }, words: @escaping (String, CGRect) -> Void = { _, _ in }) {
         self.edit = edit; self.end = end; self.typed = typed; self.name = name; self.rename = rename; self.register = register
+        self.merge = merge; self.undoMerge = undoMerge
         self.play = play; self.choose = choose; self.mark = mark; self.words = words
     }
 }
@@ -411,7 +447,8 @@ struct TranscriptView: View {
 @MainActor var transcriptScrollerMade: ((AnyObject) -> Void)?
 #endif
 
-/// One line: its time, its speaker in the note's colour, and its words, selectable and copyable, without their filler words
+/// One line: its speaker in the note's colour when it starts a turn, its time when it starts a paragraph and else while the
+/// pointer or the keyboard is on it (note R28), and its words, selectable and copyable, without their filler words
 /// while `fillers` holds them (fillers R2). In a ready note (note R19, R20) a click on the speaker opens Rename speaker, and
 /// Edit text in the right-click menu, the pencil shown at the line's end while the pointer is on it, or VoiceOver's action
 /// edits the words in place, the field holding them as saved, filler words too: Return or clicking away saves, Esc cancels.
@@ -421,10 +458,14 @@ struct TranscriptView: View {
 /// that row alone and the lazy stack keeps every other row's measured height.
 private struct LineRow: View, Equatable {
     let line: NoteLine
+    let start: LineStart
     /// The filler words the line is shown without, nil while they show.
     let fillers: [String]?
     let speaker: NoteSpeaker?
     let colour: Color
+    /// The note's other speakers, for Same person as…, given while this row names its speaker, and the merge asked from this
+    /// line, while it can be undone (note R19).
+    let others: [NoteSpeaker], merged: SpeakerMerge?
     let editable: Bool, editing: Bool, naming: Bool
     /// The note's recording is loaded, this line is being heard, and it is chosen for a clip (playback R2, R4).
     let playable: Bool, heard: Bool, chosen: Bool
@@ -445,8 +486,9 @@ private struct LineRow: View, Equatable {
     @State private var text = ""
     @State private var hadFocus = false
     @FocusState private var focused: Bool
+    @FocusState private var timeFocused: Bool
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
-        a.line == b.line && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
+        a.line == b.line && a.start == b.start && a.others == b.others && a.merged == b.merged && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
             && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.opened == b.opened && a.revealed == b.revealed && a.tint == b.tint
             && a.field == b.field && a.outline == b.outline
@@ -463,13 +505,22 @@ private struct LineRow: View, Equatable {
         #endif
         HStack(alignment: .top, spacing: 8) {
             let time = Text(clock).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                .opacity(start != .none || hovered || timeFocused ? 1 : 0)
             if playable {
-                Button { actions.play(line.startMs) } label: { time }.buttonStyle(.plain).help(S.playbackSeek(clock))
+                Button { actions.play(line.startMs) } label: { time }.buttonStyle(.plain).focused($timeFocused).help(S.playbackSeek(clock))
             } else { time }
             VStack(alignment: .leading, spacing: 2) {
-                speakerLabel
+                if start == .turn { speakerLabel }
+                if let merged {
+                    HStack(spacing: 6) {
+                        Text(mergedText(merged)).foregroundStyle(.secondary)
+                        Button(S.noteSpeakerUndo()) { actions.undoMerge() }.buttonStyle(.link)
+                    }
+                    .font(.caption)
+                }
                 words(shown, drawn)
             }
+            .popover(isPresented: nameShown(start != .turn), arrowEdge: .bottom) { nameField } // a line with no name of its own above it
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         // The line chosen for a clip, and the line being heard, on a tint of the outline's colour.
@@ -488,7 +539,7 @@ private struct LineRow: View, Equatable {
                 }
             }
         }
-        .onHover { hovered = (editable || marked != nil) && $0 }
+        .onHover { hovered = $0 }
         .modifier(LineMenu(editable: editable, edit: { actions.edit(line.id) }, rename: speaker.map { _ in { actions.name(line.id) } },
                            clip: playable ? (chosen ? S.playbackDeselect() : S.playbackSelect(), { actions.choose(line.id) }) : nil,
                            mark: marked != nil ? (highlight, { actions.mark(line) }) : nil))
@@ -508,6 +559,7 @@ private struct LineRow: View, Equatable {
             }
             if editable {
                 Button(S.noteSpeakerRename()) { actions.name(line.id) }
+                if let merged { Button(mergedText(merged) + " " + S.noteSpeakerUndo()) { actions.undoMerge() } }
                 Button(S.noteLineEdit()) { actions.edit(line.id) }
             }
         }
@@ -517,15 +569,21 @@ private struct LineRow: View, Equatable {
     }
     /// What the star does: highlight the line, or take its highlight off.
     private var highlight: String { marked == true ? S.notesUnhighlight() : S.notesHighlight() }
+    /// Rename speaker's field shows from this line, `here` on the view it hangs from.
+    private func nameShown(_ here: Bool) -> Binding<Bool> { Binding(get: { here && naming }, set: { if !$0 { actions.name(nil) } }) }
+    @ViewBuilder private var nameField: some View {
+        if let speaker {
+            SpeakerNameField(speaker: speaker, others: others, save: { actions.rename(speaker, $0) }, merge: { actions.merge(speaker, $0, line.id) },
+                             register: { actions.register("speaker", $0) })
+        }
+    }
     @ViewBuilder private var speakerLabel: some View {
         let label = Text(speaker?.name ?? line.speaker).font(.caption).bold().foregroundStyle(colour)
         if editable, let speaker {
             HStack(spacing: 6) {
                 Button { actions.name(line.id) } label: { label }
                     .buttonStyle(.plain).help(S.noteSpeakerRename())
-                    .popover(isPresented: Binding(get: { naming }, set: { if !$0 { actions.name(nil) } }), arrowEdge: .bottom) {
-                        SpeakerNameField(speaker: speaker, save: { actions.rename(speaker, $0) }, register: { actions.register("speaker", $0) })
-                    }
+                    .popover(isPresented: nameShown(true), arrowEdge: .bottom) { nameField }
                 // Summary R23: a name the engine suggests, a question until a click gives it, as a rename of note R19.
                 if let suggestion {
                     Button(S.noteSpeakerSuggestion(suggestion)) { actions.rename(speaker, suggestion) }
@@ -616,10 +674,13 @@ private struct LineMenu: ViewModifier {
 }
 
 /// Rename speaker's field: Return saves the name typed, or, when it is empty, the name Delia gives by itself; Esc or a
-/// click outside closes it unsaved. While it is open, Quit can end it as Return would.
+/// click outside closes it unsaved. While it is open, Quit can end it as Return would. For a speaker other than Me, Same person
+/// as… has the note's other speakers: choosing one gives them every line of this one.
 private struct SpeakerNameField: View {
     let speaker: NoteSpeaker
+    let others: [NoteSpeaker]
     let save: (String) -> Void
+    let merge: (String) -> Void
     let register: ((@MainActor () -> Void)?) -> Void
     @State private var name = ""
     /// The name as typed, recorded by the field's binding as each change is made, for Quit.
@@ -632,6 +693,9 @@ private struct SpeakerNameField: View {
                 .onSubmit { submit(name) }
             Text(S.noteSpeakerHint(automaticSpeakerName(speaker.id))).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if !speaker.isMe, !others.isEmpty {
+                Menu(S.noteSpeakerSame()) { ForEach(others, id: \.id) { other in Button(other.name) { merge(other.id) } } }
+            }
         }
         .frame(width: 240).padding(12)
         .onAppear {
@@ -669,6 +733,11 @@ func automaticSpeakerName(_ id: String) -> String {
     default: id.first == "p" ? Int(id.dropFirst()).map { S.notesSpeakerPerson(String($0)) } ?? id : id
     }
 }
+
+/// Note R19: whether Delia gave the speaker their name, in any of its languages, as a note keeps the one of its day.
+func namedByDelia(_ speaker: NoteSpeaker) -> Bool { S.each { automaticSpeakerName(speaker.id) }.contains(speaker.name) }
+/// Note R19: what the transcript says of a merge while it can be undone.
+func mergedText(_ merge: SpeakerMerge) -> String { S.noteSpeakerMerged(merge.gone.name, merge.into.name) }
 
 /// Note R26: the find bar at the top of the transcript: the field, the counter, Previous, Next and Close.
 struct FindBar: View {

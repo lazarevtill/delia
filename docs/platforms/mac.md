@@ -601,13 +601,13 @@ The app is accepted provisionally, as the transcription was: these owner checks 
 | A Focus that holds Delia's notifications back: no banner shows during it, and the notification is in Notification Center | PENDING |
 | The sidebar's search: ⌘K from Home, a note and My notes puts the cursor in it with its words selected; typed words list the notes, a title's first; Up, Down and Return open one, a click too; a question's Ask about this fills Home's Ask and sends nothing; Escape empties it; VoiceOver reads the list and the option Up or Down reaches | PENDING |
 | The sidebar's collections: each with its count, a click shows Notes filtered to it, Notes shows every note again; Add collection with Return makes one, a taken name says why, and Escape closes it | PENDING |
-
 | Meetings: with macOS Calendar connected, the calls recorded without a meeting are listed among the meetings, each with its length and Open note; Show earlier calls goes further back; Edit people under a call changes what its note's People shows | PENDING |
 | Meetings as Calendar: the month reads well in a narrow, a normal and a wide window and starts its week as the Mac does; a day picked with the mouse and with the keyboard lists its rows; Previous month, Next month and Today; VoiceOver reads each day with its meetings | PENDING |
 | The transcript as turns: a real call of three or more people reads well, each name once over a turn; a line's time, star and pencil show under the pointer, and Tab reaches a time | PENDING |
 | One person told apart as two: Same person as… in Rename speaker gives every line to the one chosen, Undo takes it back; a real long call has fewer false speakers than before the voice merge | PENDING |
 | Name the call: with Apple Intelligence, More's Name the call names a call the user had named; Rewrite summary renames a call only while its title is Delia's | PENDING |
 | A meeting's Brief lists the earlier calls by title and start before Send, with Apple Intelligence and with an engine on another computer | PENDING |
+
 ## Speech reference accuracy
 
 ### Retained engine acceptance

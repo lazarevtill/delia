@@ -364,7 +364,7 @@ public actor NoteStore {
             default: return nil
             }
         }
-        note.header.title = to; note.header.titleOwn = nil
+        note.header.title = to; note.header.titleOwn = true
         return try save(note)
     }
     /// The name the user gave a speaker of a ready note, for this note only (note R19); refused while the note records or
@@ -376,6 +376,23 @@ public actor NoteStore {
                 throw NoteFileError.invalid
             }
             note.body.speakers[index].name = name; note.body.edited = true
+        }
+    }
+    /// Two speakers of a ready note are one person (note R19): `from`'s lines go to `into`; `automatic` tells a name Delia gave.
+    /// With the note as saved, what Undo takes back.
+    public func mergeSpeakers(_ id: String, from: String, into: String, automatic: @Sendable (NoteSpeaker) -> Bool) throws -> (note: StoredNote, merge: SpeakerMerge) {
+        var note = try load(id)
+        guard note.header.status == .ready, let merge = DeliaCore.mergeSpeakers(&note.body, from: from, into: into, automatic: automatic) else {
+            throw NoteFileError.invalid
+        }
+        note.body.edited = true
+        return (try save(note), merge)
+    }
+    /// Undo of `merge` (note R19); refused with `invalid` once the note no longer has its speakers, as after a new transcript.
+    public func unmergeSpeakers(_ id: String, _ merge: SpeakerMerge) throws -> StoredNote {
+        try update(id) { note in
+            guard note.header.status == .ready, DeliaCore.unmergeSpeakers(&note.body, merge) else { throw NoteFileError.invalid }
+            note.body.edited = true
         }
     }
     /// The words the user fixed in one line of a ready note (note R20). Its id, speaker and times stay: nothing else in

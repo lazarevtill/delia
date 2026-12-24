@@ -14,9 +14,9 @@ import Testing
         try await Task.sleep(for: .milliseconds(20))
     }
 }
-/// Pumps the main queue until `done` holds or 20 s pass, so a loaded host only waits longer; the expectation after it
-/// reports what is missing.
-@MainActor private func until(_ done: () -> Bool) async throws {
+/// Pumps the main queue until `done` holds, or 20 s pass, which is a failure, so a loaded host only waits longer. `done` can act,
+/// as a click that is asked again until it lands: it is not asked again once it held.
+@MainActor private func until(sourceLocation: SourceLocation = #_sourceLocation, _ done: () -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(20)
     while !done() {
         guard ContinuousClock.now < deadline else { Issue.record("not reached in 20 s", sourceLocation: sourceLocation); return }
@@ -597,7 +597,7 @@ private func noon(_ day: Int) -> Date {
         try await until { viewport.pending == nil && viewport.requestedY == nil && viewport.firstVisibleID == target && viewport.anchor != nil }
         // No waiting for the rows around the reader to settle: the edit starts at once after the app's own scroll.
         try #require(viewport.firstVisibleID == target)
-        let before = viewport.anchor, generation = viewport.restoreGeneration, framesBefore = viewport.frames
+        let before = try #require(viewport.anchor, "the scroll to the line ended before the edit"), generation = viewport.restoreGeneration, framesBefore = viewport.frames
         let row = try #require(viewport.frames[target])
         #expect(row.height > 40, "the line wraps")
         writes.withLock { $0 = 0 }
@@ -620,20 +620,25 @@ private func noon(_ day: Int) -> Date {
         let laidOut = start.duration(to: .now)
         #expect(writes.withLock { $0 } == 1, "one save of the note")
         #expect(try await store.load(note.header.id).body.lines[middle].text == fixed)
-        #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target, "the reader stays on the line")
+        #expect(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && viewport.firstVisibleID == target,
+                "the reader stays on the line: from \(before) to \(String(describing: viewport.anchor)) on \(viewport.firstVisibleID ?? "none")")
         let restores = viewport.restoreGeneration - generation
         #expect(restores <= 3, "the place is restored as the field opens, closes and the words change, no more")
         let moved = viewport.frames.filter { id, frame in framesBefore[id].map { $0 != frame } ?? true }.count
         #expect(moved < 200, "only the rows the lazy stack holds lay out again, never the note's \(count)")
-        // Every row body evaluation during the edit: of the rows the lazy list held, only the edited one is evaluated again; a row
-        // it creates as the line shrinks is evaluated once.
-        let rows = Set(evaluated), held = Set(framesBefore.keys)
-        let again = rows.intersection(held).subtracting([target])
-        let twice = Dictionary(grouping: evaluated.filter { $0 != target }, by: { $0 }).filter { $0.value.count > 1 }
-        #expect(rows.contains(target) && again.isEmpty && twice.isEmpty, "only the edited row of the \(held.count) held is evaluated again")
+        // Every row body evaluation during the edit: of the rows the lazy list held, only the edited one is evaluated again. A row it
+        // creates as the line shrinks is evaluated once, but for some at the far end of those it makes ahead, below what is seen,
+        // which it can drop and make once more as the line's height changes: only ever among its last five.
+        let rows = Set(evaluated), held = Set(framesBefore.keys), number = { (id: String) in Int(id.dropFirst()) ?? 0 }
+        let again = rows.intersection(held).subtracting([target]), end = rows.map(number).sorted().suffix(5)
+        let twice = Dictionary(grouping: evaluated.filter { $0 != target }, by: number).filter { $0.value.count > 1 }.mapValues(\.count)
+        let lastSeen = try #require(viewport.frames.filter { $0.value.minY < viewport.visible.maxY }.keys.map(number).max())
+        #expect(rows.contains(target) && again.isEmpty, "only the edited row of the \(held.count) held is evaluated again")
+        #expect(twice.allSatisfy { line, times in times == 2 && end.contains(line) && line > lastSeen },
+                "made more than once, by line: \(twice); only twice, and only among the last made, \(Array(end)), below the last seen, \(lastSeen)")
         #expect(rows.count < 100, "the rows created are bounded by the lazy list's window, never the note's \(count)")
         print("EDIT-TIMING lines \(count) saveAndShowSeconds \(saved) layoutSeconds \(laidOut) rowsHeld \(held.count) rowsMoved \(moved) restores \(restores)",
-              "editedRowEvaluations \(evaluated.filter { $0 == target }.count) heldRowsEvaluatedAgain \(again.count) rowsCreated \(rows.subtracting(held).count)")
+              "editedRowEvaluations \(evaluated.filter { $0 == target }.count) heldRowsEvaluatedAgain \(again.count) rowsCreated \(rows.subtracting(held).count) twice \(twice.keys.sorted()) lastSeen \(lastSeen) lastMade \(end.last ?? 0)")
     }
 
     // spec: note R20: a correction still open when Transcribe Again is chosen is saved first, as Return would save it, so Cancel or
@@ -780,6 +785,64 @@ private func noon(_ day: Int) -> Date {
         })
         _ = try #require(toggle).perform(NSSelectorFromString("accessibilityPerformPress"))
         try await until { accessibilityNodes(window).contains { $0.label == S.insightsTimeline("Me") } }
+    }
+
+    // spec: note R28: the lines one speaker says in a row are one turn under their name once, in paragraphs: a line that goes on
+    // sits right under the one before, a paragraph after a sentence's end has a gap and a turn a wider one, with the name over it
+    @Test(.timeLimit(.minutes(1))) func aTurnShowsItsSpeakerOnceAndItsParagraphsApart() async throws {
+        let long = String(repeating: "We ship on Friday then. ", count: 20) // over `paragraphChars`, and a sentence's end
+        let who = [0, 0, 0, 1, 0]
+        let (runtime, window, _, dir) = try await page(10, at: nil, speakers: 2, start: { Int64($0 / 2 * 1000 + ($0 % 2 == who[$0 / 2] ? 0 : 500)) }) { line in
+            line % 2 != who[line / 2] ? "Um" : line == 2 ? long : "Line \(line)"
+        }
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        #expect(runtime.library.paragraphChars == 400)
+        // The filler lines between are hidden, so the lines shown are l0, l2 and l4 of Me, l7 of the other and l8 of Me.
+        let frames = { runtime.viewport.frames }
+        try await until { ["l0", "l2", "l4", "l7", "l8"].allSatisfy { frames()[$0] != nil } }
+        let rows = try ["l0", "l2", "l4", "l7", "l8"].map { try #require(frames()[$0]) }
+        #expect(zip(rows, rows.dropFirst()).map { ($1.minY - $0.maxY).rounded() } == [2, 8, 14, 14])
+        #expect(abs(rows[2].height - rows[0].height) > 8 && abs(rows[3].height - rows[0].height) < 1, "the name is over a turn's first line alone")
+        let labels = accessibilityNodes(window).map(\.label).filter { $0.hasPrefix("0:0") }
+        #expect(labels.contains("0:02, Me, Line 4") && labels.contains("0:03, Person 2, Line 7"), "VoiceOver reads each line with its speaker")
+    }
+
+    // spec: note R19: Rename speaker offers Same person as… for anyone but Me; merged, every line is the other's, the transcript
+    // says so where it was asked, and Undo takes it back there, through the row's own accessibility action
+    @Test(.timeLimit(.minutes(1))) func aSpeakerIsMadeOneWithAnotherAndUndone() async throws {
+        let (runtime, window, id, dir) = try await page(6, at: nil, speakers: 3)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let store = runtime.recording.store, model = runtime.transcription.transcript
+        func popover() -> NSWindow? { NSApp.windows.first { $0 !== window && $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        func offers() -> Bool { popover().map { UIRunCheckRules.shows(accessibilityNodes($0), S.noteSpeakerSame()) } ?? false }
+        #expect(performAccessibilityAction(window, label: "0:00, Person 2", action: S.noteSpeakerRename()))
+        try await until(offers)
+        #expect(offers())
+        popover()?.close()
+        #expect(performAccessibilityAction(window, label: "0:00, Me", action: S.noteSpeakerRename()))
+        try await until { popover().map { UIRunCheckRules.shows(accessibilityNodes($0), S.noteSpeakerHint(automaticSpeakerName("me"))) } ?? false }
+        #expect(!offers(), "Me is no one else")
+        popover()?.close()
+        // The merge as the menu's choice makes it: AppKit's own menu tracks the pointer, so no test opens it.
+        let stamp = try #require(model.stamp(id))
+        let (saved, merge) = try await store.mergeSpeakers(id, from: "p2", into: "p3", automatic: namedByDelia)
+        model.edited(saved, stamp: stamp)
+        runtime.ui.merged = (id, "l1", merge)
+        try await until { model.lines.first { $0.id == "l1" }?.speaker == "p3" && UIRunCheckRules.shows(accessibilityNodes(window), "0:00, Person 3, Line 1") }
+        #expect(mergedText(merge) == S.noteSpeakerMerged("Person 2", "Person 3"))
+        // Undo, said with the merge, on the line it was asked from.
+        try await until { performAccessibilityAction(window, label: "0:00, Person 3", action: mergedText(merge) + " " + S.noteSpeakerUndo()) }
+        try await until { model.speakers.count == 3 && runtime.ui.merged == nil && !runtime.saver.hasPending }
+        let back = try await store.load(id)
+        #expect(back.body.speakers.map(\.id) == ["me", "p2", "p3"] && back.body.lines.map(\.speaker) == ["me", "p2", "p3", "me", "p2", "p3"])
+    }
+
+    // spec: note R19: a name Delia gave counts as hers in any of her languages, so a merge gives such a speaker the other's name
+    @Test func aNameDeliaGaveInAnotherLanguageIsHers() {
+        let given = S.each { automaticSpeakerName("p2") }
+        #expect(Set(given).count > 1)
+        for name in given { #expect(namedByDelia(NoteSpeaker(id: "p2", name: name, color: 0, isMe: false)), "\(name)") }
+        #expect(!namedByDelia(NoteSpeaker(id: "p2", name: "Anna", color: 0, isMe: false)))
     }
 
     // spec: recording R34 fillers R2: the reader's line edited down to filler words alone goes from the transcript, and the
