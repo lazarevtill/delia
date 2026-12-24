@@ -1,11 +1,12 @@
 // Spec: docs/specs/summary.md
 // The automatic summary's queue on the Mac (R24 to R26): a note saved ready with consent in effect is sorted, then summarised
 // and named by `SummaryRunner.writeAuto`, one note at a time, in order. No timer and no poll: the queue moves only on its
-// admission events, a note published ready, the call ending (recording R45), a change of Settings, Apple's model's states and
-// Delia becoming active, the last two read only while the first note waits for the model. A call, Cancel, the Trash,
+// admission events, a note published ready, the call ending (recording R45), a change of Settings, the
+// states of the model on this Mac, Apple's or On this Mac's, and Delia becoming active, the last two read only while the first
+// note waits for it. A call, Cancel, the Trash,
 // the switch, a change that stops runs, Transcribe Again and Quit each win. Quit drops the queue and the pause, which live in
-// memory; the notes Apple's model still owes are kept in `settings.json` (`summaryAutoWaiting`) and wait again at the next
-// launch while it is the engine and writes by itself.
+// memory; the notes an engine that sends nothing, Apple's model or On this Mac, still owes are kept in `settings.json`
+// (`summaryAutoWaiting`) and wait again at the next launch while such an engine writes by itself.
 
 import AppKit
 import DeliaCore
@@ -42,7 +43,7 @@ enum AutoWait: Equatable { case call, queue }
     /// The note being admitted or written.
     var current: String? { active?.id }
     /// R24's Mac line: what holds note `id`, waiting while its engine writes by itself: a call while that engine writes on this
-    /// Mac, else a note before it or another note's run; nil for a note not waiting, while Apple's model cannot write yet, or
+    /// Mac, else a note before it or another note's run; nil for a note not waiting, while the model on this Mac cannot write yet, or
     /// for the first note held by anything else.
     func wait(_ id: String) -> AutoWait? {
         guard let index = waiting.firstIndex(of: id), let entry = entries[id], holds(entry.ticket),
@@ -62,15 +63,15 @@ enum AutoWait: Equatable { case call, queue }
     /// Each waiting note's ticket, its sorting and the runs it has left after a change meanwhile.
     @ObservationIgnored private var entries: [String: Entry] = [:]
     /// The note being admitted or written, its gate, the count of moves when it was admitted, why it was stopped first, whether
-    /// Apple's model writes it, and whether a stop that takes it off the queue came, also after a call's; observed, as a page's
+    /// a model on this Mac writes it, and whether a stop that takes it off the queue came, also after a call's; observed, as a page's
     /// `wait` reads it.
     private var active: (id: String, gate: RunGate, moves: Int, stop: AutoStop?, owed: Bool, left: Bool)?
-    /// Notes Apple's model answered busy, admitted only by an admission event after that answer (ruling 7).
+    /// Notes the model on this Mac answered busy, admitted only by an admission event after that answer (ruling 7).
     @ObservationIgnored private var busy: Set<String> = []
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var begun = false
-    /// R24: the notes Apple's model still owes as last kept, so the list is written only when it changes, and the count of
+    /// R24: the notes a model on this Mac still owes as last kept, so the list is written only when it changes, and the count of
     /// consent changes at Quit; a check launch neither reads nor writes the list.
     @ObservationIgnored private var kept: [String] = []
     @ObservationIgnored private var consentsAtQuit = 0
@@ -86,7 +87,7 @@ enum AutoWait: Equatable { case call, queue }
         self.runner = runner; self.engines = engines; self.templates = templates; self.collections = collections; self.store = store
         self.settings = settings; self.call = call; self.retries = retries; self.keeps = keeps
         runner.autoStopped = { [weak self] id, reason in self?.stopped(id, reason) }
-        // R24: the notes Apple's model owed at the last Quit wait again, first, in their order, a repeated one in its first
+        // R24: the notes a model on this Mac owed at the last Quit wait again, first, in their order, a repeated one in its first
         // place, with the consent in effect as Delia starts, so a change of it before they run drops them as it drops any
         // waiting note; with any other consent the list empties. A run skips one gone, not ready or with a summary by its turn.
         guard keeps else { return }
@@ -169,7 +170,7 @@ enum AutoWait: Equatable { case call, queue }
             ? AutoTicket(engine: chosen.id, base: chosen.base, model: chosen.model, consents: engines.consents)
             : AutoTicket(engine: nil, base: "", model: "", consents: engines.consents)
     }
-    /// R24: the notes Apple's model still owes, in their order: the one being admitted or written unless something but a call
+    /// R24: the notes a model on this Mac still owes, in their order: the one being admitted or written unless something but a call
     /// stopped it, then the waiting ones; saved only when they change. Quit leaves them as they were, until a change of consent
     /// after it empties them.
     private func keepOwed() {
@@ -217,7 +218,7 @@ enum AutoWait: Equatable { case call, queue }
         (runner.taken[id] ?? (try? engines.snapshot().get()))?.onThisMac == true
     }
     /// Ruling 10: the first note is admitted only while the queue is open, nothing is paused, its ticket holds, no call
-    /// is in the way of an engine on this Mac, it is not marked busy and Apple's model, when it is the engine, is ready.
+    /// is in the way of an engine on this Mac, it is not marked busy and the model on this Mac, when one is the engine, is ready.
     private func pump() {
         defer { keepOwed() }
         while active == nil, opened, !closed, paused == nil, let id = waiting.first {
@@ -299,7 +300,7 @@ enum AutoWait: Equatable { case call, queue }
         entries = [:]; waiting = []; busy = []
         listen(false)
     }
-    /// Ruling 7: Apple's model's states, and Delia becoming active, while the first note waits for the model: a state that
+    /// Ruling 7: the states of the model on this Mac, and Delia becoming active, while the first note waits for the model: a state that
     /// can write, or for a `busy` note any value after a reading's first, which is no change, and Delia becoming active are
     /// admission events.
     private func listen(_ on: Bool, busy: Bool = false) {
