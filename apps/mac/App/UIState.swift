@@ -25,6 +25,8 @@ import SwiftUI
     let find = TranscriptFind()
     /// The line a time last showed in its note's transcript, marked there while no line is heard (summary R22).
     var shownLine: (note: String, line: String)?
+    /// The Meetings page shows its month in place of its list, until Quit (calendar R16).
+    var meetingsMonth = false
     /// The summary template the user chose on each note's page, kept while the window lives (summary R16).
     var pickedTemplates: [String: PickedTemplate] = [:]
     /// Note `id`'s choice, for its Summary in either layout.
