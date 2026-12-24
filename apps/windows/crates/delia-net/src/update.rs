@@ -95,7 +95,12 @@ fn bytes(hex: &str) -> Option<Vec<u8>> {
         .map(|c| c.to_digit(16).map(|d| d as u8))
         .collect();
     let digits = digits.filter(|d| d.len() % 2 == 0)?;
-    Some(digits.chunks(2).map(|pair| pair[0] << 4 | pair[1]).collect())
+    Some(
+        digits
+            .chunks(2)
+            .map(|pair| pair[0] << 4 | pair[1])
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -138,15 +143,14 @@ mod tests {
         let fixture = fixture();
         for case in &fixture.lists {
             let read = Release::read(case.list.to_string().as_bytes(), &fixture.public_key);
-            assert_eq!(
-                read.map(|r| r.version),
-                case.version,
-                "{}",
-                case.name
-            );
+            assert_eq!(read.map(|r| r.version), case.version, "{}", case.name);
         }
         let good = fixture.lists[0].list.to_string();
-        assert_eq!(Release::read(good.as_bytes(), ""), None, "a build with no key");
+        assert_eq!(
+            Release::read(good.as_bytes(), ""),
+            None,
+            "a build with no key"
+        );
         assert_eq!(Release::read(b"<html>", &fixture.public_key), None);
     }
 

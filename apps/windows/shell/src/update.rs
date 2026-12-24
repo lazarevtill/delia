@@ -58,8 +58,13 @@ pub enum Phase {
     Idle,
     Checking,
     Current,
-    Downloading { version: String, percent: u64 },
-    Ready { version: String },
+    Downloading {
+        version: String,
+        percent: u64,
+    },
+    Ready {
+        version: String,
+    },
     Failed,
 }
 
@@ -95,7 +100,11 @@ fn staged(dir: &Path, running: &str, key: &str) -> Option<(Release, PathBuf)> {
     let whole = || {
         let mut hasher = Sha256::new();
         io::copy(&mut fs::File::open(&file)?, &mut hasher)?;
-        let hash: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let hash: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         io::Result::Ok(hash.eq_ignore_ascii_case(&release.sha256))
     };
     (release.newer_than(running) && whole().unwrap_or(false)).then_some((release, file))
@@ -107,7 +116,7 @@ fn due(dir: &Path, running: &str, key: &str) -> Option<PathBuf> {
     let Some((release, file)) = staged(dir, running, key) else {
         // A download still under way has its `.part` and no list, and is kept to go on from.
         if dir.join(LIST).exists() {
-            let _ = fs::remove_dir_all(dir);
+            clear(dir);
         }
         return None;
     };
@@ -118,6 +127,21 @@ fn due(dir: &Path, running: &str, key: &str) -> Option<PathBuf> {
     // Without the mark on disk the install could repeat at every launch, so it does not run.
     fs::write(&tried, &release.version).ok()?;
     Some(file)
+}
+
+/// R3: deletes what an update left. The installer that started this launch may still be ending, and its file held: the
+/// list then stays, so the next launch deletes the rest.
+fn clear(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let held = entries
+        .flatten()
+        .filter(|entry| entry.file_name() != LIST)
+        .any(|entry| fs::remove_file(entry.path()).is_err());
+    if !held {
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 /// R3, R4: the installer's options: silent at a launch at login, else its small progress window; then Delia again, in
@@ -178,7 +202,12 @@ pub(crate) fn start(app: &AppHandle) {
 fn follow(app: &AppHandle, server: &str, woken: &Receiver<bool>) {
     let mut asked = false;
     loop {
-        let auto = app.state::<NotesState>().settings.lock().unwrap().auto_update;
+        let auto = app
+            .state::<NotesState>()
+            .settings
+            .lock()
+            .unwrap()
+            .auto_update;
         let done = !(asked || auto) || look(app, server, asked);
         let wait = if done {
             CONFIG.check_hours * 60
@@ -338,9 +367,10 @@ mod tests {
     }
 
     fn case(name: &str) -> Case {
-        let fixture: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../shared/fixtures/updates/staged.json"))
-                .unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/updates/staged.json"
+        ))
+        .unwrap();
         let dir = std::env::temp_dir().join(format!("delia-update-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -379,6 +409,24 @@ mod tests {
         fs::write(c.dir.join(&c.file), "another one!").unwrap();
         assert_eq!(due(&c.dir, "0.3.0", &c.key), None);
         assert!(!c.dir.join(TRIED).exists());
+    }
+
+    // spec: updates R3
+    #[cfg(windows)]
+    #[test]
+    fn an_installer_still_ending_is_deleted_at_a_later_launch() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = case("held");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(c.dir.join(&c.file))
+            .unwrap();
+        assert_eq!(due(&c.dir, "0.4.0", &c.key), None);
+        assert!(c.dir.join(&c.file).exists());
+        drop(held);
+        assert_eq!(due(&c.dir, "0.4.0", &c.key), None);
+        assert!(!c.dir.exists());
     }
 
     // spec: updates R3
