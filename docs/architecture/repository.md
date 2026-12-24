@@ -70,10 +70,12 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 
 `.github/workflows/shared.yml` runs Python checks on pull requests or manual dispatch. `.github/workflows/windows.yml` runs Windows checks only on manual dispatch. `.github/workflows/linux.yml` runs the Linux checks on pull requests or manual dispatch. No workflow publishes a release. There is no Mac workflow, updater or signing/notarization automation. `tools/release.py` gives a Windows version out by hand through the update server of `tools/updates/` ([Give a version out](../operations/updates.md)). [CI](../operations/ci.md).
 
+`site/` is the website: the page in `site/public/`, the Worker that serves it and its tests, which `tools/tests/test_site.py` runs ([The website](../operations/site.md)). No app reads it.
+
 `plans/` holds the approved designs and the open plans; [its README](../../plans/README.md) lists them, and they are not current-state docs. In code comments and docs, "design 6.2" means section 6.2 of `plans/delia-design.md`, and "Mac design 4" or "Mac design §7" that section of `plans/delia-mac-design.md`.
 
 `AGENTS.md` defines contributor rules; `CLAUDE.md` points to it. The root [README](../../README.md) describes the apps. [The documentation index](../README.md) is generated. `NOTICE.md` is generated from the four attribution manifests, including `models-mac.json`; `LICENSE` holds the MIT license. `.gitattributes` sets LF text endings and `.gitignore` excludes build output and local files. One of those local folders is `_prive/`: check launches write their data and reports there, hardware and bench runs their measurement artifacts, and downloaded test inputs are kept there. A `_prive/` path the docs cite exists only on the machine that made it; a checkout does not have it.
 
 ## Source reference
 
-The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/McpHelper`, `apps/mac/AppTests`, `apps/mac/Tests`, `apps/mac/Packages`, `apps/mac/scripts`, `shared/`, `tools/`, `.github/` and `plans/`.
+The source and support files in `apps/windows`, `apps/mac/App`, `apps/mac/McpHelper`, `apps/mac/AppTests`, `apps/mac/Tests`, `apps/mac/Packages`, `apps/mac/scripts`, `shared/`, `site/`, `tools/`, `.github/` and `plans/`.
