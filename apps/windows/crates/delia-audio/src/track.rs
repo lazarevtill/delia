@@ -225,6 +225,9 @@ pub struct Track {
     opened_at: Duration,
     /// Note R29: when the open device was first seen failed.
     failed_at: Option<Duration>,
+    /// Note R29: the pauses so far, from and to, the one going on without an end: what a closing device drops after the
+    /// click is not lost.
+    pauses: Vec<(Duration, Duration)>,
 }
 
 impl Track {
@@ -301,6 +304,7 @@ impl Track {
             away: None,
             opened_at: Duration::ZERO,
             failed_at: None,
+            pauses: Vec::new(),
         })
     }
 
@@ -451,10 +455,15 @@ impl Track {
     /// Note R29: the places where this source lost sound, of a recording that ends at `end` on the timeline.
     pub fn losses(&self, end: Duration) -> Vec<Loss> {
         let ms = |at: Duration| at.as_millis() as u64;
-        let lost: Vec<(u64, u64)> = lock(&self.lost)
-            .iter()
-            .map(|(from, to)| (ms(*from), ms(*to)))
-            .collect();
+        let mut lost = lock(&self.lost).clone();
+        for &(paused, resumed) in &self.pauses {
+            lost = lost
+                .into_iter()
+                .flat_map(|(from, to)| [(from, to.min(paused)), (from.max(resumed), to)])
+                .filter(|(from, to)| from < to)
+                .collect();
+        }
+        let lost: Vec<(u64, u64)> = lost.iter().map(|(from, to)| (ms(*from), ms(*to))).collect();
         let config = config();
         places(
             self.source.kind(),
@@ -624,6 +633,7 @@ impl Track {
             return false;
         }
         self.paused = true;
+        self.pauses.push((at, Duration::MAX));
         self.close();
         if let Some(writer) = &self.writer {
             // Queued after everything the closed capture delivered, as Stop's marker is; then the writer parks.
@@ -652,6 +662,9 @@ impl Track {
             writer.thread().unpark();
         }
         let asked = self.origin.elapsed();
+        if let Some(pause) = self.pauses.last_mut() {
+            pause.1 = asked;
+        }
         self.open(device);
         if !self.connected {
             self.away = Some(asked);
@@ -743,9 +756,7 @@ fn spawn_writer(
                                 .map(|[from, to]| (*from.max(&written), *to.min(&at)));
                             lock(&channel.lost).extend(gone.filter(|(from, to)| from < to));
                         }
-                        // What a closing capture dropped after the click is the pause's, not the next stretch's.
-                        let ended = matches!(packet, Packet::End(_));
-                        lost.retain(|[_, to]| !ended && *to > at);
+                        lost.retain(|[_, to]| *to > at);
                     }
                     let written = match packet {
                         Packet::Audio(at) => channel.push_at(&chunk, at),
@@ -1777,7 +1788,6 @@ mod tests {
         ring.interrupt();
         ring.push(&[0.1; 4_800], ms(20_000)); // dropped, and the sound since the last one with it
         ring.push(&[0.1; 4_800], ms(30_000)); // dropped, after idle
-        ring.push(&[0.1; 4_800], ms(40_100)); // dropped after the click on Pause, while the device closes
         assert!(ring.end(ms(40_000)));
         let channel = Channel::new(&path).unwrap();
         let lost = Arc::clone(&channel.lost);
@@ -1798,6 +1808,28 @@ mod tests {
         lost.sort();
         let want = [(10_000, 20_300), (30_000, 30_300)];
         assert_eq!(lost, want.map(|(from, to)| (ms(from), ms(to))));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. What a closing device drops after the click on Pause is not lost; what drops after Resume is, even
+    // when the writer has not come to the Pause yet.
+    #[test]
+    fn sound_dropped_in_a_pause_is_not_lost_and_after_it_is() {
+        let path = temp_path("lost-pause.wav");
+        let ms = Duration::from_millis;
+        let origin = Instant::now() - ms(25_000);
+        let mut track = Track::new(Source::System, origin, &path).unwrap();
+        track.ring.push(&[0.1; 1600], Duration::ZERO);
+        // 10 s, more than the ring holds: dropped.
+        track.ring.push(&vec![0.1; 160_000], ms(10_100));
+        track.ring.push(&vec![0.1; 160_000], ms(30_000));
+        assert!(track.pause_at(ms(10_000)));
+        assert!(track.resume_on(None)); // at 25 s
+        track.away = None; // as if a device had opened
+        track.stop_at(ms(60_000));
+        let losses = track.losses(ms(60_000));
+        let got: Vec<_> = losses.iter().map(|l| (l.start_ms, l.length_ms)).collect();
+        assert_eq!(got, [(30_000, 10_000)]);
         std::fs::remove_file(path).unwrap();
     }
 
