@@ -706,9 +706,9 @@ export const S = {
     return pick(en, ru, es);
   },
   notesLosses(a0: string): string {
-    const en = "{0}: sound is missing at";
-    const ru = "{0}: звук пропал в моменты";
-    const es = "{0}: falta sonido en";
+    const en = "{0}: audio is missing at";
+    const ru = "{0}: пропуски в записи";
+    const es = "{0}: falta audio en";
     return fill(pick(en, ru, es), [a0]);
   },
   notesLossesPlace(a0: string, a1: string): string {

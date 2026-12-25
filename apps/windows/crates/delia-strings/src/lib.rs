@@ -847,9 +847,9 @@ pub mod s {
     }
 
     pub fn notes_losses(a0: &str) -> String {
-        let en = "{0}: sound is missing at";
-        let ru = "{0}: звук пропал в моменты";
-        let es = "{0}: falta sonido en";
+        let en = "{0}: audio is missing at";
+        let ru = "{0}: пропуски в записи";
+        let es = "{0}: falta audio en";
         fill(pick(en, ru, es), &[a0])
     }
 

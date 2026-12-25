@@ -909,9 +909,9 @@
       ]
     },
     "notes.losses": {
-      "en": "{0}: sound is missing at",
-      "ru": "{0}: звук пропал в моменты",
-      "es": "{0}: falta sonido en",
+      "en": "{0}: audio is missing at",
+      "ru": "{0}: пропуски в записи",
+      "es": "{0}: falta audio en",
       "platforms": [
         "windows"
       ]
