@@ -81,6 +81,8 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #315 | The website offers the Windows download (`OFFER_DOWNLOAD`), and the README and the docs say Windows 0.4.0 is out. No app file, string, setting or fixture changed. | Nothing. When a Mac build is given out, change its row in `README.md` and in `site/public/index.html`. |
+| #314 | `publicKey` in `shared/config/updates.json`: from 0.4.0 on, Windows builds update themselves. | Nothing: the Mac does not read it. |
 | #313 | The server has one address: its `workers.dev` one is off. `release.py publish` says which Cloudflare login it takes. | Nothing. |
 | #312 | Note R29: `losses.json` beside the note, where each source lost sound, shown in the header in place of the warnings that sound may be missing; `shared/fixtures/losses/`, `lossJoinMs` and `lossMinMs` in `recording.json`, strings `notes.losses*` for Windows | Nothing yet: `losses` is pending for the Mac in `shared/fixtures/pending.json`. |
 | #311 | A task's check box in a written summary stands 8 px from its text; it touched it. | Nothing, unless the Mac's own check boxes touch theirs. |

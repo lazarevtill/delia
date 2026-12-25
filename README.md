@@ -31,23 +31,20 @@ It works on your own computer, without inviting a recording bot into the meeting
 
 ## Get Delia
 
-**Delia is open source and currently in active development.** There are no
-publicly published installers yet. The source code and build instructions are
-available for people who want to try a development build.
+**Delia for Windows is out.** The installer is on Delia's website. On a Mac or on
+Linux, build her from the source for now. Delia is open source and in active
+development.
 
-- [Public releases](https://github.com/lazarevtill/delia/releases) — the place to
-  check for future installers.
-- [Build from source](docs/development/getting-started.md) — for developers.
+| Your computer | What it needs | How to get Delia |
+| --- | --- | --- |
+| **Windows** | Windows 11, build 22000 or later, on a 64-bit Intel or AMD PC | The installer from the website, or [build it](docs/development/getting-started.md) |
+| **Mac** | macOS 26 or later, with an Apple Silicon chip | [Build it](docs/platforms/mac.md) |
+| **Linux** | x86_64 or ARM64, with glibc 2.39 or newer, or the GNOME 51 Flatpak | [Build it](docs/platforms/linux.md); [package formats and tested configurations](docs/platforms/linux.md#packages-and-compatibility) |
 
-| Your computer | Current development target |
-| --- | --- |
-| **Windows** | Windows 11, build 22000 or later; documented x64 build |
-| **Mac** | macOS 26 or later, with an Apple Silicon chip |
-| **Linux** | x86_64 or ARM64; [supported package formats and tested configurations](docs/platforms/linux.md#packages-and-compatibility) |
-
-Linux native packages require glibc 2.39 or newer; the Flatpak build uses GNOME 51.
-Platform and hardware qualification differs. The table describes development
-targets, not the availability of an installer or certification of every device.
+The Windows installer isn't signed yet, so Windows warns about an unknown publisher
+the first time: choose **More info**, then **Run anyway**. It needs no administrator
+rights. After that, Delia looks for a newer version once a day and installs it the
+next time she starts; you can turn that off in Settings.
 
 ## What you can do
 
@@ -96,7 +93,7 @@ was actually said rather than trusting a generated summary on its own.
 
 ## Your first meeting
 
-Once you have a development build or, when available, a released installer:
+Once Delia is installed, or built from source:
 
 1. Open Delia. Follow the first-run guidance and allow the microphone and
    computer-audio permissions you need. Speech models download during setup;
@@ -124,8 +121,8 @@ Delia is designed to keep your conversations close to home.
   transcript and note text when you request an answer or summary, and can receive
   it automatically when a note is ready while automatic summaries are enabled.
   Check the chosen destination in Settings before using it.
-- **Optional connections:** model downloads and calendar connections require a
-  network; a configured webhook sends note content on your action. An AI app
+- **Optional connections:** model downloads, the update check and calendar
+  connections require a network; a configured webhook sends note content on your action. An AI app
   you connect to Delia can independently send data to its provider.
 - **No telemetry or analytics** in the app's documented network behavior.
 

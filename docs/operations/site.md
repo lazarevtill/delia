@@ -7,7 +7,7 @@ The site is static: `site/public/` holds the page, its style, its script, one fo
 ## What it says
 
 - **Only what is true on `main`.** A changed feature, platform or destination of data changes the page in the same pull request, as it changes the docs.
-- **The download is the owner's switch.** The page says there is no installer until `OFFER_DOWNLOAD` in `site/wrangler.jsonc` is `yes` and a version was given out ([Give a version out](updates.md)). Then it names the version and links `/download`. Turn it on once the installer is ready for anyone ([the plan](../../plans/2026-12-24-first-public-release.md)). `/download` itself works from the first version on.
+- **The download is the owner's switch.** With `OFFER_DOWNLOAD` in `site/wrangler.jsonc` at `yes`, as it is, the page names the newest Windows version given out ([Give a version out](updates.md)) and links `/download`; a new version needs no deploy. With any other value, or before the first version, it says there is no installer. `/download` itself works either way.
 - **The call at the top is made up.** It plays once by itself, unless the system asks for less motion. Its button stops it and plays it again.
 - **The window's picture** is the Windows app's own page with made-up calls, `site/public/img/`, light and dark. Take it again when the Notes page changes.
 

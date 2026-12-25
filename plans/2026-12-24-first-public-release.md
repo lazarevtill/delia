@@ -1,19 +1,20 @@
 # First public release
 
-**Status:** open. Delia has source builds and package tooling; no public GitHub
-release or tag is published at the time of this plan. Do not add download buttons
+**Status:** open. Windows 0.4.0 is given out from Delia's own server, tagged `v0.4.0`,
+and by the owner's decision the website offers it to everyone, unsigned. The Mac and
+Linux are source builds. The checks below are still owed. Do not add download buttons
 for unverified artifacts, and do not present planned or source-only capabilities
 as shipped.
 
 The user journey to prove is simple: find Delia, understand privacy, download a
 supported package, install normally, record a short consented or synthetic call,
-find the resulting note, and export it. The [README](../README.md) separates
-current source availability from future published installers.
+find the resulting note, and export it. The [README](../README.md) says
+which systems have an installer.
 
-## Before publishing
+## Checks
 
-- [ ] Choose the exact first release version and only the platforms/architectures
-  with the necessary native checks. Document unsupported devices honestly.
+- [x] Choose the exact first release version and only the platforms/architectures
+  with the necessary native checks: 0.4.0, Windows on x64.
 - [ ] Build packages from the reviewed commit using [Build](../docs/operations/build.md).
   Verify contents, license notices and expected version, and run applicable
   [hardware tests](../docs/development/hardware-tests.md) and owner checks.
@@ -35,9 +36,9 @@ current source availability from future published installers.
   Settings privacy/destination controls. Never use mockups as evidence of shipping.
 - [ ] Prepare plain-language release notes, minimum OS requirements and exact
   installer names, known limitations, troubleshooting and checksums.
-- [ ] Obtain owner approval for the exact published packages and tag. Publish only
-  approved verified builds and validate all release links. Then update the README
-  availability section to direct, platform-specific downloads.
+- [x] Obtain owner approval for the exact published package and tag, and validate the
+  download: 0.4.0 for Windows.
+- [ ] Link the download from the README.
 
 ## What counts as ready
 

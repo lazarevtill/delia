@@ -21,7 +21,7 @@ The server is finished. Deploy the files of one commit on `main` unchanged, reco
 | Settings | `site/wrangler.jsonc`, the source for the names and values below |
 | `ASSETS` | the files of `site/public/`, with `404-page` for what is not found; the Worker runs first for `/`, `/download`, `/download/*` and `/updates/*` |
 | `RELEASES` | the R2 bucket `delia-releases`, private, with no public address of its own, protected from deletion |
-| `OFFER_DOWNLOAD` | `no`. `yes` shows the Windows download on the page, for everyone; the owner decides when |
+| `OFFER_DOWNLOAD` | `yes`: the page shows the Windows download, for everyone, once a version was given out. Any other value hides it; the owner decides |
 
 - **The address is for good.** The address and `/updates` are built into every installer, and an installed Delia asks no other.
 - **No second address.** The Worker's `workers.dev` address and its preview addresses are off. Without an own domain, set `workers_dev` to `true` in `site/wrangler.jsonc`.
@@ -43,21 +43,21 @@ Whoever hosts the server never makes, asks for or stores a signing key, never wr
 
 ## Check it
 
-Before the first version there is no list, so use a test file `files/test.exe` in the bucket, of about 1 MB, and delete it afterwards. Send `User-Agent: Delia` to `/updates/`.
+The files of a version are the owner's, so use a test file of your own, `files/test.exe` in the bucket, of about 1 MB, and delete it afterwards. Send `User-Agent: Delia` to `/updates/`.
 
 | Request | Answer |
 |---|---|
-| `GET /` | 200, `Cache-Control: no-cache`, the `Content-Security-Policy` of `site/public/_headers`, no `Set-Cookie` |
-| the page's HTML | `site/public/index.html`, but for the address in `og:image` and one added canonical link |
+| `GET /` | 200, once a version was given out with its number and the Windows download, `Cache-Control: no-cache`, the `Content-Security-Policy` of `site/public/_headers`, no `Set-Cookie` |
+| the page's HTML | `site/public/index.html`, but for the address in `og:image`, one added canonical link and, once a version was given out, the parts marked `data-released` in place of those marked `data-unreleased` |
 | `GET /fonts/google-sans-flex-rounded.woff2` | 200, `immutable` |
 | `GET /nope` | 404, the page of `site/public/404.html` |
-| `GET /updates/latest.json`, `GET /updates/latest-mac.json` | 404, `text/plain`, until the first version for Windows and for the Mac |
+| `GET /updates/latest.json`, `GET /updates/latest-mac.json` | the newest version's list; 404, `text/plain`, until the first version for that system |
 | `GET /updates/files/test.exe` | 200, the same SHA-256 as the file |
 | the same with `Range: bytes=1000-` | 206, `Content-Range`, the bytes from 1000 on |
 | `HEAD /updates/files/test.exe` | 200, `Content-Length`, no body |
 | `PUT /updates/latest.json` | 405 |
 | `GET /updates/anything-else` | 404, `text/plain` |
-| `GET /download`, `GET /download/mac` | 404, `text/plain`, until the first version for each |
+| `GET /download`, `GET /download/mac` | 302 to the newest installer under `/updates/files/`; 404, `text/plain`, until the first version for that system |
 
 Open the website once, light and dark: the browser's console shows no error.
 
@@ -66,7 +66,6 @@ Open the website once, light and dark: the browser's console shows no error.
 - the commit deployed and the answers above
 - each zone setting that was changed or stands in the way
 - how the owner loads the two token values for one session in PowerShell, without printing them
-- the change that sets `OFFER_DOWNLOAD` to `yes`
 
 The owner's next steps are [Windows, once](updates.md#windows-once) and [Mac, once](updates.md#mac-once).
 
