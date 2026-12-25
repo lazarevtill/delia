@@ -411,6 +411,34 @@ impl Track {
         self.last_attempt = Instant::now();
     }
 
+    /// Note R29: since when the open device records nothing, once it failed or is closed for another. A microphone sends
+    /// all the time: since its last packet, or since it opened when it sent none. The computer's sound sends nothing
+    /// while nothing plays: since its device was seen failed, or now.
+    fn last_heard(&self) -> Duration {
+        let now = self.origin.elapsed();
+        match self.source {
+            Source::Microphone => Duration::from_millis(self.arrived.load(Ordering::Relaxed))
+                .max(self.opened_at)
+                .min(now),
+            Source::System => self.failed_at.unwrap_or(now),
+        }
+    }
+
+    /// Whether the open device failed: its stream ended, or its microphone stopped sending.
+    fn failed(&self) -> bool {
+        self.capture.as_ref().is_some_and(|c| c.error().is_some()) || self.stalled()
+    }
+
+    /// Note R29: closes the device at a Pause or at Stop; one that failed and was not reopened yet lost sound until then.
+    fn close(&mut self) {
+        if self.capture.is_some() && self.failed() {
+            self.away = Some(self.last_heard());
+        }
+        self.failed_at = None;
+        self.capture = None;
+        self.connected = false;
+    }
+
     /// Note R29: the source records again at `at`, or its WAV ends there: what it missed since it went away is lost.
     fn back(&mut self, at: Duration) {
         if let Some(from) = self.away.take() {
@@ -484,7 +512,7 @@ impl Track {
             return;
         }
         let (current_id, current) = look();
-        let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some()) || self.stalled();
+        let failed = self.failed();
         if failed && self.failed_at.is_none() {
             self.failed_at = Some(self.origin.elapsed());
         }
@@ -511,19 +539,8 @@ impl Track {
         ) && (chose || self.last_attempt.elapsed() >= wait)
         {
             let had = self.capture.take().is_some();
-            // Note R29: a microphone sends all the time, so it was away since its last packet, or since it opened when it
-            // sent none; the computer's sound
-            // sends nothing while nothing plays, so it was away since its device was seen failed, or closed here.
             if had {
-                let now = self.origin.elapsed();
-                self.away = Some(match self.source {
-                    Source::Microphone => {
-                        Duration::from_millis(self.arrived.load(Ordering::Relaxed))
-                            .max(self.opened_at)
-                            .min(now)
-                    }
-                    Source::System => self.failed_at.unwrap_or(now),
-                });
+                self.away = Some(self.last_heard());
             }
             self.failed_at = None;
             self.open(current);
@@ -601,19 +618,17 @@ impl Track {
     /// R36: closes the device. `at`, read before it closes, is where the WAV ends until Resume, cut back or padded as
     /// at Stop (R13). Answers whether it paused: a paused or stopped track changes nothing.
     pub fn pause_at(&mut self, at: Duration) -> bool {
-        let Some(writer) = &self.writer else {
-            return false;
-        };
-        if self.paused {
+        if self.writer.is_none() || self.paused {
             return false;
         }
         self.paused = true;
-        self.capture = None;
-        self.connected = false;
-        // Queued after everything the closed capture delivered, as Stop's marker is; then the writer parks.
-        queue(&self.ring, writer, |ring| ring.end(at));
-        self.writer_parked.store(true, Ordering::Release);
-        writer.thread().unpark();
+        self.close();
+        if let Some(writer) = &self.writer {
+            // Queued after everything the closed capture delivered, as Stop's marker is; then the writer parks.
+            queue(&self.ring, writer, |ring| ring.end(at));
+            self.writer_parked.store(true, Ordering::Release);
+            writer.thread().unpark();
+        }
         self.back(at);
         true
     }
@@ -658,8 +673,7 @@ impl Track {
     /// Closes the device, waits for the queue to drain, pads the WAV to `at` on the recording's timeline and finishes
     /// it. Calling it again only reports.
     pub fn stop_at(&mut self, at: Duration) -> TrackStatus {
-        self.capture = None;
-        self.connected = false;
+        self.close();
         self.back(at);
         if let Some(writer) = self.writer.take() {
             // R13: the end marker ends the WAV exactly at the stop time (`Channel::end_at`). Queued after everything
@@ -1765,6 +1779,30 @@ mod tests {
         assert_eq!(lost(ms(40_000)), [(12_000, 9_000)]);
         assert_eq!(lost(ms(13_000)), [(12_000, 1_000)], "cut at the call's end");
         std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. A device that failed too shortly before a Pause or a Stop to be opened again.
+    #[test]
+    fn a_device_that_failed_just_before_the_end_lost_sound_until_it() {
+        let ms = Duration::from_millis;
+        for pause in [true, false] {
+            let path = temp_path("failed-end.wav");
+            let origin = Instant::now() - ms(20_000);
+            let mut track = Track::new(Source::Microphone, origin, &path).unwrap();
+            track.capture = Some(Capture::recording("headset"));
+            track.opened = Some("headset".into());
+            track.connected = true;
+            track.arrived.store(18_000, Ordering::Relaxed);
+            track.overdue = 2;
+            if pause {
+                track.pause_at(ms(19_000));
+            }
+            track.stop_at(ms(19_000));
+            let losses = track.losses(ms(19_000));
+            let got: Vec<_> = losses.iter().map(|l| (l.start_ms, l.length_ms)).collect();
+            assert_eq!(got, [(18_000, 1_000)], "pause {pause}");
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     // spec: note R29. A microphone opened again by a Resume that then sends nothing lost sound since the Resume, not
