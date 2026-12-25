@@ -846,6 +846,27 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_losses(a0: &str) -> String {
+        let en = "{0}: sound is missing at";
+        let ru = "{0}: звук пропал в моменты";
+        let es = "{0}: falta sonido en";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn notes_losses_place(a0: &str, a1: &str) -> String {
+        let en = "{0} for {1}";
+        let ru = "{0} на {1}";
+        let es = "{0} durante {1}";
+        fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn notes_losses_more(a0: &str) -> String {
+        let en = "and {0} shorter";
+        let ru = "и ещё {0} короче";
+        let es = "y {0} más cortos";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn export_transcript() -> String {
         let en = "Transcript";
         let ru = "Расшифровка";

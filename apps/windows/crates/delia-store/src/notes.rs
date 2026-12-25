@@ -1,6 +1,7 @@
 // Spec: docs/specs/note.md
 //! The note store: one folder per note in `<data>/notes`, holding `note.json` and the call's audio (R5 to R8).
 
+use crate::losses_file::LossesFile;
 use crate::marks_file::MarksFile;
 use crate::meeting_file::MeetingFile;
 use crate::note_file::{parse_note, valid_id, write_note};
@@ -227,6 +228,16 @@ impl NoteStore {
 
     /// Note R25: writes the note's stop file whole, refused as the summary file's save is.
     pub fn save_stop(&self, id: &str, file: &StopFile) -> io::Result<()> {
+        self.save_side(id, file)
+    }
+
+    /// Note R29: where the note's recording lost sound, for a reader that changes nothing, as `read_stop` reads.
+    pub fn read_losses(&self, id: &str) -> io::Result<Option<LossesFile>> {
+        self.read_side(id)
+    }
+
+    /// Note R29: writes the note's losses file whole, refused as the summary file's save is.
+    pub fn save_losses(&self, id: &str, file: &LossesFile) -> io::Result<()> {
         self.save_side(id, file)
     }
 

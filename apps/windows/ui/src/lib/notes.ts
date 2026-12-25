@@ -193,6 +193,38 @@ export function noteWarnings(note: NoteFile): { code: string; kinds: string[] }[
   return lines;
 }
 
+/** Note R29: a place where the recording lost sound: its source, where on the timeline, and how much is missing. */
+export interface Loss {
+  source: string;
+  startMs: number;
+  lengthMs: number;
+}
+
+/** Note R29: the most places a source's line names. */
+const LOSS_PLACES = 12;
+
+/** Note R29: one line per source that lost sound, with its longest places in the recording's order and how many shorter
+ * ones it leaves out. */
+export function lossLines(losses: readonly Loss[]): { source: string; places: Loss[]; more: number }[] {
+  return ["microphone", "system"].flatMap((source) => {
+    const all = losses.filter((loss) => loss.source === source);
+    const longest = [...all].sort((a, b) => b.lengthMs - a.lengthMs).slice(0, LOSS_PLACES);
+    const places = all.filter((loss) => longest.includes(loss));
+    return places.length === 0 ? [] : [{ source, places, more: all.length - places.length }];
+  });
+}
+
+/** Note R29: how much sound is missing, "2.3 sec", in minutes from one minute on. */
+export function lossLength(ms: number, lang: string = windowDateLocale()): string {
+  const [unit, value] = ms < 60_000 ? ["second", ms / 1000] : ["minute", ms / 60_000];
+  return new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(value);
+}
+
+/** Note R23, R29: the warnings a note shows: with its places known, `losses`, they say what "may be missing" guessed. */
+export function shownWarnings(note: NoteFile, losses: readonly Loss[] | null): { code: string; kinds: string[] }[] {
+  return noteWarnings(note).filter(({ code }) => losses === null || (code !== "interrupted" && code !== "overrun"));
+}
+
 /** A speaker's name; an unknown speaker is shown by its id. */
 export function speakerName(note: NoteFile, id: string): string {
   return note.speakers.find((speaker) => speaker.id === id)?.name ?? id;

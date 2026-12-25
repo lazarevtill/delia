@@ -10,10 +10,11 @@
 use crate::capture::{Capture, OpenError, Warnings, levels, warn};
 use crate::device::{choices, chosen_microphone, current_device, device_id};
 use crate::live::{LiveBuffer, LiveParams};
-use crate::ring::{Packet, Ring};
+use crate::ring::{Packet, Ring, nanos};
 use crate::{DeviceWatch, SAMPLE_RATE, Source, WavWriter, config, lock};
 use delia_core::clock::Instant;
 use delia_core::log::log;
+use delia_core::losses::{Loss, places};
 use delia_core::note::{CaptureWarning, SourceInfo, SourceKind};
 use std::io;
 use std::path::Path;
@@ -71,6 +72,7 @@ struct Channel {
     /// A write failed and the WAV has not been brought back yet (R17).
     broken: bool,
     live: Arc<Mutex<LiveBuffer>>,
+    lost: Lost,
 }
 
 /// The sample at `at` on the recording's timeline.
@@ -100,6 +102,7 @@ impl Channel {
             total: 0,
             broken: false,
             live: Arc::default(),
+            lost: Lost::default(),
         })
     }
 
@@ -180,6 +183,9 @@ impl Channel {
     }
 }
 
+/// Note R29: the stretches of the timeline a source lost, from and to, shared by its writer and its device's recovery.
+type Lost = Arc<Mutex<Vec<(Duration, Duration)>>>;
+
 pub struct Track {
     source: Source,
     origin: Instant,
@@ -212,6 +218,11 @@ pub struct Track {
     overdue: u8,
     /// R16: when the audio thread last delivered a packet, in ms since `origin`, whatever the writer did with it.
     arrived: Arc<AtomicU64>,
+    lost: Lost,
+    /// Note R29: since when the source records nothing though it should, until a device opens again.
+    away: Option<Duration>,
+    /// Note R29: when the open device was first seen failed.
+    failed_at: Option<Duration>,
 }
 
 impl Track {
@@ -231,6 +242,7 @@ impl Track {
         let mut track = Track::new(source, origin, wav)?;
         track.open(device);
         if !track.connected {
+            track.away = Some(origin.elapsed());
             // The track owns the warning, so every status read from it, at each tick and at stop, keeps it (R23).
             warn(
                 &mut lock(&track.warnings),
@@ -245,6 +257,7 @@ impl Track {
     fn new(source: Source, origin: Instant, wav: &Path) -> io::Result<Track> {
         let channel = Channel::new(wav)?;
         let live = Arc::clone(&channel.live);
+        let lost = Arc::clone(&channel.lost);
         let ring = Arc::new(Ring::new(
             config().writer_queue,
             config().writer_slot_samples,
@@ -280,6 +293,9 @@ impl Track {
             choices_seen: 0,
             overdue: 0,
             arrived: Arc::default(),
+            lost,
+            away: None,
+            failed_at: None,
         })
     }
 
@@ -385,7 +401,34 @@ impl Track {
                 );
             }
         }
+        if self.connected {
+            self.back(self.origin.elapsed());
+        }
         self.last_attempt = Instant::now();
+    }
+
+    /// Note R29: the source records again at `at`, or its WAV ends there: what it missed since it went away is lost.
+    fn back(&mut self, at: Duration) {
+        if let Some(from) = self.away.take() {
+            lock(&self.lost).push((from, at));
+        }
+    }
+
+    /// Note R29: the places where this source lost sound, of a recording that ends at `end` on the timeline.
+    pub fn losses(&self, end: Duration) -> Vec<Loss> {
+        let ms = |at: Duration| at.as_millis() as u64;
+        let lost: Vec<(u64, u64)> = lock(&self.lost)
+            .iter()
+            .map(|(from, to)| (ms(*from), ms(*to)))
+            .collect();
+        let config = config();
+        places(
+            self.source.kind(),
+            &lost,
+            ms(end),
+            config.loss_join_ms,
+            config.loss_min_ms,
+        )
     }
 
     /// R16: reopens the source on its current device when its stream failed, its device disappeared or the default
@@ -438,6 +481,9 @@ impl Track {
         }
         let (current_id, current) = look();
         let failed = self.capture.as_ref().is_some_and(|c| c.error().is_some()) || self.stalled();
+        if failed && self.failed_at.is_none() {
+            self.failed_at = Some(self.origin.elapsed());
+        }
         if !chose && !failed && self.capture.is_some() && current_id != self.opened {
             warn(
                 &mut lock(&self.warnings),
@@ -461,6 +507,18 @@ impl Track {
         ) && (chose || self.last_attempt.elapsed() >= wait)
         {
             let had = self.capture.take().is_some();
+            // Note R29: a microphone sends all the time, so it was away since its last packet; the computer's sound
+            // sends nothing while nothing plays, so it was away since its device was seen failed, or closed here.
+            if had {
+                let now = self.origin.elapsed();
+                self.away = Some(match self.source {
+                    Source::Microphone => {
+                        Duration::from_millis(self.arrived.load(Ordering::Relaxed)).min(now)
+                    }
+                    Source::System => self.failed_at.unwrap_or(now),
+                });
+            }
+            self.failed_at = None;
             self.open(current);
             // R25: a microphone the user chose that does not open is `unavailable`, as at Record and Resume, so a gap
             // it leaves is told; R16 tries again.
@@ -549,6 +607,7 @@ impl Track {
         queue(&self.ring, writer, |ring| ring.end(at));
         self.writer_parked.store(true, Ordering::Release);
         writer.thread().unpark();
+        self.back(at);
         true
     }
 
@@ -570,6 +629,7 @@ impl Track {
         }
         self.open(device);
         if !self.connected {
+            self.away = Some(self.origin.elapsed());
             warn(
                 &mut lock(&self.warnings),
                 CaptureWarning::Unavailable,
@@ -593,6 +653,7 @@ impl Track {
     pub fn stop_at(&mut self, at: Duration) -> TrackStatus {
         self.capture = None;
         self.connected = false;
+        self.back(at);
         if let Some(writer) = self.writer.take() {
             // R13: the end marker ends the WAV exactly at the stop time (`Channel::end_at`). Queued after everything
             // the closed capture delivered; waits only while the writer makes room.
@@ -635,6 +696,7 @@ fn spawn_writer(
 ) -> io::Result<JoinHandle<()>> {
     let max = config().max_warnings_per_source;
     let poll = Duration::from_millis(config().writer_poll_ms);
+    let tolerance = Duration::from_millis(config().align_tolerance_ms);
     std::thread::Builder::new()
         .name("delia-audio-writer".into())
         .spawn(move || {
@@ -646,6 +708,14 @@ fn spawn_writer(
             loop {
                 while let Some(packet) = ring.pop(&mut chunk) {
                     let was_broken = channel.broken;
+                    // Note R29: the silence about to stand for the sound lost right before this packet.
+                    if let Packet::Audio(at) | Packet::End(at) = packet {
+                        let from = Duration::from_nanos(nanos(channel.total));
+                        let to = ring.lost_before().min(at);
+                        if to > from + tolerance {
+                            lock(&channel.lost).push((from, to));
+                        }
+                    }
                     let written = match packet {
                         Packet::Audio(at) => channel.push_at(&chunk, at),
                         Packet::End(at) => channel.end_at(at),
@@ -1635,6 +1705,57 @@ mod tests {
         .unwrap();
         writer.join().unwrap();
         assert_eq!(*crate::lock(&warnings), [CaptureWarning::Overrun]);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. Only the sound missing right after a discontinuity or a dropped packet is lost: a gap with no
+    // break before it is a loopback nothing played through, and a break that left no gap lost nothing.
+    #[test]
+    fn the_writer_notes_where_a_break_lost_sound() {
+        let path = temp_path("lost.wav");
+        let mut track = Track::new(Source::System, Instant::now(), &path).unwrap();
+        let ms = Duration::from_millis;
+        track.ring.push(&[0.1; 1600], Duration::ZERO);
+        track.ring.push(&[0.1; 1600], ms(1_000)); // idle for 0.9 s
+        track.ring.interrupt();
+        track.ring.push(&[0.1; 1600], ms(1_100)); // nothing missing
+        track.ring.interrupt();
+        track.ring.push(&[0.1; 1600], ms(1_700)); // 0.5 s missing from 1.2 s
+        track.ring.push(&[0.1; 1600], ms(30_000)); // idle again
+        track.ring.push(&vec![0.1; 160_000], ms(30_100)); // 10 s, more than the ring holds: dropped
+        track.stop_at(ms(60_000)); // idle after it
+        let got: Vec<(u64, u64)> = track
+            .losses(ms(60_000))
+            .iter()
+            .map(|loss| (loss.start_ms, loss.length_ms))
+            .collect();
+        assert_eq!(got, [(1_200, 500), (30_100, 10_000)]);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. A source whose device is gone lost sound from its last packet, the microphone, until a device
+    // opens again or the recording ends; a Pause meanwhile ends the place, and is none itself.
+    #[test]
+    fn a_source_without_its_device_lost_sound_until_the_pause_or_the_stop() {
+        let path = temp_path("away.wav");
+        let ms = Duration::from_millis;
+        let origin = Instant::now() - ms(20_000);
+        let mut track = Track::new(Source::Microphone, origin, &path).unwrap();
+        track.capture = Some(Capture::recording("headset"));
+        track.opened = Some("headset".into());
+        track.connected = true;
+        track.last_attempt = origin;
+        track.arrived.store(12_000, Ordering::Relaxed);
+        track.refresh_with(false, || (Some("speakers".to_string()), None));
+        assert_eq!(track.away, Some(ms(12_000)));
+        assert!(track.pause_at(ms(21_000)));
+        track.stop_at(ms(40_000));
+        let lost = |end| -> Vec<(u64, u64)> {
+            let losses = track.losses(end);
+            losses.iter().map(|l| (l.start_ms, l.length_ms)).collect()
+        };
+        assert_eq!(lost(ms(40_000)), [(12_000, 9_000)]);
+        assert_eq!(lost(ms(13_000)), [(12_000, 1_000)], "cut at the call's end");
         std::fs::remove_file(path).unwrap();
     }
 

@@ -705,6 +705,24 @@ export const S = {
     const es = "Micrófono y sonido de la computadora: no se pudo escribir el audio en el disco.";
     return pick(en, ru, es);
   },
+  notesLosses(a0: string): string {
+    const en = "{0}: sound is missing at";
+    const ru = "{0}: звук пропал в моменты";
+    const es = "{0}: falta sonido en";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  notesLossesPlace(a0: string, a1: string): string {
+    const en = "{0} for {1}";
+    const ru = "{0} на {1}";
+    const es = "{0} durante {1}";
+    return fill(pick(en, ru, es), [a0, a1]);
+  },
+  notesLossesMore(a0: string): string {
+    const en = "and {0} shorter";
+    const ru = "и ещё {0} короче";
+    const es = "y {0} más cortos";
+    return fill(pick(en, ru, es), [a0]);
+  },
   exportTranscript(): string {
     const en = "Transcript";
     const ru = "Расшифровка";

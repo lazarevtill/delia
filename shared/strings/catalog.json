@@ -908,6 +908,30 @@
         "windows"
       ]
     },
+    "notes.losses": {
+      "en": "{0}: sound is missing at",
+      "ru": "{0}: звук пропал в моменты",
+      "es": "{0}: falta sonido en",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.losses.place": {
+      "en": "{0} for {1}",
+      "ru": "{0} на {1}",
+      "es": "{0} durante {1}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "notes.losses.more": {
+      "en": "and {0} shorter",
+      "ru": "и ещё {0} короче",
+      "es": "y {0} más cortos",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.warning.both.write-failed-mac": {
       "en": "Microphone and computer sound: Delia couldn't save some of the sound; check that the Mac has free space.",
       "ru": "Микрофон и звук компьютера: Delia не удалось сохранить часть звука; проверьте, есть ли на Mac свободное место.",

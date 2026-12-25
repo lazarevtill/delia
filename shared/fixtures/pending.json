@@ -5,6 +5,9 @@
   "call-end": [
     "mac"
   ],
+  "losses": [
+    "mac"
+  ],
   "mac-capture": [
     "windows",
     "linux"

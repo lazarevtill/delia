@@ -44,6 +44,9 @@ import {
   recordingElsewhere,
   startsInMyNotes,
   stoppedLine,
+  lossLength,
+  lossLines,
+  shownWarnings,
   waiting,
   waitingView,
   warningLabel,
@@ -146,6 +149,29 @@ test("noteWarnings gives one line per warning, microphone first, a warning of bo
   assert.deepEqual(noteWarnings(note), [{ code: "interrupted", kinds: ["system"] }]);
   note.sources = note.sources.map((source) => ({ ...source, warnings: [] }));
   assert.deepEqual(noteWarnings(note), []);
+});
+
+// spec: note R29
+test("each source that lost sound has a line with its longest places in order, and says how many it leaves out", () => {
+  const loss = (source: string, startMs: number, lengthMs: number) => ({ source, startMs, lengthMs });
+  assert.deepEqual(lossLines([]), []);
+  const microphone = loss("microphone", 12_000, 2_300);
+  const system = Array.from({ length: 14 }, (_, i) => loss("system", i * 10_000, i < 2 ? 100 : 500));
+  assert.deepEqual(lossLines([...system, microphone]), [
+    { source: "microphone", places: [microphone], more: 0 },
+    { source: "system", places: system.slice(2), more: 2 },
+  ]);
+  assert.equal(lossLength(2_340, "en-US"), "2.3 sec");
+  assert.equal(lossLength(59_900, "ru"), "59,9 с");
+  assert.equal(lossLength(90_000, "en-US"), "1.5 min");
+});
+
+// spec: note R29
+test("once the places are known, they stand for the warnings that sound may be missing", () => {
+  const source = { kind: "system", devices: [], received: true, peakPermille: 1, warnings: ["interrupted", "disconnected", "overrun"] };
+  const note = { sources: [source] } as unknown as NoteFile;
+  assert.deepEqual(shownWarnings(note, null), noteWarnings(note), "an earlier recording: not known");
+  assert.deepEqual(shownWarnings(note, []), [{ code: "disconnected", kinds: ["system"] }]);
 });
 
 // spec: note R23

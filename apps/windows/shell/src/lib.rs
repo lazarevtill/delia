@@ -134,6 +134,7 @@ pub fn run() {
             retention::retention_set,
             notes::notes_audio_kept,
             notes::notes_stopped,
+            notes::notes_losses,
             summary::summary_key_set,
             summary::summary_key_clear,
             summary::summary_engines,

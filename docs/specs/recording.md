@@ -81,7 +81,7 @@ Mac: `Pipeline` has the same stages, events and effects (R1 to R12), so its effe
   - a full writer queue is `overrun`
   - a failed disk write is `write-failed`; the source keeps recording once the disk takes writes again, and the audio lost meanwhile reads as silence on the timeline (R13)
 
-  Each warning is kept once, and at most `maxWarningsPerSource` per source.
+  Each warning is kept once, and at most `maxWarningsPerSource` per source. On Windows the note also keeps where on the timeline sound was lost ([Note file](note.md) R29).
 
   The audio thread neither waits for a lock nor allocates once its buffers have grown to the packet size, in its first packets: it turns each packet into 16 kHz mono and puts it in the writer queue, `writerQueue` slots made at Record and kept until Stop, with a long packet split across slots, each stamped where it starts on the timeline (R13). A packet the queue cannot take whole, or that a second capture of the same source delivers while the first is putting one in, is dropped and counted, and the writer, which takes the queue every `writerPollMs`, turns the count into `overrun`. Pause and Stop put their end of the WAV in the same queue, after everything the closed device delivered. Windows implements this; the Mac's real-time path is its C ring (`DeliaAudioRT`).
 
@@ -205,6 +205,8 @@ Mac: `Pipeline` has the same stages, events and effects (R1 to R12), so its effe
 | `microphoneStallMs` | 10000 | Windows: how long an open microphone may send no packet before it counts as failed and is reopened (R16). |
 | `sessionsUnreadSeconds` | 300 | Windows: how long a capture device Windows does not answer whole for keeps the meeting apps last read on it ([Meeting detection](detection.md) R1). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
+| `lossJoinMs` | 5000 | Windows: stretches of lost sound less than this apart are one place ([Note file](note.md) R29). |
+| `lossMinMs` | 100 | Windows: the least missing sound a place names ([Note file](note.md) R29). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 | `audioRetentionBytes` | 2147483648 | Target WAV budget for ready notes (R31); above it the oldest deletable audio is swept. |
 | `live.intervalMs` | 1000 | How often the live transcript takes each source's newest stretch (R34). |

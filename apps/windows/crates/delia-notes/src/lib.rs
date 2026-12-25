@@ -23,6 +23,7 @@ use delia_core::quiet::QuietClock;
 use delia_core::retention::{KeptAudio, next_to_sweep};
 use delia_core::speakers::{Merged, merge, unmerge};
 use delia_core::text::push_word;
+use delia_store::losses_file::LossesFile;
 use delia_store::notes::NoteStore;
 use delia_store::stop_file::{StopFile, StopReason};
 use recorder::Recorder;
@@ -1948,6 +1949,18 @@ impl Notes {
             let _ = live_thread.join();
         }
         let id = live.recorder.id.clone();
+        // Note R29: before the note is saved, so whoever is told of that save finds it. Also with no place, when a
+        // warning says sound may be missing: then none noticeable is.
+        let losses = live.recorder.losses(asked);
+        if !losses.is_empty() || statuses.iter().any(|s| !s.warnings.is_empty()) {
+            let file = LossesFile { losses };
+            if let Err(e) = self.inner.store.save_losses(&id, &file) {
+                log(
+                    "could not save where a recording lost sound",
+                    &[("error", &e)],
+                );
+            }
+        }
         let sources = statuses.iter().map(|s| s.info()).collect();
         // R47: its copy is owed, and its audio held, before its note is saved complete; in one step, so a copy made at
         // once releases its audio only once it is held.
@@ -2882,6 +2895,27 @@ mod tests {
         assert_eq!(notes.stop(), Err(ActionError::NotRecording));
         assert_eq!(power.counts(), (1, 1), "a second Stop ends nothing more");
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: note R29
+    #[test]
+    fn a_recording_with_no_device_keeps_that_both_sources_missed_all_of_it() {
+        let (root, notes, _) = counted_notes(
+            "losses",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        let id = recording_in_slot(&notes);
+        assert_eq!(notes.store().read_losses(&id).unwrap(), None);
+        std::thread::sleep(Duration::from_millis(300));
+        notes.stop().unwrap();
+        let losses = notes.store().read_losses(&id).unwrap().unwrap().losses;
+        let sources: Vec<SourceKind> = losses.iter().map(|loss| loss.source).collect();
+        assert_eq!(sources, [SourceKind::Microphone, SourceKind::System]);
+        assert!(losses.iter().all(|l| l.length_ms >= 200), "{losses:?}");
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);
