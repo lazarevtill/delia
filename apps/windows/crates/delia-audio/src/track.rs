@@ -1802,11 +1802,13 @@ mod tests {
         assert!(eventually(|| !ring.queued()));
         ring.interrupt();
         ring.push(&[0.1; 160], ms(50_000));
+        ring.interrupt(); // and nothing after it
+        assert!(ring.end(ms(55_000)));
         queue(&ring, &writer, Ring::finish);
         writer.join().unwrap();
         let mut lost = crate::lock(&lost).clone();
         lost.sort();
-        let want = [(10_000, 20_300), (30_000, 30_300)];
+        let want = [(10_000, 20_300), (30_000, 30_300), (50_010, 55_000)];
         assert_eq!(lost, want.map(|(from, to)| (ms(from), ms(to))));
         std::fs::remove_file(path).unwrap();
     }

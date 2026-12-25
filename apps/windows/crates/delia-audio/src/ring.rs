@@ -106,14 +106,19 @@ impl Ring {
         let start = at.as_nanos() as u64;
         let [start, end] = [start, start + nanos(samples.len())].map(|at| at / LOSS_TICK);
         let heard = self.heard.swap(end, Ordering::Relaxed);
-        // Told before the packet is queued, so the writer knows of it when it takes the packet.
-        if self.gap.swap(false, Ordering::Relaxed) && heard < start {
-            self.lose(heard, start);
-        }
+        self.end_gap(heard, start);
         if !self.write(samples, at) {
             self.lose(start, end);
             self.dropped.fetch_add(1, Ordering::Relaxed);
             self.breaks.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Note R29: the sound since `heard` is lost when a discontinuity was marked after it. Told before what comes at
+    /// `until` is queued, so the writer knows of it when it takes that.
+    fn end_gap(&self, heard: u64, until: u64) {
+        if self.gap.swap(false, Ordering::Relaxed) && heard < until {
+            self.lose(heard, until);
         }
     }
 
@@ -155,6 +160,8 @@ impl Ring {
 
     /// Queues the end of the WAV at `at`, after everything queued so far, when a slot is free now.
     pub(crate) fn end(&self, at: Duration) -> bool {
+        let until = at.as_nanos() as u64 / LOSS_TICK;
+        self.end_gap(self.heard.load(Ordering::Relaxed), until);
         let queued = self.try_write(&[], at, Some(END));
         if queued {
             self.heard.store(NONE, Ordering::Relaxed);
