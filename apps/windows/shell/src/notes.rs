@@ -8,6 +8,7 @@ use crate::export;
 use crate::strings::s;
 use delia_core::calendar::Event;
 use delia_core::log::log;
+use delia_core::losses::Loss;
 use delia_core::markdown::MarkdownLabels;
 use delia_core::note::{Line, NoteHeader};
 use delia_notes::{
@@ -558,6 +559,28 @@ fn stop_quiet(app: &AppHandle, id: String, token: delia_notes::QuietToken) {
             crate::island::stopped(&handle, id, stop_line(StopReason::Quiet, end));
         }
     });
+}
+
+/// Note R29: a place where the note's recording lost sound, as the page shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LossView {
+    source: &'static str,
+    start_ms: u64,
+    length_ms: u64,
+}
+
+/// Note R29: where the recording of the note shown lost sound, from its losses file, asked with the note; null when it
+/// has none, or the file is one this version cannot read.
+#[tauri::command(async)]
+pub fn notes_losses(state: State<NotesState>, id: String) -> Option<Vec<LossView>> {
+    let file = state.notes.store().read_losses(&id).ok().flatten()?;
+    let view = |loss: &Loss| LossView {
+        source: loss.source.as_str(),
+        start_ms: loss.start_ms,
+        length_ms: loss.length_ms,
+    };
+    Some(file.losses.iter().map(view).collect())
 }
 
 /// Note R25: why the note shown stopped by itself, from its stop file, asked with the note; none when it did not, or

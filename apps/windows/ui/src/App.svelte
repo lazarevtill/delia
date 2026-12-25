@@ -12,6 +12,7 @@
   import type { Action, SetupChanged, StepView } from "./lib/setup.ts";
   import type { Line, NoteFile, NoteListItem, NotesChanged, NotesLine, ProgressView, StatusView } from "./lib/note-file.ts";
   import { activity, latest, newerStatus, recordingElsewhere, withLive } from "./lib/notes.ts";
+  import type { Loss } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
   import type { UpdateView } from "./lib/update.ts";
@@ -75,6 +76,8 @@
   let audioLeft = $state(false);
   // Note R25: why the shown note's recording stopped by itself, asked with the note.
   let stopped = $state<string | null>(null);
+  // Note R29: where the shown note's recording lost sound, asked with the note; null when that is not known.
+  let losses = $state<Loss[] | null>(null);
   let progress = $state<ProgressView | null>(null);
   // Note R24: the sidebar's line of what is transcribed, from the list and the last report; its text holds no time.
   const busy = $derived(activity(list.notes, progress, steps));
@@ -162,7 +165,7 @@
 
   // Commands answer in any order: two changes in a row ask twice, and only the newer answer is shown.
   const askList = latest<{ notes: NoteListItem[]; unreadable: number }>();
-  const askDetail = latest<[NoteFile | null, boolean, string | null, boolean]>();
+  const askDetail = latest<[NoteFile | null, boolean, string | null, boolean, Loss[] | null]>();
 
   async function reloadList() {
     const answer = await askList(() => invoke("notes_list"));
@@ -179,13 +182,14 @@
         invoke<boolean>("notes_audio_kept", { id }),
         invoke<string | null>("notes_stopped", { id }),
         invoke<boolean>("notes_audio_left", { id }),
+        invoke<Loss[] | null>("notes_losses", { id }),
       ]),
     );
     if (answer !== undefined) {
       const [note, ...rest] = answer;
       // A live line told while the answer was on its way may be missing from it.
       detail = note !== null && note.id === live.id ? withLive(note, live.lines) : note;
-      [audioKept, stopped, audioLeft] = rest;
+      [audioKept, stopped, audioLeft, losses] = rest;
     }
   }
 
@@ -478,6 +482,7 @@
       {audioKept}
       {audioLeft}
       {stopped}
+      {losses}
       {progress}
       {steps}
       {micDenied}

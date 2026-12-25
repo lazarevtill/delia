@@ -11,6 +11,7 @@ pub mod ics;
 pub mod import;
 pub mod insights;
 pub mod log;
+pub mod losses;
 pub mod markdown;
 pub mod mascot;
 pub mod note;

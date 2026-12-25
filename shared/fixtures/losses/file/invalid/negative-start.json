@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "losses": [
+    {
+      "source": "system",
+      "startMs": -1,
+      "lengthMs": 500
+    }
+  ]
+}

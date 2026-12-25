@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "losses": [
+    {
+      "source": "camera",
+      "startMs": 0,
+      "lengthMs": 500
+    }
+  ]
+}

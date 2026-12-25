@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "losses": [
+    {
+      "source": "microphone",
+      "startMs": 12000,
+      "lengthMs": 2300
+    },
+    {
+      "source": "system",
+      "startMs": 725400,
+      "lengthMs": 540
+    }
+  ]
+}
