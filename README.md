@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://delia.lazarev.cloud">Website</a> ·
   <a href="#get-delia">Get Delia</a> ·
   <a href="#what-you-can-do">Features</a> ·
   <a href="#your-conversations-your-choice">Privacy</a> ·
@@ -31,13 +32,13 @@ It works on your own computer, without inviting a recording bot into the meeting
 
 ## Get Delia
 
-**Delia for Windows is out.** The installer is on Delia's website. On a Mac or on
-Linux, build her from the source for now. Delia is open source and in active
+**[Download Delia for Windows](https://delia.lazarev.cloud/download)**, or have a look at
+[her website](https://delia.lazarev.cloud) first. On a Mac or on Linux, build her from the source for now. Delia is open source and in active
 development.
 
 | Your computer | What it needs | How to get Delia |
 | --- | --- | --- |
-| **Windows** | Windows 11, build 22000 or later, on a 64-bit Intel or AMD PC | The installer from the website, or [build it](docs/development/getting-started.md) |
+| **Windows** | Windows 11, build 22000 or later, on a 64-bit Intel or AMD PC | [Download the installer](https://delia.lazarev.cloud/download), or [build it](docs/development/getting-started.md) |
 | **Mac** | macOS 26 or later, with an Apple Silicon chip | [Build it](docs/platforms/mac.md) |
 | **Linux** | x86_64 or ARM64, with glibc 2.39 or newer, or the GNOME 51 Flatpak | [Build it](docs/platforms/linux.md); [package formats and tested configurations](docs/platforms/linux.md#packages-and-compatibility) |
 

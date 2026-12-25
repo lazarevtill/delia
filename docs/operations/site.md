@@ -30,7 +30,7 @@ From the repository root, on `main`, with the owner's go-ahead:
 npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
 ```
 
-[Host the server](hosting.md) has the account's side and the checks. This also deploys the update server. The address is the Cloudflare account's, and this repository does not name it. The page takes its own address from the request, for the link and the picture other apps show. Turn off, for that address, any Cloudflare setting that adds a script to pages or changes them: the content policy blocks such a script, and the page promises that there is no tracking.
+[Host the server](hosting.md) has the account's side and the checks. This also deploys the update server. The address is the Cloudflare account's; the README links it, and no code or setting here holds it. The page takes its own address from the request, for the link and the picture other apps show. Turn off, for that address, any Cloudflare setting that adds a script to pages or changes them: the content policy blocks such a script, and the page promises that there is no tracking.
 
 ## Source reference
 

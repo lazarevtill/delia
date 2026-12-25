@@ -2,7 +2,7 @@
 
 Put Delia's website and update server on a Cloudflare account, under one address, by hand or as infrastructure code. Start in `site/wrangler.jsonc`.
 
-This page is the contract for whoever runs the account, a person or an agent, with nothing but this repository to read. The address, the account and its tokens belong to that account and are never written here. [The website](site.md) and [Give a version out](updates.md) say what each half does.
+This page is the contract for whoever runs the account, a person or an agent, with nothing but this repository to read. The account and its tokens are never written here, and of the address only the README's link for readers. [The website](site.md) and [Give a version out](updates.md) say what each half does.
 
 The server is finished. Deploy the files of one commit on `main` unchanged, record that commit where they are deployed, and propose a change here as a pull request rather than patching a copy.
 

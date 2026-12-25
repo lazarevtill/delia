@@ -1,5 +1,5 @@
 // The one server's Cloudflare settings (docs/operations/hosting.md): the website, and the update server under /updates.
-// Its address belongs to the account that serves it, and this repository does not name it.
+// Its address belongs to the account that serves it, and no code or setting here holds it.
 {
   "name": "delia",
   "main": "worker.js",
