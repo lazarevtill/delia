@@ -729,17 +729,21 @@ fn spawn_writer(
                 warn(&mut lock(&warnings), CaptureWarning::WriteFailed, max);
             };
             let mut chunk = Vec::with_capacity(config().writer_slot_samples);
+            let mut lost = Vec::new();
             loop {
                 while let Some(packet) = ring.pop(&mut chunk) {
                     let was_broken = channel.broken;
-                    // Note R29: the silence about to stand for the sound lost right before this packet.
+                    // Note R29: what the ring lost of the silence about to stand before this packet.
                     if let Packet::Audio(at) | Packet::End(at) = packet {
-                        let [from, to] = ring.lost_before();
-                        let from = from.max(Duration::from_nanos(nanos(channel.total)));
-                        let to = to.min(at);
-                        if to > from + tolerance {
-                            lock(&channel.lost).push((from, to));
+                        ring.take_lost(&mut lost);
+                        let written = Duration::from_nanos(nanos(channel.total));
+                        if at > written + tolerance {
+                            let gone = lost
+                                .iter()
+                                .map(|[from, to]| (*from.max(&written), *to.min(&at)));
+                            lock(&channel.lost).extend(gone.filter(|(from, to)| from < to));
                         }
+                        lost.retain(|[_, to]| *to > at);
                     }
                     let written = match packet {
                         Packet::Audio(at) => channel.push_at(&chunk, at),
@@ -1749,21 +1753,48 @@ mod tests {
         track.ring.push(&[0.1; 1600], ms(30_000)); // idle again
         track.ring.push(&vec![0.1; 160_000], ms(40_000)); // 10 s, more than the ring holds: dropped, after idle
         track.stop_at(ms(60_000)); // idle after it
-        let ring = Ring::new(1, 160);
-        ring.push(&[0.1; 160], Duration::ZERO);
-        ring.push(&[0.1; 4_800], ms(10_000)); // two dropped, idle between them
-        ring.push(&[0.1; 4_800], ms(20_000));
-        let mut taken = Vec::new();
-        ring.pop(&mut taken);
-        assert!(ring.end(ms(30_000)));
-        ring.pop(&mut taken);
-        assert_eq!(ring.lost_before(), [ms(10_000), ms(10_600)]);
         let got: Vec<(u64, u64)> = track
             .losses(ms(60_000))
             .iter()
             .map(|loss| (loss.start_ms, loss.length_ms))
             .collect();
         assert_eq!(got, [(1_200, 500), (40_000, 10_000)]);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. Each packet dropped while the writer was stuck is lost where it was, and the idle between is not.
+    // A discontinuity right after a Pause's or a Stop's marker lost nothing: no audio came before it.
+    #[test]
+    fn sound_dropped_while_the_writer_was_stuck_is_lost_where_it_was() {
+        let path = temp_path("lost-stuck.wav");
+        let ms = Duration::from_millis;
+        let ring = Arc::new(Ring::new(3, 160));
+        ring.push(&[0.1; 160], Duration::ZERO);
+        ring.push(&[0.1; 160], ms(5_000)); // idle before it
+        ring.push(&[0.1; 4_800], ms(10_000)); // dropped, 300 ms
+        ring.interrupt();
+        ring.push(&[0.1; 4_800], ms(20_000)); // dropped, and the sound since the last one with it
+        ring.push(&[0.1; 4_800], ms(30_000)); // dropped, after idle
+        assert!(ring.end(ms(40_000)));
+        let channel = Channel::new(&path).unwrap();
+        let lost = Arc::clone(&channel.lost);
+        let writer = spawn_writer(
+            channel,
+            Arc::clone(&ring),
+            Arc::default(),
+            Arc::default(),
+            Arc::default(),
+        )
+        .unwrap();
+        assert!(eventually(|| !ring.queued()));
+        ring.interrupt();
+        ring.push(&[0.1; 160], ms(50_000));
+        queue(&ring, &writer, Ring::finish);
+        writer.join().unwrap();
+        let mut lost = crate::lock(&lost).clone();
+        lost.sort();
+        let want = [(10_000, 20_300), (30_000, 30_300)];
+        assert_eq!(lost, want.map(|(from, to)| (ms(from), ms(to))));
         std::fs::remove_file(path).unwrap();
     }
 

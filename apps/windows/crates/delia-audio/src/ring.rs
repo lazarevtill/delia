@@ -4,7 +4,7 @@
 //! and stamps are atomics, so the ring needs no `unsafe`. A packet longer than a slot takes several, each stamped
 //! where it starts on the timeline; one that finds too few free slots is dropped whole and counted (`overrun`).
 
-use crate::SAMPLE_RATE;
+use crate::{SAMPLE_RATE, config};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -28,21 +28,22 @@ pub(crate) fn nanos(samples: usize) -> u64 {
     samples as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE)
 }
 
-/// Note R29: lost sound as one number, so every producer changes it in one step: where it starts and how long it is, each
-/// in 32 bits of `LOSS_TICK`.
-fn loss(from: u32, length: u32) -> u64 {
-    u64::from(from) << 32 | u64::from(length)
+/// Note R29: a stretch of lost sound as one number, so every producer changes it in one step: where it starts and how
+/// long it is, each in 32 bits of `LOSS_TICK`.
+fn stretch(from: u64, to: u64) -> u64 {
+    from << 32 | (to - from).min(u64::from(u32::MAX))
 }
 
-/// A loss's start and length.
-fn parts(loss: u64) -> (u32, u32) {
-    ((loss >> 32) as u32, loss as u32)
+/// A stretch's start and end.
+fn ends(stretch: u64) -> [u64; 2] {
+    let from = stretch >> 32;
+    [from, from + u64::from(stretch as u32)]
 }
 
 /// 0.1 ms, which counts 119 hours in 32 bits.
 const LOSS_TICK: u64 = 100_000;
-/// Note R29: no sound lost.
-const NONE: u64 = (u32::MAX as u64) << 32;
+/// Note R29: no stretch, and no packet captured.
+const NONE: u64 = u64::MAX;
 
 pub(crate) struct Ring {
     /// The samples a slot holds at most.
@@ -67,14 +68,12 @@ pub(crate) struct Ring {
     in_flight: AtomicBool,
     /// The stream told of a discontinuity since the writer last asked (R17).
     interrupted: AtomicBool,
-    /// Note R29: the `loss` since the last packet the ring took: from the first dropped packet, the dropped packets' own
-    /// length, so a loopback idle between two is not counted; after a discontinuity, from 0 and as long as can be, all
-    /// since the audio before it; `NONE` when none was.
-    lost: AtomicU64,
-    /// Note R29, per slot: the same, right before it.
-    lost_before: Box<[AtomicU64]>,
-    /// Note R29: the same, of the slot the writer took last.
-    taken_lost: AtomicU64,
+    /// Note R29: the stretches of sound lost since the writer last asked, `NONE` where there is none.
+    lost: Box<[AtomicU64]>,
+    /// Note R29: a discontinuity was marked since the last packet.
+    gap: AtomicBool,
+    /// Note R29: where the last packet captured ends, in `LOSS_TICK`; `NONE` after a marker.
+    heard: AtomicU64,
 }
 
 impl Ring {
@@ -92,26 +91,61 @@ impl Ring {
             breaks: AtomicU64::new(0),
             in_flight: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
-            lost: AtomicU64::new(NONE),
-            lost_before: (0..slots).map(|_| AtomicU64::new(NONE)).collect(),
-            taken_lost: AtomicU64::new(NONE),
+            lost: (0..slots).map(|_| AtomicU64::new(NONE)).collect(),
+            gap: AtomicBool::new(false),
+            heard: AtomicU64::new(NONE),
         }
     }
 
     /// The audio thread's push: it never waits and never allocates. A packet that finds too few free slots, or
     /// another producer writing, is dropped and counted.
     pub(crate) fn push(&self, samples: &[f32], at: Duration) {
-        if !samples.is_empty() && !self.write(samples, at) {
+        if samples.is_empty() {
+            return;
+        }
+        let start = at.as_nanos() as u64;
+        let [start, end] = [start, start + nanos(samples.len())].map(|at| at / LOSS_TICK);
+        let heard = self.heard.swap(end, Ordering::Relaxed);
+        // Told before the packet is queued, so the writer knows of it when it takes the packet.
+        if self.gap.swap(false, Ordering::Relaxed) && heard < start {
+            self.lose(heard, start);
+        }
+        if !self.write(samples, at) {
+            self.lose(start, end);
             self.dropped.fetch_add(1, Ordering::Relaxed);
-            let start = (at.as_nanos() as u64 / LOSS_TICK) as u32;
-            let more = (nanos(samples.len()) / LOSS_TICK) as u32;
-            let add = |lost| {
-                let (from, length) = parts(lost);
-                loss(from.min(start), length.saturating_add(more))
-            };
-            self.lost.update(Ordering::Relaxed, Ordering::Relaxed, add);
             self.breaks.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Note R29: notes lost sound, in the stretch it goes on, within `alignToleranceMs`, or in one of its own.
+    fn lose(&self, from: u64, to: u64) {
+        let near = config().align_tolerance_ms * 1_000_000 / LOSS_TICK;
+        let add = |old| {
+            if old == NONE {
+                return Some(stretch(from, to));
+            }
+            let [start, end] = ends(old);
+            (from <= end + near && start <= to + near)
+                .then(|| stretch(start.min(from), end.max(to)))
+        };
+        // shortcut: more stretches than slots while the writer is stuck are left out, a log of any length if that shows.
+        let _ = self.lost.iter().any(|cell| {
+            cell.try_update(Ordering::Relaxed, Ordering::Relaxed, add)
+                .is_ok()
+        });
+    }
+
+    /// Note R29: adds to `out` the stretches of the timeline lost since the last call, from and to.
+    pub(crate) fn take_lost(&self, out: &mut Vec<[Duration; 2]>) {
+        let taken = self
+            .lost
+            .iter()
+            .map(|cell| cell.swap(NONE, Ordering::Relaxed));
+        out.extend(
+            taken
+                .filter(|&lost| lost != NONE)
+                .map(|lost| ends(lost).map(|at| Duration::from_nanos(at * LOSS_TICK))),
+        );
     }
 
     /// Queues `samples` captured at `at`, when they fit now; answers whether they did.
@@ -121,7 +155,11 @@ impl Ring {
 
     /// Queues the end of the WAV at `at`, after everything queued so far, when a slot is free now.
     pub(crate) fn end(&self, at: Duration) -> bool {
-        self.try_write(&[], at, Some(END))
+        let queued = self.try_write(&[], at, Some(END));
+        if queued {
+            self.heard.store(NONE, Ordering::Relaxed);
+        }
+        queued
     }
 
     /// Queues the finish, after everything queued so far, when a slot is free now.
@@ -137,7 +175,7 @@ impl Ring {
     /// The audio thread's mark of a discontinuity: it never waits.
     pub(crate) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::Relaxed);
-        self.lost.store(loss(0, u32::MAX), Ordering::Relaxed);
+        self.gap.store(true, Ordering::Relaxed);
         self.breaks.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -166,14 +204,6 @@ impl Ring {
         self.interrupted.swap(false, Ordering::Relaxed)
     }
 
-    /// Note R29: from and until when on the timeline sound was lost right before what `pop` gave last; not after from
-    /// when none was.
-    pub(crate) fn lost_before(&self) -> [Duration; 2] {
-        let (from, length) = parts(self.taken_lost.load(Ordering::Relaxed));
-        [u64::from(from), u64::from(from) + u64::from(length)]
-            .map(|ticks| Duration::from_nanos(ticks * LOSS_TICK))
-    }
-
     fn try_write(&self, samples: &[f32], at: Duration, marker: Option<u32>) -> bool {
         if self.busy.swap(true, Ordering::Acquire) {
             return false;
@@ -185,7 +215,6 @@ impl Ring {
         let fits = pieces <= free;
         if fits {
             let start = at.as_nanos() as u64;
-            let lost = self.lost.swap(NONE, Ordering::Relaxed);
             for piece in 0..pieces {
                 let index = (head + piece) % slots;
                 let from = piece * self.slot;
@@ -195,8 +224,6 @@ impl Ring {
                 }
                 // A piece starts `from` samples after the packet.
                 self.at[index].store(start + nanos(from), Ordering::Relaxed);
-                let lost = if piece == 0 { lost } else { NONE };
-                self.lost_before[index].store(lost, Ordering::Relaxed);
                 self.len[index].store(marker.unwrap_or(part.len() as u32), Ordering::Relaxed);
             }
             self.head.store(head + pieces, Ordering::Release);
@@ -215,8 +242,6 @@ impl Ring {
         self.in_flight.store(true, Ordering::Release);
         let index = tail % self.len.len();
         let at = Duration::from_nanos(self.at[index].load(Ordering::Relaxed));
-        let lost = self.lost_before[index].load(Ordering::Relaxed);
-        self.taken_lost.store(lost, Ordering::Relaxed);
         out.clear();
         let packet = match self.len[index].load(Ordering::Relaxed) {
             END => Packet::End(at),
@@ -265,23 +290,29 @@ mod tests {
     // spec: note R29. A capture left behind by a timed-out open may drop packets beside its replacement.
     #[test]
     fn two_producers_dropping_at_once_lose_what_they_dropped() {
-        let ring = Ring::new(1, 160);
-        ring.push(&[0.1; 160], Duration::ZERO);
+        let ring = Ring::new(4, 160);
+        ring.push(&[0.1; 640], Duration::ZERO); // full
         std::thread::scope(|scope| {
-            for _ in 0..2 {
-                scope.spawn(|| {
-                    for _ in 0..10_000 {
-                        ring.push(&[0.1; 160], Duration::from_secs(1));
+            for start in [100, 300] {
+                let ring = &ring;
+                scope.spawn(move || {
+                    for i in 0..10_000 {
+                        let at = Duration::from_secs(start) + Duration::from_millis(10) * i;
+                        ring.push(&[0.1; 160], at);
                     }
                 });
             }
         });
-        let mut out = Vec::new();
-        ring.pop(&mut out);
-        assert!(ring.end(Duration::from_secs(900)));
-        ring.pop(&mut out);
-        // 20,000 packets of 10 ms.
-        assert_eq!(ring.lost_before(), [1, 201].map(Duration::from_secs));
+        let mut lost = Vec::new();
+        ring.take_lost(&mut lost);
+        lost.sort();
+        // 10,000 packets of 10 ms each, one after another.
+        assert_eq!(
+            lost,
+            [[100, 200], [300, 400]].map(|l| l.map(Duration::from_secs))
+        );
+        ring.take_lost(&mut lost);
+        assert_eq!(lost.len(), 2, "told once");
     }
 
     // spec: recording R13 R17 R36
