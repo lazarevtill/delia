@@ -1749,6 +1749,15 @@ mod tests {
         track.ring.push(&[0.1; 1600], ms(30_000)); // idle again
         track.ring.push(&vec![0.1; 160_000], ms(40_000)); // 10 s, more than the ring holds: dropped, after idle
         track.stop_at(ms(60_000)); // idle after it
+        let ring = Ring::new(1, 160);
+        ring.push(&[0.1; 160], Duration::ZERO);
+        ring.push(&[0.1; 4_800], ms(10_000)); // two dropped, idle between them
+        ring.push(&[0.1; 4_800], ms(20_000));
+        let mut taken = Vec::new();
+        ring.pop(&mut taken);
+        assert!(ring.end(ms(30_000)));
+        ring.pop(&mut taken);
+        assert_eq!(ring.lost_before(), [ms(10_000), ms(10_600)]);
         let got: Vec<(u64, u64)> = track
             .losses(ms(60_000))
             .iter()

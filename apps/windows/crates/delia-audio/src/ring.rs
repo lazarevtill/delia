@@ -28,7 +28,7 @@ pub(crate) fn nanos(samples: usize) -> u64 {
     samples as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE)
 }
 
-/// Note R29: no sound lost, a stretch that ends before it starts.
+/// Note R29: no sound lost.
 const NONE: [u64; 2] = [u64::MAX, 0];
 
 pub(crate) struct Ring {
@@ -54,9 +54,9 @@ pub(crate) struct Ring {
     in_flight: AtomicBool,
     /// The stream told of a discontinuity since the writer last asked (R17).
     interrupted: AtomicBool,
-    /// Note R29: from and until when on the timeline, in nanoseconds, sound was lost since the last packet the ring took:
-    /// the dropped packets, or, after a discontinuity, all since the audio before it, 0 to `u64::MAX`; `NONE` when none
-    /// was.
+    /// Note R29: where on the timeline and how much sound was lost since the last packet the ring took, in nanoseconds:
+    /// from the first dropped packet, the dropped packets' own length, so a loopback idle between two is not counted;
+    /// after a discontinuity, 0 and `u64::MAX`, all since the audio before it; `NONE` when none was.
     lost: [AtomicU64; 2],
     /// Note R29, per slot: the same, right before it.
     lost_before: Box<[[AtomicU64; 2]]>,
@@ -92,7 +92,9 @@ impl Ring {
             self.dropped.fetch_add(1, Ordering::Relaxed);
             let from = at.as_nanos() as u64;
             self.lost[0].fetch_min(from, Ordering::Relaxed);
-            self.lost[1].fetch_max(from + nanos(samples.len()), Ordering::Relaxed);
+            let length = self.lost[1].load(Ordering::Relaxed);
+            let length = length.saturating_add(nanos(samples.len()));
+            self.lost[1].store(length, Ordering::Relaxed);
             self.breaks.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -150,10 +152,11 @@ impl Ring {
         self.interrupted.swap(false, Ordering::Relaxed)
     }
 
-    /// Note R29: from and until when on the timeline sound was lost right before what `pop` gave last; from is after
-    /// until when none was.
+    /// Note R29: from and until when on the timeline sound was lost right before what `pop` gave last; not after from
+    /// when none was.
     pub(crate) fn lost_before(&self) -> [Duration; 2] {
-        [0, 1].map(|i| Duration::from_nanos(self.taken_lost[i].load(Ordering::Relaxed)))
+        let [from, length] = [0, 1].map(|i| self.taken_lost[i].load(Ordering::Relaxed));
+        [from, from.saturating_add(length)].map(Duration::from_nanos)
     }
 
     fn try_write(&self, samples: &[f32], at: Duration, marker: Option<u32>) -> bool {
