@@ -78,6 +78,9 @@ pub struct Config {
     /// Detection R1: how long a capture device Windows cannot be asked about keeps the names it was last read with.
     pub sessions_unread_seconds: u64,
     pub max_warnings_per_source: usize,
+    /// Note R29: how far apart two stretches of lost sound are two places, and the least a place names.
+    pub loss_join_ms: u64,
+    pub loss_min_ms: u64,
     pub probe_seconds: f64,
     /// R31: the most kept audio of finished notes on the computer.
     pub audio_retention_bytes: u64,

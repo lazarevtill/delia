@@ -1,0 +1,152 @@
+{
+  "joinMs": 5000,
+  "minMs": 100,
+  "cases": [
+    {
+      "name": "nothing was lost",
+      "lost": [],
+      "endMs": 60000,
+      "places": []
+    },
+    {
+      "name": "one stretch",
+      "lost": [
+        [
+          1000,
+          1500
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          1000,
+          500
+        ]
+      ]
+    },
+    {
+      "name": "stretches less than joinMs apart are one place, counting only what is missing",
+      "lost": [
+        [
+          1000,
+          1200
+        ],
+        [
+          3000,
+          3300
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          1000,
+          500
+        ]
+      ]
+    },
+    {
+      "name": "stretches joinMs apart are two places",
+      "lost": [
+        [
+          1000,
+          1200
+        ],
+        [
+          6200,
+          6500
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          1000,
+          200
+        ],
+        [
+          6200,
+          300
+        ]
+      ]
+    },
+    {
+      "name": "a place under minMs is left out",
+      "lost": [
+        [
+          1000,
+          1099
+        ],
+        [
+          20000,
+          20100
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          20000,
+          100
+        ]
+      ]
+    },
+    {
+      "name": "short stretches count together",
+      "lost": [
+        [
+          1000,
+          1060
+        ],
+        [
+          1500,
+          1560
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          1000,
+          120
+        ]
+      ]
+    },
+    {
+      "name": "they come in any order and may overlap",
+      "lost": [
+        [
+          4000,
+          5000
+        ],
+        [
+          1000,
+          4500
+        ]
+      ],
+      "endMs": 60000,
+      "places": [
+        [
+          1000,
+          4000
+        ]
+      ]
+    },
+    {
+      "name": "what lies after the recording's end is cut off",
+      "lost": [
+        [
+          1000,
+          9000
+        ],
+        [
+          9500,
+          9900
+        ]
+      ],
+      "endMs": 3000,
+      "places": [
+        [
+          1000,
+          2000
+        ]
+      ]
+    }
+  ]
+}

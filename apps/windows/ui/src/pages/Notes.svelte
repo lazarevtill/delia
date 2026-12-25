@@ -39,6 +39,7 @@
   import type { NoteFile, NoteListItem, ProgressView, StatusView } from "../lib/note-file.ts";
   import type { CollectionsView } from "../lib/collections.ts";
   import { afterTrash, canExport, emptyNotes, recordInto, waiting } from "../lib/notes.ts";
+  import type { Loss } from "../lib/notes.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { WINDOW, windowCommand } from "../lib/shortcuts.ts";
   import { noteOf, withList } from "../lib/view.ts";
@@ -64,6 +65,7 @@
     audioKept,
     audioLeft,
     stopped,
+    losses,
     progress,
     steps,
     micDenied,
@@ -79,6 +81,7 @@
     audioKept: boolean;
     audioLeft: boolean;
     stopped: string | null;
+    losses: Loss[] | null;
     progress: ProgressView | null;
     steps: StepView[];
     micDenied: boolean;
@@ -420,6 +423,7 @@
         {audioKept}
         {audioLeft}
         {stopped}
+        {losses}
         waiting={detailWaiting}
         {editError}
         {exported}

@@ -5,6 +5,7 @@
 
 use delia_audio::{Device, DeviceWatch, Source, Track, TrackStatus, call_sound, current_device};
 use delia_core::clock::Instant;
+use delia_core::losses::Loss;
 use delia_core::note::{CaptureWarning, SourceKind};
 use delia_store::notes::NoteStore;
 use std::path::PathBuf;
@@ -253,6 +254,12 @@ impl Recorder {
         self.watch = None;
         let at = asked.saturating_duration_since(self.origin);
         self.tracks_mut().map(|track| track.stop_at(at)).collect()
+    }
+
+    /// Note R29: where the stopped recording lost sound, the microphone's places first, up to its stop time.
+    pub(crate) fn losses(&self, asked: Instant) -> Vec<Loss> {
+        let end = asked.saturating_duration_since(self.origin);
+        self.tracks().flat_map(|track| track.losses(end)).collect()
     }
 
     /// R36: closes both devices at one instant on the timeline, read before either closes, as Stop reads its own (R13).

@@ -39,12 +39,16 @@
     atBottom,
     canExport,
     canTrash,
+    clock,
     errorLabel,
     lengthText,
+    lossLength,
+    lossLines,
     minutes,
-    noteWarnings,
     pauseAction,
     runningProgress,
+    shownWarnings,
+    sourceLabel,
     startText,
     startsInMyNotes,
     statusLabel,
@@ -52,7 +56,7 @@
     transcribeBar,
     warningsLabel,
   } from "../lib/notes.ts";
-  import type { NoteTab } from "../lib/notes.ts";
+  import type { Loss, NoteTab } from "../lib/notes.ts";
   import { withoutFillers } from "../lib/fillers.ts";
   import type { Action } from "../lib/setup.ts";
   import { ignoreHeld, WINDOW, windowCommand } from "../lib/shortcuts.ts";
@@ -95,6 +99,7 @@
     audioKept,
     audioLeft,
     stopped,
+    losses,
     waiting,
     editError,
     exported,
@@ -115,6 +120,8 @@
     audioLeft: boolean;
     /** Note R25: why the note's recording stopped by itself, or null. */
     stopped: string | null;
+    /** Note R29: where the note's recording lost sound, or null when that is not known. */
+    losses: Loss[] | null;
     waiting: { step: string; label: string; action: Action | null } | null;
     editError: { note: string; text: string } | null;
     exported: { id: string; text: string } | null;
@@ -654,8 +661,24 @@
       </p>
     {/if}
     <!-- One quiet line per warning, the same one of both sources as one sentence (R23). -->
-    {#each noteWarnings(detail) as { code, kinds } (code)}
+    {#each shownWarnings(detail, losses) as { code, kinds } (code)}
       <p class="warning">{warningsLabel(code, kinds)}</p>
+    {/each}
+    <!-- Note R29: where each source lost sound; a place shows its line in the transcript. -->
+    {#each lossLines(losses ?? []) as { source, places, more } (source)}
+      <p class="warning losses">
+        <span>{S.notesLosses(sourceLabel(source))}</span>
+        {#each places as place (place.startMs)}
+          {@const at = clock(place.startMs)}
+          <button
+            type="button"
+            class="time"
+            onclick={() => showTime(place.startMs)}
+            title={S.summaryTimeShow(at)}>{S.notesLossesPlace(at, lossLength(place.lengthMs))}</button
+          >
+        {/each}
+        {#if more > 0}<span>{S.notesLossesMore(String(more))}</span>{/if}
+      </p>
     {/each}
     <!-- Note R25: one quiet line when the recording stopped by itself at its call's end. -->
     {@const stopLine = stoppedLine(stopped, detail.endMs)}
@@ -872,6 +895,12 @@
     margin: 0 0 4px;
     font-size: 13px;
     text-wrap: pretty;
+  }
+  .losses {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 6px;
   }
   .pause-note {
     display: flex;
