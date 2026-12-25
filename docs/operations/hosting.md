@@ -24,7 +24,7 @@ The server is finished. Deploy the files of one commit on `main` unchanged, reco
 | `OFFER_DOWNLOAD` | `no`. `yes` shows the Windows download on the page, for everyone; the owner decides when |
 
 - **The address is for good.** The address and `/updates` are built into every installer, and an installed Delia asks no other.
-- **No second address.** With an own domain, turn off the Worker's `workers.dev` address. Preview addresses are off.
+- **No second address.** The Worker's `workers.dev` address and its preview addresses are off. Without an own domain, set `workers_dev` to `true` in `site/wrangler.jsonc`.
 - **No logs.** Observability, log push and tail consumers stay off: [Privacy and network](../architecture/privacy.md) and the website promise it.
 - **`site/public/_headers`** holds the website's security headers and must be applied. A deployment that ignores that file is not finished.
 
@@ -37,7 +37,7 @@ A setting of the whole zone can break the server. Exempt only this address, and 
 
 ## The upload token
 
-`tools/release.py publish` runs on the owner's PC and the owner's Mac and uploads with Wrangler, which reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Give it the narrowest token with which `wrangler r2 object put delia-releases/<file> --remote` works, for that bucket only, kept in the account's secret store.
+`tools/release.py publish` runs on the owner's PC and the owner's Mac and uploads with Wrangler, which reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. No `wrangler login` is needed with them. Give it the narrowest token with which `wrangler r2 object put delia-releases/<file> --remote` works, kept in the account's secret store. Wrangler uses Cloudflare's REST API, which does not take R2's tokens for a single bucket, so this one reaches every bucket of the account.
 
 Whoever hosts the server never makes, asks for or stores a signing key, never writes `latest.json` or `latest-mac.json`, and never publishes a version: an update goes to every user.
 

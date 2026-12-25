@@ -9,7 +9,8 @@ the Mac one on the Mac, where python is python3.
   python tools/release.py publish   uploads it, then the list that names it, signed on Windows, and tags the commit
 
 `DELIA_UPDATE_URL` names the server, https. `build` needs what docs/operations/build.md lists, on the Mac also the
-Developer ID certificate and the notary login, `publish` a Cloudflare login (`npx wrangler login`).
+Developer ID certificate and the notary login, `publish` a Cloudflare login: `CLOUDFLARE_API_TOKEN` with
+`CLOUDFLARE_ACCOUNT_ID`, or `npx wrangler login`.
 """
 import argparse
 import ctypes

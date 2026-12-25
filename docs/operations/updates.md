@@ -11,13 +11,15 @@ A person who takes over the server still cannot give out an update. Windows apps
 On either computer, from the repository root. When somebody else runs the Cloudflare account, give them [Host the server](hosting.md) in place of these steps:
 
 1. In the Cloudflare dashboard, turn on R2 for the account.
-2. Log in, make the bucket and deploy the Worker. `deploy` prints the server's address:
+2. Log in, make the bucket and deploy the Worker:
 
    ```
    npx wrangler@4.173.1 login
    npx wrangler@4.173.1 r2 bucket create delia-releases
    npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
    ```
+
+3. Give the Worker its address: in the dashboard, add an own domain under the Worker's Settings › Domains & Routes. Without one, set `workers_dev` to `true` in `site/wrangler.jsonc` before `deploy`, which then prints the address.
 
 The address is not written into the repository: each computer that builds a version keeps it, with `/updates` at its end, in `DELIA_UPDATE_URL`, as below. A Delia built before its computer was set up has no updater, so its user installs the first version made after by hand.
 
@@ -26,7 +28,7 @@ The address is not written into the repository: each computer that builds a vers
 1. Save the address for your user, in PowerShell, and open a new terminal:
 
    ```
-   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the address deploy printed>/updates", "User")
+   [Environment]::SetEnvironmentVariable("DELIA_UPDATE_URL", "https://<the server's address>/updates", "User")
    ```
 
 2. Make the signing key, then commit `shared/config/updates.json`, which now holds its public half:
@@ -51,7 +53,7 @@ It needs a paid Apple Developer Program membership.
 3. Add the server's address to your shell profile, and open a new terminal:
 
    ```
-   export DELIA_UPDATE_URL="https://<the address deploy printed>/updates"
+   export DELIA_UPDATE_URL="https://<the server's address>/updates"
    ```
 
 Keep the same Apple team for good: an installed Delia takes only updates of the team that signed it, and macOS keeps its permissions for that team alone. A renewed certificate of the same team changes nothing. The first Developer ID version is a new app to macOS for anyone who has a build signed another way, so it asks once more for the microphone, the call's sound and the calendar.
@@ -67,7 +69,7 @@ python tools/release.py publish
 
 `build` makes the installer with the server's address in it and notes beside it the commit it came from. On the Mac it builds the Release app, signs llama.cpp's server, the helper for AI apps and the app with the Developer ID and Hardened Runtime, runs both of them signed, and makes `_prive/release/Delia_<version>_arm64.dmg`, which Apple notarizes; the notary's answer can take some minutes. An image Apple refuses stops the build: `xcrun notarytool log <id> --keychain-profile delia-notary` says why.
 
-`publish` refuses an installer that this commit did not make, a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the list and pushes the tag, `v<version>` for Windows and `mac-v<version>` for the Mac. From then on installed apps find the version within a day.
+`publish` needs a Cloudflare login: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the terminal's environment ([the upload token](hosting.md#the-upload-token)), or `npx wrangler@4.173.1 login`. It refuses an installer that this commit did not make, a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the list and pushes the tag, `v<version>` for Windows and `mac-v<version>` for the Mac. From then on installed apps find the version within a day.
 
 A version that turns out bad is not taken back: raise the version, fix it and publish again.
 
