@@ -743,7 +743,9 @@ fn spawn_writer(
                                 .map(|[from, to]| (*from.max(&written), *to.min(&at)));
                             lock(&channel.lost).extend(gone.filter(|(from, to)| from < to));
                         }
-                        lost.retain(|[_, to]| *to > at);
+                        // What a closing capture dropped after the click is the pause's, not the next stretch's.
+                        let ended = matches!(packet, Packet::End(_));
+                        lost.retain(|[_, to]| !ended && *to > at);
                     }
                     let written = match packet {
                         Packet::Audio(at) => channel.push_at(&chunk, at),
@@ -1775,6 +1777,7 @@ mod tests {
         ring.interrupt();
         ring.push(&[0.1; 4_800], ms(20_000)); // dropped, and the sound since the last one with it
         ring.push(&[0.1; 4_800], ms(30_000)); // dropped, after idle
+        ring.push(&[0.1; 4_800], ms(40_100)); // dropped after the click on Pause, while the device closes
         assert!(ring.end(ms(40_000)));
         let channel = Channel::new(&path).unwrap();
         let lost = Arc::clone(&channel.lost);
