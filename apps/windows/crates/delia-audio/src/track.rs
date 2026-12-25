@@ -242,9 +242,11 @@ impl Track {
         device: Option<cpal::Device>,
     ) -> io::Result<Track> {
         let mut track = Track::new(source, origin, wav)?;
+        // Note R29: read before the open, which a driver can hold for `deviceAnswerMs` before it fails.
+        let asked = origin.elapsed();
         track.open(device);
         if !track.connected {
-            track.away = Some(origin.elapsed());
+            track.away = Some(asked);
             // The track owns the warning, so every status read from it, at each tick and at stop, keeps it (R23).
             warn(
                 &mut lock(&track.warnings),
@@ -649,9 +651,10 @@ impl Track {
         if let Some(writer) = &self.writer {
             writer.thread().unpark();
         }
+        let asked = self.origin.elapsed();
         self.open(device);
         if !self.connected {
-            self.away = Some(self.origin.elapsed());
+            self.away = Some(asked);
             warn(
                 &mut lock(&self.warnings),
                 CaptureWarning::Unavailable,
