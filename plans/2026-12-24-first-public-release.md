@@ -38,7 +38,7 @@ which systems have an installer.
   installer names, known limitations, troubleshooting and checksums.
 - [x] Obtain owner approval for the exact published package and tag, and validate the
   download: 0.4.0 for Windows.
-- [ ] Link the download from the README.
+- [x] Link the download from the README.
 
 ## What counts as ready
 

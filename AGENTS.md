@@ -49,7 +49,7 @@ On the Mac, run the shared Python commands below as `python3`. GitHub Actions ru
 
 ## Rules
 
-- **Identity:** `cloud.lazarev.delia`, display name `Delia`. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
+- **Identity:** `cloud.lazarev.delia`, display name `Delia`. The website's address, `https://delia.lazarev.cloud`, is allowed only as a link for readers, as in the README; code, config and tests never hold it. These are the only lazarev.cloud strings allowed in the repo; nothing else about the owner's infrastructure goes in.
 - **Platforms:** Windows 11 (build 22000 or later); macOS 26.0 or later, Apple Silicon only; Linux x86_64 and ARM64, native glibc 2.39 or newer, or GNOME 51 Flatpak. Distribution and hardware qualification is recorded in `docs/platforms/linux.md`.
 - **Data folder:** Windows `%LOCALAPPDATA%\cloud.lazarev.delia\`, never `%APPDATA%`; Mac `~/Library/Application Support/cloud.lazarev.delia/`; Linux `$XDG_DATA_HOME/cloud.lazarev.delia/`, falling back to `~/.local/share/cloud.lazarev.delia/` when XDG_DATA_HOME is absent, empty or relative.
 - **Versions:** every dependency, toolchain and GitHub Action is the latest stable release that is at least 14 days old, checked against upstream and pinned exactly: Cargo `=x.y.z`, npm without `^` or `~`, Actions by full commit SHA with the version in a comment. High and critical security fixes are exempt from the 14-day wait; use a stable upstream release, keep exact pins, and record the advisory and validation. Never adopt a replacement package from an unknown single maintainer to fix an advisory. Each one is listed in `docs/architecture/dependencies.md` with why it is needed and when it was checked.

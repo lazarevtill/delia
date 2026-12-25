@@ -21,7 +21,7 @@ On either computer, from the repository root. When somebody else runs the Cloudf
 
 3. Give the Worker its address: in the dashboard, add an own domain under the Worker's Settings › Domains & Routes. Without one, set `workers_dev` to `true` in `site/wrangler.jsonc` before `deploy`, which then prints the address.
 
-The address is not written into the repository: each computer that builds a version keeps it, with `/updates` at its end, in `DELIA_UPDATE_URL`, as below. A Delia built before its computer was set up has no updater, so its user installs the first version made after by hand.
+No code or setting in the repository holds the address: each computer that builds a version keeps it, with `/updates` at its end, in `DELIA_UPDATE_URL`, as below. A Delia built before its computer was set up has no updater, so its user installs the first version made after by hand.
 
 ## Windows, once
 
