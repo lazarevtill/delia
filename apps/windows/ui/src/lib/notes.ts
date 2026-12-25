@@ -201,7 +201,7 @@ export interface Loss {
 }
 
 /** Note R29: the most places a source's line names. */
-const LOSS_PLACES = 12;
+const LOSS_PLACES: number = recordingConfig.lossPlaces;
 
 /** Note R29: one line per source that lost sound, with its longest places in the recording's order and how many shorter
  * ones it leaves out. */

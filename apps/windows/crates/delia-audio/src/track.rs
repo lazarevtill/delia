@@ -221,6 +221,8 @@ pub struct Track {
     lost: Lost,
     /// Note R29: since when the source records nothing though it should, until a device opens again.
     away: Option<Duration>,
+    /// Note R29: when the device open now opened, on the timeline.
+    opened_at: Duration,
     /// Note R29: when the open device was first seen failed.
     failed_at: Option<Duration>,
 }
@@ -295,6 +297,7 @@ impl Track {
             arrived: Arc::default(),
             lost,
             away: None,
+            opened_at: Duration::ZERO,
             failed_at: None,
         })
     }
@@ -402,7 +405,8 @@ impl Track {
             }
         }
         if self.connected {
-            self.back(self.origin.elapsed());
+            self.opened_at = self.origin.elapsed();
+            self.back(self.opened_at);
         }
         self.last_attempt = Instant::now();
     }
@@ -507,13 +511,16 @@ impl Track {
         ) && (chose || self.last_attempt.elapsed() >= wait)
         {
             let had = self.capture.take().is_some();
-            // Note R29: a microphone sends all the time, so it was away since its last packet; the computer's sound
+            // Note R29: a microphone sends all the time, so it was away since its last packet, or since it opened when it
+            // sent none; the computer's sound
             // sends nothing while nothing plays, so it was away since its device was seen failed, or closed here.
             if had {
                 let now = self.origin.elapsed();
                 self.away = Some(match self.source {
                     Source::Microphone => {
-                        Duration::from_millis(self.arrived.load(Ordering::Relaxed)).min(now)
+                        Duration::from_millis(self.arrived.load(Ordering::Relaxed))
+                            .max(self.opened_at)
+                            .min(now)
                     }
                     Source::System => self.failed_at.unwrap_or(now),
                 });
@@ -710,8 +717,9 @@ fn spawn_writer(
                     let was_broken = channel.broken;
                     // Note R29: the silence about to stand for the sound lost right before this packet.
                     if let Packet::Audio(at) | Packet::End(at) = packet {
-                        let from = Duration::from_nanos(nanos(channel.total));
-                        let to = ring.lost_before().min(at);
+                        let [from, to] = ring.lost_before();
+                        let from = from.max(Duration::from_nanos(nanos(channel.total)));
+                        let to = to.min(at);
                         if to > from + tolerance {
                             lock(&channel.lost).push((from, to));
                         }
@@ -1722,14 +1730,14 @@ mod tests {
         track.ring.interrupt();
         track.ring.push(&[0.1; 1600], ms(1_700)); // 0.5 s missing from 1.2 s
         track.ring.push(&[0.1; 1600], ms(30_000)); // idle again
-        track.ring.push(&vec![0.1; 160_000], ms(30_100)); // 10 s, more than the ring holds: dropped
+        track.ring.push(&vec![0.1; 160_000], ms(40_000)); // 10 s, more than the ring holds: dropped, after idle
         track.stop_at(ms(60_000)); // idle after it
         let got: Vec<(u64, u64)> = track
             .losses(ms(60_000))
             .iter()
             .map(|loss| (loss.start_ms, loss.length_ms))
             .collect();
-        assert_eq!(got, [(1_200, 500), (30_100, 10_000)]);
+        assert_eq!(got, [(1_200, 500), (40_000, 10_000)]);
         std::fs::remove_file(path).unwrap();
     }
 
@@ -1756,6 +1764,26 @@ mod tests {
         };
         assert_eq!(lost(ms(40_000)), [(12_000, 9_000)]);
         assert_eq!(lost(ms(13_000)), [(12_000, 1_000)], "cut at the call's end");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: note R29. A microphone opened again by a Resume that then sends nothing lost sound since the Resume, not
+    // since its last packet before the Pause.
+    #[test]
+    fn a_microphone_silent_since_a_resume_did_not_lose_the_pause() {
+        let path = temp_path("resumed.wav");
+        let ms = Duration::from_millis;
+        let origin = Instant::now() - ms(20_000);
+        let mut track = Track::new(Source::Microphone, origin, &path).unwrap();
+        track.arrived.store(2_000, Ordering::Relaxed);
+        track.capture = Some(Capture::recording("headset"));
+        track.opened = Some("headset".into());
+        track.opened_at = ms(15_000);
+        track.connected = true;
+        track.last_attempt = origin;
+        track.refresh_with(false, || (Some("speakers".to_string()), None));
+        assert_eq!(track.away, Some(ms(15_000)));
+        drop(track);
         std::fs::remove_file(path).unwrap();
     }
 

@@ -206,6 +206,7 @@ Mac: `Pipeline` has the same stages, events and effects (R1 to R12), so its effe
 | `sessionsUnreadSeconds` | 300 | Windows: how long a capture device Windows does not answer whole for keeps the meeting apps last read on it ([Meeting detection](detection.md) R1). |
 | `maxWarningsPerSource` | 16 | The most warnings a source keeps (R17). |
 | `lossJoinMs` | 5000 | Windows: stretches of lost sound less than this apart are one place ([Note file](note.md) R29). |
+| `lossPlaces` | 12 | Windows: the most places a source's line in the note names ([Note file](note.md) R29). |
 | `lossMinMs` | 100 | Windows: the least missing sound a place names ([Note file](note.md) R29). |
 | `probeSeconds` | 2 | How long setup's device tests listen ([Guided setup](setup.md) R16). |
 | `audioRetentionBytes` | 2147483648 | Target WAV budget for ready notes (R31); above it the oldest deletable audio is swept. |

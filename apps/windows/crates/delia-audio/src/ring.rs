@@ -28,6 +28,9 @@ pub(crate) fn nanos(samples: usize) -> u64 {
     samples as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE)
 }
 
+/// Note R29: no sound lost, a stretch that ends before it starts.
+const NONE: [u64; 2] = [u64::MAX, 0];
+
 pub(crate) struct Ring {
     /// The samples a slot holds at most.
     slot: usize,
@@ -51,13 +54,14 @@ pub(crate) struct Ring {
     in_flight: AtomicBool,
     /// The stream told of a discontinuity since the writer last asked (R17).
     interrupted: AtomicBool,
-    /// Note R29: until when on the timeline, in nanoseconds, sound was lost since the last packet the ring took: the end
-    /// of a dropped packet, or up to the next packet, `u64::MAX`, after a discontinuity; 0 when none was.
-    lost_until: AtomicU64,
+    /// Note R29: from and until when on the timeline, in nanoseconds, sound was lost since the last packet the ring took:
+    /// the dropped packets, or, after a discontinuity, all since the audio before it, 0 to `u64::MAX`; `NONE` when none
+    /// was.
+    lost: [AtomicU64; 2],
     /// Note R29, per slot: the same, right before it.
-    lost_before: Box<[AtomicU64]>,
+    lost_before: Box<[[AtomicU64; 2]]>,
     /// Note R29: the same, of the slot the writer took last.
-    taken_lost: AtomicU64,
+    taken_lost: [AtomicU64; 2],
 }
 
 impl Ring {
@@ -75,9 +79,9 @@ impl Ring {
             breaks: AtomicU64::new(0),
             in_flight: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
-            lost_until: AtomicU64::new(0),
-            lost_before: (0..slots).map(|_| AtomicU64::new(0)).collect(),
-            taken_lost: AtomicU64::new(0),
+            lost: NONE.map(AtomicU64::new),
+            lost_before: (0..slots).map(|_| NONE.map(AtomicU64::new)).collect(),
+            taken_lost: NONE.map(AtomicU64::new),
         }
     }
 
@@ -86,8 +90,9 @@ impl Ring {
     pub(crate) fn push(&self, samples: &[f32], at: Duration) {
         if !samples.is_empty() && !self.write(samples, at) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
-            let until = at.as_nanos() as u64 + nanos(samples.len());
-            self.lost_until.fetch_max(until, Ordering::Relaxed);
+            let from = at.as_nanos() as u64;
+            self.lost[0].fetch_min(from, Ordering::Relaxed);
+            self.lost[1].fetch_max(from + nanos(samples.len()), Ordering::Relaxed);
             self.breaks.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -115,7 +120,8 @@ impl Ring {
     /// The audio thread's mark of a discontinuity: it never waits.
     pub(crate) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::Relaxed);
-        self.lost_until.store(u64::MAX, Ordering::Relaxed);
+        self.lost[0].store(0, Ordering::Relaxed);
+        self.lost[1].store(u64::MAX, Ordering::Relaxed);
         self.breaks.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -144,9 +150,10 @@ impl Ring {
         self.interrupted.swap(false, Ordering::Relaxed)
     }
 
-    /// Note R29: until when on the timeline sound was lost right before what `pop` gave last; zero when none was.
-    pub(crate) fn lost_before(&self) -> Duration {
-        Duration::from_nanos(self.taken_lost.load(Ordering::Relaxed))
+    /// Note R29: from and until when on the timeline sound was lost right before what `pop` gave last; from is after
+    /// until when none was.
+    pub(crate) fn lost_before(&self) -> [Duration; 2] {
+        [0, 1].map(|i| Duration::from_nanos(self.taken_lost[i].load(Ordering::Relaxed)))
     }
 
     fn try_write(&self, samples: &[f32], at: Duration, marker: Option<u32>) -> bool {
@@ -160,7 +167,7 @@ impl Ring {
         let fits = pieces <= free;
         if fits {
             let start = at.as_nanos() as u64;
-            let lost = self.lost_until.swap(0, Ordering::Relaxed);
+            let lost = [0, 1].map(|i| self.lost[i].swap(NONE[i], Ordering::Relaxed));
             for piece in 0..pieces {
                 let index = (head + piece) % slots;
                 let from = piece * self.slot;
@@ -170,7 +177,10 @@ impl Ring {
                 }
                 // A piece starts `from` samples after the packet.
                 self.at[index].store(start + nanos(from), Ordering::Relaxed);
-                self.lost_before[index].store(if piece == 0 { lost } else { 0 }, Ordering::Relaxed);
+                let lost = if piece == 0 { lost } else { NONE };
+                for (cell, value) in self.lost_before[index].iter().zip(lost) {
+                    cell.store(value, Ordering::Relaxed);
+                }
                 self.len[index].store(marker.unwrap_or(part.len() as u32), Ordering::Relaxed);
             }
             self.head.store(head + pieces, Ordering::Release);
@@ -189,8 +199,9 @@ impl Ring {
         self.in_flight.store(true, Ordering::Release);
         let index = tail % self.len.len();
         let at = Duration::from_nanos(self.at[index].load(Ordering::Relaxed));
-        let lost = self.lost_before[index].load(Ordering::Relaxed);
-        self.taken_lost.store(lost, Ordering::Relaxed);
+        for (taken, cell) in self.taken_lost.iter().zip(&self.lost_before[index]) {
+            taken.store(cell.load(Ordering::Relaxed), Ordering::Relaxed);
+        }
         out.clear();
         let packet = match self.len[index].load(Ordering::Relaxed) {
             END => Packet::End(at),
