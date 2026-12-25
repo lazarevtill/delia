@@ -81,7 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
-| (this pull request) | The server has one address: its `workers.dev` one is off. `release.py publish` says which Cloudflare login it takes. | Nothing. |
+| #313 | The server has one address: its `workers.dev` one is off. `release.py publish` says which Cloudflare login it takes. | Nothing. |
 | #312 | Note R29: `losses.json` beside the note, where each source lost sound, shown in the header in place of the warnings that sound may be missing; `shared/fixtures/losses/`, `lossJoinMs` and `lossMinMs` in `recording.json`, strings `notes.losses*` for Windows | Nothing yet: `losses` is pending for the Mac in `shared/fixtures/pending.json`. |
 | #311 | A task's check box in a written summary stands 8 px from its text; it touched it. | Nothing, unless the Mac's own check boxes touch theirs. |
 | #309 | The website, `site/`. The website and the update server are one Worker, `site/worker.js`, which serves `tools/updates/worker.js` unchanged under `/updates`; `tools/updates/wrangler.jsonc` is gone, and `docs/operations/hosting.md` says how to host it. No app file, string, setting or fixture changed | `DELIA_UPDATE_URL` ends in `/updates`, and deploy names `site/wrangler.jsonc`: keep both in #308's `docs/operations/updates.md`. `/download/mac` and `/updates/latest-mac.json` work once #308 is on `main`. When a Mac build is given out, its row in `site/public/index.html` changes in that pull request. |
