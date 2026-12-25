@@ -4,7 +4,7 @@ Set up the update server once, then give each Windows or Mac version out with tw
 
 The server is a small Cloudflare Worker, `tools/updates/worker.js`, in front of the R2 bucket `delia-releases`. Delia's one server serves it under `/updates`, beside the website ([Host the server](hosting.md)). It answers `/latest.json` and `/latest-mac.json`, the lists that installed apps read ([Updates](../specs/updates.md) R2); `/files/<installer>`; and `/download` and `/download/mac`, the newest installer for a new user. It cannot be written to over the web: only `tools/release.py`, with the owner's Cloudflare login, uploads. Its logs are off.
 
-A person who takes over the server still cannot give out an update. Windows apps take only a list signed with the owner's key, which never leaves the owner's Credential Manager. Mac apps take only a disk image and an app signed with the owner's Developer ID, whose key never leaves the Mac's Keychain.
+A person who takes over the server still cannot give out an update. Windows apps take only a list signed with the owner's key, which the owner keeps in Credential Manager and, as a copy, in a secret store of their own. Mac apps take only a disk image and an app signed with the owner's Developer ID, whose key never leaves the Mac's Keychain.
 
 ## The server, once
 
@@ -37,7 +37,7 @@ The address is not written into the repository: each computer that builds a vers
    python tools/release.py keygen
    ```
 
-   The secret half is in Credential Manager as `release-signing.cloud.lazarev.delia`. If it is lost, no installed Windows Delia can be updated again: everyone installs a version with a new key by hand, once.
+   The secret half is in Credential Manager as `release-signing.cloud.lazarev.delia`. Put a copy into your own secret store at once, never into a file, a chat or this repository: if the key is lost, no installed Windows Delia can be updated again, and everyone installs a version with a new key by hand, once. Whoever can read the copy can sign an update, so give nobody else access to it.
 
 ## Mac, once
 

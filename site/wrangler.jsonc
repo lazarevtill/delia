@@ -16,5 +16,5 @@
   },
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "delia-releases" }],
   // "yes" shows the Windows download on the page, for everyone. The owner decides when.
-  "vars": { "OFFER_DOWNLOAD": "no" }
+  "vars": { "OFFER_DOWNLOAD": "yes" }
 }

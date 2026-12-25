@@ -29,7 +29,7 @@ Only a build made for it updates itself: one built with the update server's addr
 
 | Key | Default | Meaning |
 |---|---|---|
-| `publicKey` | empty | The Ed25519 public key Windows' updates are signed for, in hex. Empty: no Windows build updates itself. The Mac does not read it. |
+| `publicKey` | the owner's key | The Ed25519 public key Windows' updates are signed for, in hex. Empty, no Windows build updates itself. The Mac does not read it. |
 | `checkHours` | 24 | How far apart the looks are (R1). |
 | `retryMinutes` | 30 | How long after a look that did not end the next one starts (R1). |
 | `manifestMaxBytes` | 65536 | The largest list read (R2). |
