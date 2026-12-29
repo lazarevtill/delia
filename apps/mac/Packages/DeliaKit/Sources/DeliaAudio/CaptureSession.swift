@@ -501,6 +501,8 @@ public actor CaptureSession {
     public func snapshot() async throws -> [SourceSnapshot] {
         await enter(); defer { leave() }
         if let stopAttempt { return currentResult(stopAttempt).sources }
+        // Before the start no writer runs: waiting for one here, gate held, would hold the start itself for ever.
+        guard writerRunning else { return [] }
         return try await writer.snapshot(now: mach_continuous_time())
     }
     public func live(_ source: CaptureSource) async throws -> LiveSlice {
