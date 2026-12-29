@@ -17,6 +17,7 @@ import Observation
     private let name: String
     private var running = false
     private var recordingStarts = 0
+    private var microphoneRevision = 0
     private var pendingSources = Set<CaptureSource>()
     private var recheckSources = Set<CaptureSource>()
     private var waitingForRelease = Set<CaptureSource>()
@@ -55,6 +56,17 @@ import Observation
     func recordingEnded() async {
         recheckSources.formUnion(pendingSources)
         await recheckPending()
+    }
+    /// The saved microphone owns the next probe. An active recording switches devices itself,
+    /// including on Resume, so its permission check waits for recordingEnded().
+    func microphoneChanged(recording: Bool) {
+        guard probe != nil else { return }
+        microphoneRevision += 1
+        microphone = .checking
+        pendingSources.insert(.microphone)
+        guard !recording else { return }
+        recheckSources.insert(.microphone)
+        Task { await recheckPending() }
     }
     private func recheckPending() async {
         guard !running, recordingStarts == 0 else { return }
@@ -104,7 +116,9 @@ import Observation
         if previous == .pending {
             if source == .microphone { microphone = .checking } else { system = .checking }
         }
+        let revision = microphoneRevision
         let result = await probe(source, config, name)
+        guard source != .microphone || revision == microphoneRevision else { return }
         guard let state = state(result) else {
             if source == .microphone { microphone = previous } else { system = previous }
             pendingSources.insert(source)

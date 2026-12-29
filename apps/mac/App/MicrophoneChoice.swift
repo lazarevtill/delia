@@ -106,6 +106,9 @@ extension MicrophoneList {
     recording.preferredMicrophone = { settings.value.microphone?.uid }
     recording.recordsCallSound = { settings.value.recordCallSound }
     permissions.probe = realAudio ? { source, config, name in await probe(source, config, name, settings.value.microphone?.uid) } : nil
+    settings.microphoneChanged = { [weak permissions, weak recording] in
+        permissions?.microphoneChanged(recording: recording?.state != .idle)
+    }
 }
 
 extension AppRuntime {

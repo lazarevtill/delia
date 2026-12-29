@@ -162,6 +162,35 @@ private actor ReplyGate {
     func hold() async { entered = true; await withCheckedContinuation { waiting = $0 } }
     func release() { waiting?.resume(); waiting = nil }
 }
+// A saved choice makes the old probe stale immediately, including a result still in flight.
+// A new device that works also clears a previous failure, without waiting for an app activation.
+// spec: recording R41 setup R13 R16
+@MainActor @Test(.timeLimit(.minutes(1))) func onlyTheSelectedMicrophonesProbeCanMakeRecordReady() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), permissions = runtime.permissions
+    let held = ReplyGate()
+    var tested: [String?] = []
+    permissions.authorizationStatus = { .authorized }
+    connectMicrophone(settings: runtime.appSettings, recording: runtime.recording, permissions: permissions, realAudio: true) { _, _, _, uid in
+        tested.append(uid)
+        if uid == "slow" { await held.hold() }
+        let works = uid != "missing"
+        return PermissionProbeResult(state: works ? .opened : .unavailable, received: works, peak: works ? 1 : 0)
+    }
+    await permissions.ask(.microphone)
+    #expect(permissions.captureReady(recordCallSound: false))
+    let change = Task { await runtime.choose { $0.microphone = ChosenMicrophone(uid: "slow", name: "Slow") } }
+    try await waitFor { await held.entered }
+    #expect(!permissions.captureReady(recordCallSound: false))
+    await runtime.choose { $0.microphone = ChosenMicrophone(uid: "missing", name: "Missing") }
+    await held.release(); await change.value
+    try await waitFor { permissions.microphone == .unavailable }
+    #expect(!permissions.captureReady(recordCallSound: false))
+    await runtime.choose { $0.microphone = nil }
+    try await waitFor { permissions.captureReady(recordCallSound: false) }
+    #expect(tested == [nil, "slow", "missing", nil])
+}
+
 private final class ControllerOpenBarrier: @unchecked Sendable {
     private let condition = NSCondition()
     private var released = false

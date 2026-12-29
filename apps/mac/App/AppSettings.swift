@@ -222,6 +222,8 @@ struct EngineSetting: Codable, Equatable, Sendable {
     var keeping: Bool { !keeps.isEmpty }
     /// Told each saved setting the moment it is taken, on the main actor, before `update` returns (detection R6).
     @ObservationIgnored var saved: @MainActor (MacSettings) -> Void = { _ in }
+    /// Invalidate the old input's probe before detection reads the new settings.
+    @ObservationIgnored var microphoneChanged: (@MainActor () -> Void)?
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
@@ -293,7 +295,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
         guard next != value else { return }
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
         try await disk.write(next, to: file)
+        let changedInput = value.microphone?.uid != next.microphone?.uid
         value = next
+        if changedInput { microphoneChanged?() }
         saved(next)
     }
     /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that
