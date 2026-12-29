@@ -391,6 +391,58 @@ final class TestSleeper: @unchecked Sendable {
     #expect(detection.offer?.app == "Zoom" && rig.recorder.starts == ["Zoom"])
 }
 
+// A temporary loss of readiness does not turn the same call into another offer after the user stopped it.
+// The watch must still notice a real end and allow the next episode.
+// spec: detection R2 R3 R5 setup R13
+@MainActor @Test func readinessReturningNeverRestartsAStoppedCall() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir), rig = Rig(), gate = FirstRunReadiness()
+    try await settings.update { $0.recordMeetings = true }
+    gate.ready = true
+    let watch = followSettings(rig.detection, settings: settings, allowed: true,
+                               ready: { gate.ready }, recordingActive: { rig.recorder.now != nil })
+    defer { watch.cancel(); rig.detection.follow(false) }
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts == ["Zoom"])
+    rig.recorder.now = nil; try await rig.settled()
+    gate.ready = false; try await rig.settled()
+    gate.ready = true; try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 6000)
+    try await rig.timer(at: 11000)
+    #expect(rig.recorder.starts == ["Zoom"] && rig.detection.offer == nil)
+    gate.ready = false; try await rig.settled()
+    try await rig.holding([], at: 12000)
+    try await rig.timer(at: 32000)
+    gate.ready = true; try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 33000)
+    try await rig.timer(at: 38000)
+    #expect(rig.recorder.starts == ["Zoom", "Zoom"])
+}
+
+// An existing watch can see another app come and go while a previously offered call is still held.
+// Only an app that still holds the microphone when capture becomes ready can get an offer.
+// spec: detection R3 R4 setup R13
+@MainActor @Test func readinessReturningOffersOnlyAStillHeldNewCall() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir), rig = Rig(), gate = FirstRunReadiness()
+    gate.ready = true
+    let watch = followSettings(rig.detection, settings: settings, allowed: true, ready: { gate.ready })
+    defer { watch.cancel(); rig.detection.follow(false) }
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    let zoom = try #require(rig.detection.offer)
+    gate.ready = false; try await rig.settled()
+    try await rig.holding(["us.zoom.xos", "com.microsoft.teams2"], at: 6000)
+    try await rig.timer(at: 11000)
+    #expect(rig.detection.offer == zoom && rig.detection.wakeAt == nil)
+    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 12000)
+    try await rig.timer(at: 17000)
+    #expect(rig.detection.offer == zoom)
+    gate.ready = true; try await rig.settled()
+    #expect(rig.detection.offer?.app == "Chrome" && rig.recorder.starts.isEmpty)
+}
+
 // The island shows detection's offer as its prompt, and its Record and Not now are detection's; a recording that starts
 // and detection turned off take the prompt away at once.
 // spec: detection R4
@@ -933,16 +985,29 @@ private func recordingConfig() throws -> CaptureConfig {
 
 // MARK: The call that goes on in a new note (R5's continuation)
 
-/// A fresh-read rig whose recording `r1`, Zoom's, sees Chrome's call begin during it at 6000, a call from 11000, and Zoom let
+/// A fresh-read rig whose recording `r1`, Zoom's, sees another call begin during it at 6000, a call from 11000, and Zoom let
 /// go at 20000: the timer at 40000 ends Zoom's episode, and the stop that goes on asks for its read.
-@MainActor private func goingOnRig() async throws -> Rig {
+@MainActor private func goingOnRig(next: String = "com.google.Chrome.helper") async throws -> Rig {
     let rig = try await freshReadRig()
-    try await rig.holding(["us.zoom.xos", "com.google.Chrome.helper"], at: 6000)
+    try await rig.holding(["us.zoom.xos", next], at: 6000)
     try await rig.timer(at: 11000)
-    try await rig.holding(["com.google.Chrome.helper"], at: 20000)
+    try await rig.holding([next], at: 20000)
     try await rig.timer(at: 40000)
     #expect(rig.watch.asked.count == 1 && rig.recorder.stops == 0, "the stop waits for the read")
     return rig
+}
+
+// The automatic switch applies only to native apps, even when the browser call overlaps a recorded one.
+// spec: detection R4 R5
+@MainActor @Test func aBrowserCallAfterANativeCallAlwaysNeedsAClick() async throws {
+    let rig = try await goingOnRig()
+    rig.automatic = true
+    rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil)
+    let offer = try #require(rig.detection.offer)
+    #expect(offer.app == "Chrome")
+    rig.detection.record(offer)
+    #expect(rig.recorder.starts == ["Zoom", "Chrome"])
 }
 
 // The fresh read finds only the next call's app: the recording stops at its call's end, and once it stopped by itself the next
@@ -950,27 +1015,28 @@ private func recordingConfig() throws -> CaptureConfig {
 // end stops it in turn.
 // spec: detection R5
 @MainActor @Test func aStopWhoseReadFindsOnlyTheNextAppGoesOnInANewNote() async throws {
-    let rig = try await goingOnRig(), detection = rig.detection
+    let rig = try await goingOnRig(next: "com.microsoft.teams2"), detection = rig.detection
     rig.automatic = true
-    rig.watch.answer(.holding(["com.google.Chrome.helper", "com.apple.Music"])); try await rig.settled()
-    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now?.id == "r2")
+    rig.watch.answer(.holding(["com.microsoft.teams2", "com.apple.Music"])); try await rig.settled()
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Teams"] && rig.recorder.now?.id == "r2")
     #expect(detection.offer == nil && rig.vetoes.isEmpty)
     try await rig.holding([], at: 50000)
     try await rig.timer(at: 70000)
     rig.watch.answer(.holding([])); try await rig.settled()
-    #expect(rig.recorder.stopped == ["r1", "r2"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now == nil)
+    #expect(rig.recorder.stopped == ["r1", "r2"] && rig.recorder.starts == ["Zoom", "Teams"] && rig.recorder.now == nil)
 }
 
 // An accepted old recording stops normally even if its next call is no longer authorized or ready.
 // Recheck after the old note's asynchronous save, not merely when its stop was requested.
 // spec: detection R5 R6
 @MainActor @Test func anEndedCallNeverStartsAnotherWithoutCurrentConsentAndReadiness() async throws {
-    let optedOut = try await goingOnRig(), notReady = try await goingOnRig()
+    let optedOut = try await goingOnRig(next: "com.microsoft.teams2"), notReady = try await goingOnRig(next: "com.microsoft.teams2")
     let readiness = FirstRunReadiness(); readiness.ready = true
     notReady.detection.captureReady = { readiness.ready }
     for rig in [optedOut, notReady] {
+        rig.automatic = true
         rig.recorder.endsAtStop = false
-        rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+        rig.watch.answer(.holding(["com.microsoft.teams2"])); try await rig.settled()
         #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1")
     }
     optedOut.automatic = false
@@ -978,6 +1044,7 @@ private func recordingConfig() throws -> CaptureConfig {
     for rig in [optedOut, notReady] {
         rig.recorder.stoppedByItself(); try await rig.settled()
         #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil && rig.recorder.stopped == ["r1"])
+        #expect(rig.detection.offer?.app == "Teams")
     }
 }
 
@@ -1019,7 +1086,7 @@ private func recordingConfig() throws -> CaptureConfig {
     try await again.holding(["com.google.Chrome.helper"], at: 62000)
     for rig in [ended, away, again] {
         rig.recorder.stoppedByItself(); try await rig.settled()
-        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil)
+        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil && rig.detection.offer == nil)
     }
 }
 
@@ -1435,7 +1502,7 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.timer(at: 40000)
     #expect(rig.watch.asked.count == 1, "the fresh read at once")
     rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
-    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Chrome"])
+    #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom"] && rig.detection.offer?.app == "Chrome")
 }
 
 // A recording started by hand that a call was heard in for 10 s, during callMinMs of its app's episode, stops at that call's end as
@@ -1590,16 +1657,20 @@ final class HoldGate: @unchecked Sendable {
 }
 
 // The real controller, wired as the app wires it: the stop that goes on ends Zoom's note whole, keeping why, saved before Chrome's
-// call's note is made, named as the prompt's Record names it with Chrome's calendar meeting asked for, and Chrome's; when Zoom's
+// call is offered. Record on the prompt asks for Chrome's calendar meeting and starts its note. When Zoom's
 // call begun during that one goes on in a note that cannot start, as no source opens, nothing records, Home says why, and Chrome's
 // note stays stopped and saved.
 // spec: detection R5 note R25
 @MainActor @Test(.timeLimit(.minutes(1))) func theControllerStopsTheOldNoteWholeAndStartsTheNextCallsNote() async throws {
     let c = try ControllerRig(), rig = c.rig, controller = c.controller, store = c.store
     defer { c.close() }
+    connectPrompt(c.island, detection: c.detection)
     let zoom = try await c.zoomRecording()
     try await c.chromeGoesOn()
     rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+    try await until { controller.state == .idle && c.island.prompt?.app == "Chrome" }
+    #expect(controller.lastID == zoom && c.asked == ["Zoom"])
+    c.island.answerPrompt(record: true)
     try await until { controller.state == .recording && controller.lastID != zoom }
     let chrome = try #require(controller.lastID), stopped = try await store.load(zoom)
     #expect(stopped.header.status == .processing && store.readStop(zoom) == .callEnded)

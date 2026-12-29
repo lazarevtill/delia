@@ -118,7 +118,7 @@ public struct MeetingDetector: Sendable {
     /// whether the user ever paused it), how many moments of the computer's sound it heard so far, a count that only grows, as
     /// Windows' live lines of the computer's sound, and whether `recordMeetings` is on.
     public mutating func step(_ rules: MeetingRules, now: Int, holding: [String], recording: (id: String, paused: Bool, pausedOnce: Bool)?,
-                              heard: Int = 0, automatic: Bool) -> MeetingAction? {
+                              heard: Int = 0, automatic: Bool, canOffer: Bool = true) -> MeetingAction? {
         // R2: let go for `graceMs`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode.
         let ended = episodes.filter { $0.value.left.map { now >= $0 + rules.graceMs } ?? false }
@@ -158,6 +158,7 @@ public struct MeetingDetector: Sendable {
             }
         }
         guard let recording else {
+            guard canOffer else { return nil }
             func due(_ episode: Episode) -> Bool { episode.left == nil && !episode.offered && now >= episode.since + rules.sustainMs }
             guard let first = rules.apps.first(where: { episodes[$0.name].map(due) == true }) else { return nil }
             // The others due now are covered by this offer.
@@ -199,6 +200,10 @@ public struct MeetingDetector: Sendable {
     /// R2: whether any app's episode was open at the last step: held, or let go less than `graceMs` before, so its call may go on.
     public var inEpisode: Bool { !episodes.isEmpty }
 
+    /// R3: keep watching these calls through a temporary loss of capture readiness. Forgetting one could
+    /// restart a recording the user stopped while its meeting app still holds the microphone.
+    public var hasOfferedEpisode: Bool { episodes.values.contains { $0.offered } }
+
     /// R5's continuation: when `app`'s episode open at the last step began, nil with none; a later episode is another call.
     public func episodeStart(_ app: String) -> Int? { episodes[app]?.since }
 
@@ -219,10 +224,10 @@ public struct MeetingDetector: Sendable {
 
     /// R7: the next moment at which a step may act with nothing else changed: an episode's offer, or its end. nil while
     /// no episode waits for either.
-    public func next(_ rules: MeetingRules) -> Int? {
+    public func next(_ rules: MeetingRules, canOffer: Bool = true) -> Int? {
         episodes.values.compactMap { episode in
             if let left = episode.left { return left + rules.graceMs }
-            return episode.offered ? nil : episode.since + rules.sustainMs
+            return canOffer && !episode.offered ? episode.since + rules.sustainMs : nil
         }.min()
     }
 }

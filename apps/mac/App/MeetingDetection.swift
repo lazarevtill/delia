@@ -104,6 +104,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// Each start and each end takes the next number, so what an older watch, timer or observation brings is dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var on = false
+    @ObservationIgnored private var wasReady = false
     /// The detector's next moment, or a stop's for its quiet, which the one timer waits for (R7); nil while none waits.
     @ObservationIgnored private(set) var wakeAt: Int?
 
@@ -114,6 +115,15 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// Whether anything of detection is armed: its watch or its timer.
     var armed: Bool { stopWatch != nil || timer != nil }
+
+    /// Keep an existing watch through a readiness gap only while a recording or a consumed episode needs it.
+    /// A new watch gets its own first report. A retained one can have offers waiting for the readiness change.
+    fileprivate func followCapture(enabled: Bool, ready: Bool, active: Bool) {
+        let resume = on && ready && !wasReady
+        wasReady = ready
+        follow(enabled && (ready || active || detector.hasOfferedEpisode))
+        if resume && on && !active { step() }
+    }
 
     /// The launch and the switch (R6): the watch starts while detection is on, and everything ends at once when it is
     /// off, the prompt with it, leaving a recording it started to the user.
@@ -133,22 +143,28 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         if offer == offered { offer = nil }
         if let id = start(offered.app), on { detector.own(offered.app, recording: id) }
     }
-    /// R5's continuation, told once the recording with this id stopped at its call's end and its note is saved (note R25): the
-    /// call that goes on records at once in a new note, as the prompt's Record records it, with no offer, and belongs to its app,
-    /// only with current capture readiness and automatic opt-in while that call is still there: the same episode, on the microphone as the watch last told. A stop that ended
-    /// otherwise never tells it, and nothing starts once detection was turned off meanwhile (R6). True when the new note started.
+    /// R5: after the old note is saved, a continuing call needs the same consent as a first call.
+    /// A browser always gets the prompt. True only when a new recording started.
     @discardableResult func stoppedAtCallEnd(_ id: String) -> Bool {
         guard on, let going = continuing, going.id == id else { return false }
         continuing = nil
+        guard running() == nil, holding.contains(going.app), detector.episodeStart(going.app) == going.since else { return false }
+        guard canStartAutomatically(going.app) else { prompt(going.app); return false }
         guard let started = startUnattended(going.app, since: going.since, goesOn: true) else { return false }
         detector.own(going.app, recording: started)
         return true
+    }
+    private func prompt(_ app: String) {
+        offers += 1; offer = MeetingOffer(app: app, id: offers)
+    }
+    private func canStartAutomatically(_ app: String) -> Bool {
+        rules.apps.first(where: { $0.name == app })?.browser == false && captureReady() && automatic()
     }
     private func startUnattended(_ app: String, since: Int, goesOn: Bool) -> String? {
         let token = generation
         let admitted: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
-            return on && generation == token && captureReady() && automatic() &&
+            return on && generation == token && canStartAutomatically(app) &&
                 holding.contains(app) && detector.episodeStart(app) == since
         }
         guard admitted() else { return nil }
@@ -172,14 +188,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     private func step() {
         guard on else { return }
         let at = now(), current = running(), heard = quiet()
-        // A queued watch/timer may race a permission or setup change; never consume an offer
-        // while idle and not ready. The readiness observer will arm a fresh watch.
-        if current == nil && !captureReady() { follow(false); return }
+        let canOffer = current != nil || captureReady()
         let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused, $0.pausedOnce) },
-                                   heard: heard.heardMs, automatic: automatic())
+                                   heard: heard.heardMs, automatic: automatic(), canOffer: canOffer)
+        if !canOffer && !detector.hasOfferedEpisode { follow(false); return }
         if current != nil { offer = nil } // R4: the prompt goes when a recording starts
         switch action {
-        case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
+        case .prompt(let app)?: prompt(app)
         case .start(let app)?:
             if let since = detector.episodeStart(app), let id = startUnattended(app, since: since, goesOn: false) {
                 detector.own(app, recording: id)
@@ -195,7 +210,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         }
         let quietAt = settle(at, heard)
         call(detector.inCall)
-        wait(from: at, quietAt)
+        wait(from: at, quietAt, canOffer: canOffer)
     }
     /// R5: the stop at a call's end, with a fresh read, only once it finds no listed app on the microphone but the next call's,
     /// and, after a wait, the quiet it waited for still there.
@@ -304,9 +319,9 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// One timer at a time, only while an episode waits for its offer, its end or its call's start (R7, recording R45), or a stop
     /// for the moment its quiet would be long enough (`quietAt`, R5, recording R34).
-    private func wait(from at: Int, _ quietAt: Int?) {
+    private func wait(from at: Int, _ quietAt: Int?, canOffer: Bool) {
         timer?.cancel(); timer = nil
-        wakeAt = [detector.next(rules), detector.callNext(rules), quietAt].compactMap { $0 }.min()
+        wakeAt = [detector.next(rules, canOffer: canOffer), detector.callNext(rules), quietAt].compactMap { $0 }.min()
         guard let next = wakeAt else { return }
         let token = generation, sleep = sleep
         timer = Task { [weak self] in
@@ -349,9 +364,7 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.automatic = { ready() && settings.value.detectMeetings && settings.value.recordMeetings }
     let refresh: @MainActor () -> Void = {
         detection.admissionChanged()
-        // Do not consume a call episode before capture is ready. Start a fresh watch when readiness
-        // arrives; it sees only a call still holding input. Keep stop detection for an active recording.
-        detection.follow(allowed && settings.value.detectMeetings && (ready() || recordingActive()))
+        detection.followCapture(enabled: allowed && settings.value.detectMeetings, ready: ready(), active: recordingActive())
     }
     settings.saved = { _ in refresh() }
     return Observed(refresh)
