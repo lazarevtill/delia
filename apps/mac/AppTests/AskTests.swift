@@ -68,11 +68,12 @@ private final class Gate: Sendable {
 func shippedAppleLimits() throws -> SummaryMacConfig.Apple {
     try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json"))).apple
 }
-/// Apple's model as the adapter asks it, over stand-ins: a context of 4096 tokens, English, `counts` for the instructions and
-/// the request, and each `write` giving `parts` and then, with `overflow`, running out of its window; each write counted.
+/// A 4096-token model that accepts every language Delia uses for a brief, so these tests reach the context limit.
+/// `counts` gives the instruction and request sizes. Each counted write yields `parts` before any overflow.
 func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overflow: Bool = false, writes: Shared<Int>) -> AppleTextModel.Operations {
     AppleTextModel.Operations(
-        availability: { .available }, availabilities: { AsyncStream { $0.yield(.available) } }, contextSize: { 4096 }, languages: { ["en"] },
+        availability: { .available }, availabilities: { AsyncStream { $0.yield(.available) } }, contextSize: { 4096 },
+        languages: { Set(S.each { S.appLanguage() }) },
         count: { _, _, _ in (counts.0, counts.1, nil) },
         write: { _, _ in
             writes.value += 1
@@ -999,15 +1000,23 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         let bare = try await call(runtime, "Retro", at: 2000)
         let cut = try await call(runtime, "Launch", at: 3000, lines: longLines(400), summary: "Ship Friday.")
         #expect(await engines.save("custom", base: "https://ai.example.com/v1", model: "llama3"))
-        for engine in ["apple", "ollama", "custom"] {
+        for (engine, whole, shortened) in [
+            ("apple", S.askCallStaysMac(), S.askCallStaysNoTranscriptMac()),
+            ("ollama", S.askCallSendsThisMacMac(), S.askCallSendsThisMacNoTranscriptMac()),
+            ("custom", S.askCallSendsMac("ai.example.com"), S.askCallSendsNoTranscriptMac("ai.example.com"))
+        ] {
             #expect(await engines.choose(engine))
             for id in [full, bare] {
-                let plan = await ask.plan(.call(id), question: "Who?"), line = askLine(plan, scope: .call(id)).joined(separator: " ")
+                let plan = await ask.plan(.call(id), question: "Who?")
                 #expect(plan.ids == [id] && !plan.withoutTranscript, "\(engine) \(id)")
-                #expect(!line.contains("summary") && !line.contains("notes") && !line.contains("transcript"), "\(engine): \(line)")
+                #expect(askLine(plan, scope: .call(id)) == [whole])
+                let english = try #require(S.each { askLine(plan, scope: .call(id)) }.first?.first)
+                #expect(!english.contains("summary") && !english.contains("notes") && !english.contains("transcript"))
             }
-            let plan = await ask.plan(.call(cut), question: "Who?"), line = askLine(plan, scope: .call(cut)).joined(separator: " ")
-            #expect(plan.withoutTranscript && line.hasSuffix("without its transcript.") && !line.contains("summary"), "\(engine): \(line)")
+            let plan = await ask.plan(.call(cut), question: "Who?")
+            #expect(plan.withoutTranscript && askLine(plan, scope: .call(cut)) == [shortened])
+            let english = try #require(S.each { askLine(plan, scope: .call(cut)) }.first?.first)
+            #expect(english.hasSuffix("without its transcript.") && !english.contains("summary"))
         }
     }
 

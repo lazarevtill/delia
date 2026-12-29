@@ -18,7 +18,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var tipHeadphonesDismissed = false
     /// The notes that have shown the headphones tip, kept only while they are drafts or being recorded (recording R41).
     var tipHeadphonesNotes: [String] = []
-    /// Get started was clicked on the welcome screen (setup R13).
+    /// The user finished the welcome screen by opening assistant setup or skipping it (setup R13).
     var welcomed = false
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
@@ -54,7 +54,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var summaryEngines: [String: EngineSetting] = [:]
     /// The default template, nil for the first built in (summary R20).
     var summaryTemplate: String?
-    /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2); on until turned off (owner, 2026-11-19).
+    /// "Let AI apps read my calls" starts off. The helper requires a saved true (mcp R1, R2).
     var mcpServer = false
     /// Whether each engine writes a ready note's summary by itself, by its id, Apple's model as `apple`, with the host its
     /// address had when it was set (summary R25); an engine with no entry takes the default of `autoOn`.
@@ -222,6 +222,8 @@ struct EngineSetting: Codable, Equatable, Sendable {
     var keeping: Bool { !keeps.isEmpty }
     /// Told each saved setting the moment it is taken, on the main actor, before `update` returns (detection R6).
     @ObservationIgnored var saved: @MainActor (MacSettings) -> Void = { _ in }
+    /// Invalidate the old input's probe before detection reads the new settings.
+    @ObservationIgnored var microphoneChanged: (@MainActor () -> Void)?
 
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
@@ -293,7 +295,9 @@ struct EngineSetting: Codable, Equatable, Sendable {
         guard next != value else { return }
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
         try await disk.write(next, to: file)
+        let changedInput = value.microphone?.uid != next.microphone?.uid
         value = next
+        if changedInput { microphoneChanged?() }
         saved(next)
     }
     /// Delia's own bookkeeping, not the user's choice: taken and saved in its turn, with nobody waiting; a save that

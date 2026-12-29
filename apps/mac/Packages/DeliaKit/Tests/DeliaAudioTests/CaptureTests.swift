@@ -1411,6 +1411,27 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
     #expect(try await session.snapshot().count == 2)
     _ = try await session.stop(at: mach_continuous_time())
 }
+// A live read holds the same gate as a level read. Before start there is no live audio to read and no worker to answer.
+// spec: recording R34
+@Test static func aLiveReadBeforeStartFailsWithoutBlockingCapture() async throws {
+    let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
+    let mic = try syntheticHandle(.microphone)
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test", permitted: [.microphone]) { _ in }
+    await session.useOpening { _, _, _, _ in mic }
+    let finished = CounterForTest()
+    let read = Task {
+        defer { finished.increment() }
+        return try await session.live(.microphone)
+    }
+    try await until { finished.value == 1 }
+    await #expect(throws: CaptureRuleError.self) { try await read.value }
+    try #require(await session.start())
+    _ = try await session.live(.microphone)
+    let result = try await session.stop(at: mach_continuous_time())
+    let tail = try await session.live(.microphone)
+    #expect(result.isComplete && tail.start + tail.samples.count == result.samples)
+    #expect(try await session.snapshot().count == 2)
+}
 // The session's published snapshot carries the moment it was taken on the timeline, and the heard level it was given reaches
 // the writer.
 // spec: recording R34 detection R5

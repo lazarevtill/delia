@@ -60,6 +60,9 @@ targets:
       - path: ../../NOTICE.md
         group: Shared
         buildPhase: resources
+      - path: ../../LICENSE-ASSETS.md
+        group: Shared
+        buildPhase: resources
       - path: Vendor/llama.cpp-LICENSE.txt
         buildPhase: resources
       # llama.cpp's server and its libraries, which scripts/fetch-llama-server.py stages from the pinned release, in

@@ -127,8 +127,8 @@ struct UICheckConfig: Decodable {
 
     // MARK: The welcome screen and Home
 
-    /// A new data folder opens on the welcome screen, with no sidebar; Get started, pressed through its own accessibility
-    /// action, leads to Home: the Record button, the sidebar's Home, Notes and Settings button, and no step list or Setup.
+    /// A new data folder opens on the welcome screen with no sidebar. Get started leads to the optional assistant
+    /// invitation. Opening assistant setup shows AI apps with access still off. Closing Settings reveals Home.
     private func welcome() async throws {
         try require(!runtime.appSettings.value.welcomed && !runtime.aiApps.on && !runtime.aiApps.helperReads(), "welcome-fresh")
         try require(!runtime.recording.canStart, "welcome-capture-not-ready")
@@ -779,7 +779,7 @@ struct UICheckConfig: Decodable {
         try await until("island-ready-texts") { UIRunCheckRules.shows(read(accessibilityNodes(ready)), S.islandOpen()) }
         try windowImage(ready).write(to: report.appending(path: "island-ready.png"))
         island.pointerInside(false); island.hide()
-        // At rest (recording R42), as the app keeps it once Get started was clicked: the peek with the mascot still in it,
+        // At rest after the welcome choice (recording R42), the island shows the peek with the mascot still in it,
         // nothing running until the pointer is over it, then the open island shows Record, the microphone and Open Delia,
         // never Settings. Record is not pressed. Only a screen with a notch has a resting island: with the lid closed, or
         // on a Mac without one, a stand-in.

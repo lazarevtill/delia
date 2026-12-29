@@ -178,7 +178,7 @@ private struct SpeakersFixture: Decodable {
 }
 
 // A list as long as an answer can be is read in time that grows with its lines, never with their square: the work of the
-// thread that reads it, which other tests running beside it do not lengthen.
+// thread that reads it. check-all.sh runs this measurement alone to avoid contention with other tests.
 // spec: summary R16
 @Test func aHundredThousandItemListIsReadAtOnce() {
     func cpu() -> Double { var t = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9 }
