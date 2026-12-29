@@ -18,7 +18,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var tipHeadphonesDismissed = false
     /// The notes that have shown the headphones tip, kept only while they are drafts or being recorded (recording R41).
     var tipHeadphonesNotes: [String] = []
-    /// Get started was clicked on the welcome screen (setup R13).
+    /// The user finished the welcome screen by opening assistant setup or skipping it (setup R13).
     var welcomed = false
     /// "Detect meetings" and "Record meetings automatically" (detection R6).
     var detectMeetings = true
@@ -54,7 +54,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var summaryEngines: [String: EngineSetting] = [:]
     /// The default template, nil for the first built in (summary R20).
     var summaryTemplate: String?
-    /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2); on until turned off (owner, 2026-11-19).
+    /// "Let AI apps read my calls" starts off. The helper requires a saved true (mcp R1, R2).
     var mcpServer = false
     /// Whether each engine writes a ready note's summary by itself, by its id, Apple's model as `apple`, with the host its
     /// address had when it was set (summary R25); an engine with no entry takes the default of `autoOn`.

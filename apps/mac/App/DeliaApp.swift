@@ -472,7 +472,7 @@ private struct TrayLabel: View {
         // Launch at login is registered once setup is complete: at this launch, or when its last step ends (setup R18).
         // A check launch over its own data folder never registers the build it tests.
         if UserDefaults.standard.string(forKey: "DeliaCheckData") == nil { runtime.install(runtime.login.followSetup()) }
-        // The window opens until Get started is clicked, and while setup was not complete at launch (setup R13).
+        // The window opens if setup or the welcome screen was incomplete at launch (setup R13).
         if (!runtime.setup.completeAtLaunch || !runtime.appSettings.value.welcomed) && !synthetic { showWindow() }
         runtime.install(Observed { runtime.feed.pauseStateChanged(runtime.recording.pauseState) })
         runtime.install(Observed { runtime.liveVisibility.window(onScreen: runtime.ui.windowOnScreen) })
@@ -494,7 +494,7 @@ private struct TrayLabel: View {
                 if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
                 else if runtime.island.recording != nil { runtime.island.hide() }
             })
-            // At rest at the notch once Get started was clicked; a check launch has none (recording R42).
+            // The island rests at the notch after the welcome choice, except at a check launch (recording R42).
             let checkLaunch = isCheckLaunch(ProcessInfo.processInfo.arguments)
             runtime.install(Observed { runtime.island.keepAtRest(!checkLaunch && runtime.appSettings.value.welcomed) })
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).

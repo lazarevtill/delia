@@ -188,7 +188,7 @@ func earlierCalls(_ notes: [NoteHeader], fromMs: Int64, days: Int) -> Int64? {
     notes.filter { tookPlace($0) && $0.startMs < fromMs }.map(\.startMs).max().map { meetingsPageRange(nowMs: $0, pastDays: days, aheadDays: 0).fromMs }
 }
 
-/// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup is complete and Get started was clicked, the
+/// Ruling 5 of the calendar plan: Home asks macOS for the calendar only once setup and the welcome screen are complete, the
 /// microphone's and the call sound's dialogs are answered, the window is on screen showing Home with no sheet or other dialog
 /// open, nothing records or starts, and it is no check launch.
 func calendarAskDue(setupComplete: Bool, welcomed: Bool, audioAnswered: Bool, homeShown: Bool, idle: Bool, checkLaunch: Bool,
