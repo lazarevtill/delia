@@ -15,9 +15,13 @@ import Foundation
 import Observation
 import os
 
-/// One offer of a meeting (R4): its app, and its own number, so the same app's next offer is a new one and an answer to an
-/// offer another replaced does nothing.
-struct MeetingOffer: Equatable, Sendable { let app: String; let id: Int }
+/// The number distinguishes successive offers from one app. A continuation keeps its calendar rule
+/// even when the user starts it from a prompt (detection R4 R5, calendar R2).
+struct MeetingOffer: Equatable, Sendable {
+    let app: String
+    let id: Int
+    var goesOn = false
+}
 
 /// The recording running now, as detection sees it: one id per Record, whether it is paused, and whether the user ever paused it.
 struct RunningRecording: Equatable { let id: String; let paused: Bool; var pausedOnce = false }
@@ -141,7 +145,8 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     /// records the app the prompt showed also when a newer offer replaced it before the island showed that one.
     func record(_ offered: MeetingOffer) {
         if offer == offered { offer = nil }
-        if let id = start(offered.app), on { detector.own(offered.app, recording: id) }
+        let record = offered.goesOn ? startNext : start
+        if let id = record(offered.app), on { detector.own(offered.app, recording: id) }
     }
     /// R5: after the old note is saved, a continuing call needs the same consent as a first call.
     /// A browser always gets the prompt. True only when a new recording started.
@@ -149,13 +154,13 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard on, let going = continuing, going.id == id else { return false }
         continuing = nil
         guard running() == nil, holding.contains(going.app), detector.episodeStart(going.app) == going.since else { return false }
-        guard canStartAutomatically(going.app) else { prompt(going.app); return false }
+        guard canStartAutomatically(going.app) else { prompt(going.app, goesOn: true); return false }
         guard let started = startUnattended(going.app, since: going.since, goesOn: true) else { return false }
         detector.own(going.app, recording: started)
         return true
     }
-    private func prompt(_ app: String) {
-        offers += 1; offer = MeetingOffer(app: app, id: offers)
+    private func prompt(_ app: String, goesOn: Bool = false) {
+        offers += 1; offer = MeetingOffer(app: app, id: offers, goesOn: goesOn)
     }
     private func canStartAutomatically(_ app: String) -> Bool {
         rules.apps.first(where: { $0.name == app })?.browser == false && captureReady() && automatic()
