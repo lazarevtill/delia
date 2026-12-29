@@ -1689,6 +1689,25 @@ final class HoldGate: @unchecked Sendable {
     #expect(try await store.load(chrome).header.status == .processing && store.readStop(chrome) == .callEnded)
 }
 
+// Record on a continuation prompt can find capture unavailable. Show the same refusal as a manual Record.
+// spec: detection R5 setup R13
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnavailableContinuationExplainsTheRefusalOnHome() async throws {
+    let c = try ControllerRig(), controller = c.controller
+    defer { c.close() }
+    connectPrompt(c.island, detection: c.detection)
+    c.detection.captureReady = { controller.canStart }
+    let zoom = try await c.zoomRecording()
+    try await c.chromeGoesOn()
+    controller.startAllowed = { false }
+    c.rig.watch.answer(.holding(["com.google.Chrome.helper"]))
+    try await until { controller.state == .idle && c.island.prompt?.app == "Chrome" }
+    c.library.selection = .page(.notes)
+    c.island.answerPrompt(record: true)
+    #expect(controller.state == .idle && controller.lastID == zoom && c.asked == ["Zoom"])
+    #expect(c.refused == 1 && c.library.selection == .page(.home))
+    #expect(controller.notice == .setupWaiting && controller.message == S.captureSetupWait())
+}
+
 // The user's Stop, or a Record, while the old note's stop at its call's end is under way cancels the call that goes on: the old
 // note ends stopped by itself, keeping why, and no new note starts.
 // spec: detection R5

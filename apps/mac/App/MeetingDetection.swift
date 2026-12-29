@@ -403,7 +403,8 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.quiet = { recording.quiet() }
     func start(goesOn: Bool) -> @MainActor (String) -> String? {
         { meeting in
-            guard recording.state == .idle, recording.canStart else { return nil }
+            // A click goes through Record's readiness check so a refusal explains itself on Home.
+            guard recording.state == .idle else { return nil }
             recordFromIsland(recording, library: library, meeting: meeting, goesOn: goesOn, failed: failed)
             return recording.state == .idle ? nil : recording.generation
         }
