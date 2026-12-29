@@ -6,7 +6,7 @@ shared/config/llama-server-mac.json pins, each a regular arm64 file that Xcode s
 linker's ad-hoc signature it came with, and passing `codesign --verify --strict`; every `@rpath/` library they load is one
 of those files, and every other is macOS's own; the app passes `codesign --verify --deep --strict`; and
 `llama-server --version` exits 0 naming the pinned build, which loads every library and needs no model and no network.
-Nothing else is run. The app's Contents/Resources holds the checkout's NOTICE.md and llama.cpp's own licence,
+Nothing else is run. The app's Contents/Resources holds the checkout's notices, asset licence and llama.cpp's own licence,
 llama.cpp-LICENSE.txt, of the pinned sha256."""
 import hashlib
 import json
@@ -55,7 +55,9 @@ for name in pins:
         else:
             assert library.startswith(('/usr/lib/', '/System/Library/')), f'{name} loads {library}'
 run('codesign', '--verify', '--deep', '--strict', str(app))
-assert (app / 'Contents/Resources/NOTICE.md').read_bytes() == (root / 'NOTICE.md').read_bytes(), 'the app does not ship NOTICE.md'
+for notice in ('NOTICE.md', 'LICENSE-ASSETS.md'):
+    resource = app / 'Contents/Resources' / notice
+    assert resource.is_file() and resource.read_bytes() == (root / notice).read_bytes(), f'the app does not ship {notice}'
 license_file = app / 'Contents/Resources/llama.cpp-LICENSE.txt'
 assert license_file.is_file() and hashlib.sha256(license_file.read_bytes()).hexdigest() == config['license']['sha256'], \
     "the app does not ship llama.cpp's pinned licence"
@@ -63,5 +65,5 @@ output = run(str(folder / 'llama-server'), '--version').stderr  # a warning may 
 build = f'(build {config["version"].lstrip("b")},'
 version = next((line for line in output.splitlines() if build in line), None)
 assert version, f'llama-server --version names no {build}:\n{output}'
-print(f'check-llama-server: {configuration} holds the {len(pins)} pinned files, arm64, signed as the app is, NOTICE.md and '
+print(f'check-llama-server: {configuration} holds the {len(pins)} pinned files, arm64, signed as the app is, NOTICE.md, LICENSE-ASSETS.md and '
       f"llama.cpp's licence, and llama-server says {version.strip()}")
