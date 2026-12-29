@@ -136,7 +136,8 @@ private final class WriterState {
 final class CaptureWriter: @unchecked Sendable {
     private let condition = NSCondition()
     private var jobs: [@Sendable (WriterState) -> Void] = []
-    private var running = true
+    // Reject jobs until start() has a worker. A waiting caller can hold the gate that start needs.
+    private var running = false
     private var paused = false
     private let state: WriterState
     private var thread: Thread?
