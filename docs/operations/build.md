@@ -158,12 +158,14 @@ From the repository root, every check of the repository and the Mac app, stoppin
 apps/mac/scripts/check-all.sh
 ```
 
-It runs the tool tests, then the shared check, then:
+After the tool tests and shared check, the script runs the commands below. It measures the 100,000-item list parser in its own DeliaCore pass to avoid contention with the other tests. Both passes must run tests and the parser keeps its 0.5-second CPU limit.
 
 ```
 python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"
 python3 -I apps/mac/scripts/fetch-llama-server.py "$PWD" "$PWD/_prive/llama-server-build"
-swift test --package-path apps/mac/Packages/DeliaCore
+list_timing=aHundredThousandItemListIsReadAtOnce
+swift test --package-path apps/mac/Packages/DeliaCore --skip "$list_timing"
+swift test --package-path apps/mac/Packages/DeliaCore --filter "$list_timing"
 swift test --package-path apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
 python3 apps/mac/scripts/check-capture-controller.py --experimental-maximum-parallelization-width 8 --skip "$timing" --then --filter "$timing"

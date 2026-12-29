@@ -8,9 +8,9 @@ cd "$(dirname "$0")/../../.."
 
 xcodegen_version=2.46.0 # docs/architecture/dependencies.md
 
-# A package that passed no test fails too, so deleting its tests cannot leave the run green.
+# Each pass must run tests, including the timing check when run separately.
 swift_test() {
-    swift test --package-path "$1" 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
+    swift test "$@" 2>&1 | tee /dev/stderr | grep -E "Test run with [1-9][0-9]* tests? .*passed" > /dev/null
 }
 
 python3 -m unittest discover -s tools/tests
@@ -19,8 +19,11 @@ python3 tools/delia.py check
 python3 apps/mac/scripts/build-sherpa-diarizer.py "$PWD" "$PWD/_prive/sherpa-diarizer-build"
 # llama.cpp's server, before XcodeGen names its files: staged once from the pinned release, then verified.
 python3 -I apps/mac/scripts/fetch-llama-server.py "$PWD" "$PWD/_prive/llama-server-build"
-swift_test apps/mac/Packages/DeliaCore
-swift_test apps/mac/Packages/DeliaKit
+# Contention with the rest of DeliaCore can double the list parser's CPU time. Keep its original budget.
+list_timing=aHundredThousandItemListIsReadAtOnce
+swift_test --package-path apps/mac/Packages/DeliaCore --skip "$list_timing"
+swift_test --package-path apps/mac/Packages/DeliaCore --filter "$list_timing"
+swift_test --package-path apps/mac/Packages/DeliaKit
 python3 apps/mac/scripts/check-audio-rt.py --self-test
 # The tests that time the main actor, catch an animation frame or wait for one layout's callback or a view's teardown run alone, after the rest:
 # beside them, the other tests hold the main actor and they miss their moment. Both passes use one build.
