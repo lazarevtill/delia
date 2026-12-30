@@ -20,6 +20,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py evidence <index>` | Checks the Mac transcription evidence index, `_prive/transcription/evidence.json`, with `tools/delialib/transcription_evidence.py`, against the limits in `shared/config/transcription-mac.json`, `transcription-bench-mac.json`, `sherpa-diarizer-mac.json`, `mac-capture-checks.json` and `speech.json`. Every artifact must be a regular file inside the index's folder, not a symlink, with its listed SHA-256; every workload's metrics must meet its gate, the diarizer's being `diarizerGates` of `transcription-mac.json`, which its gate tests read too; the decision must be Parakeet Ultra for every language with the accepted sherpa-onnx diarizer of the configured version and print fingerprint; each release must be stable and at least 14 days old, FluidAudio 0.18.2 excepted. A row measured at an older SHA needs a written reason in `equivalentSHAs`; the model fingerprint must match on every row. The only measured miss the index may list as a limitation is the real boundary meeting's speaker count. It prints `accepted` when every workload passed, or `provisional` with the owner-pending workloads (live latency on both real sources, Stop through the controller, the app's own check, energy, 8 GB and macOS 26), and fails on provisional too. A workload an agent can run may never be pending. A repeated key, NaN, a home path or URL in the index, or any failed check is `invalid` with a fixed code ([Mac](../platforms/mac.md#system-stage-decision)). |
 | `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
 | `python tools/delia.py note-handoff <note.json> <new-local.json> --line ID` | Development-only selected structured export; exact terminal preview and digest confirmation. See Local note handoff below. |
+| `python tools/delia.py note-handoff <note.json> <new-local.json> --pick-lines` | Development-only private terminal picker for transcript lines, then the same exact export review. No other fields selected. |
 
 ## Local note handoff (development tool)
 
@@ -31,6 +32,14 @@ does not replace Markdown export.
 - Select each transcript line explicitly by its saved ID using repeatable
   `--line ID`. Without a line selection no transcript is exported. Unfiltered
   text, IDs and exact relative milliseconds of selected lines are retained.
+- Alternatively, `--pick-lines` displays paged, escaped local snippets (saved line
+  IDs and relative millisecond ranges). Add or remove explicit row numbers,
+  navigate with `next` and `back`, then enter `review` or `cancel`. Shortened
+  snippets are labelled; the final JSON review contains exact selected text, not
+  snippets. The observed source SHA-256 is kept private and must still match when
+  final review begins; the source is checked again before saving. The picker
+  cannot be combined with other selection flags. It does not send anything to
+  a recipient or model, or establish authorization for a downstream import.
 - `--notes` selects the entire saved My notes; `--title` selects the title;
   `--speaker-names` selects names only for selected speakers. Each is independently
   opt-in and must be checked for repeated withheld content. No summary, follow-up,

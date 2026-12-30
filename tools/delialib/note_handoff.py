@@ -245,7 +245,8 @@ def save_new(path, data):
                 raise HandoffError("Staging cleanup failed; no output published") from exc
 
 
-def export_reviewed(note, output, *, source_limit, bundle_limit, review, **selection):
+def export_reviewed(note, output, *, source_limit, bundle_limit, review,
+                    expected_source_sha256=None, **selection):
     """Review the exact bytes before local publication, rechecking the source snapshot."""
     note, output = Path(note), Path(output)
     if note.resolve() == output.resolve():
@@ -253,6 +254,8 @@ def export_reviewed(note, output, *, source_limit, bundle_limit, review, **selec
     if output.exists() or output.is_symlink():
         raise HandoffError("Choose an unused output file")
     raw = read_snapshot(note, source_limit)
+    if expected_source_sha256 is not None and _sha(raw) != expected_source_sha256:
+        raise HandoffError("Saved note changed during selection; select again")
     data = prepare(raw, **selection)
     if len(data) > bundle_limit:
         raise HandoffError("Selected handoff exceeds output budget")
@@ -273,6 +276,20 @@ def command(args, root):
         raise HandoffError("Select one saved note.json")
     settings = json.loads((root / "shared/config/note-handoff.json").read_text(encoding="utf-8"))
 
+    selected_ids, expected_source = args.line, None
+    if getattr(args, "pick_lines", False):
+        if any((args.line, args.notes, args.title, args.speaker_names, args.origin_identity)):
+            raise HandoffError("Line picker cannot combine with other selection flags")
+        # Refuse an existing destination before presenting even a local transcript snippet.
+        if args.note.resolve() == args.output.resolve() or args.output.exists() or args.output.is_symlink():
+            raise HandoffError("Choose an unused output file")
+        from .note_handoff_picker import pick_lines
+        selection = pick_lines(args.note, settings)
+        if selection is None:
+            print("Cancelled; no output saved.")
+            return 0
+        selected_ids, expected_source = selection
+
     def review(data, expected):
         print(data.decode("ascii"), end="")
         print("Review the exact selected local file, including any repeated private information.")
@@ -288,7 +305,8 @@ def command(args, root):
     saved = export_reviewed(
         args.note, args.output, source_limit=settings["maxSourceBytes"],
         bundle_limit=settings["maxBundleBytes"], review=review,
-        selected_ids=args.line, notes=args.notes, title=args.title,
+        expected_source_sha256=expected_source,
+        selected_ids=selected_ids, notes=args.notes, title=args.title,
         speaker_names=args.speaker_names, origin_identity=args.origin_identity,
     )
     print("Saved new local handoff." if saved else "Cancelled; no output saved.")

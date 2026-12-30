@@ -38,6 +38,7 @@ def main(argv=None, root=ROOT):
     cmd.add_argument("note", type=Path, help="explicit saved note.json")
     cmd.add_argument("output", type=Path, help="new local JSON file; never replaces a file")
     cmd.add_argument("--line", action="append", default=[], help="explicit saved transcript line ID; repeat")
+    cmd.add_argument("--pick-lines", action="store_true", help="pick transcript lines in a private interactive terminal; no other fields")
     cmd.add_argument("--notes", action="store_true", help="explicitly review and include all saved My notes")
     cmd.add_argument("--title", action="store_true", help="explicitly review and include title")
     cmd.add_argument("--speaker-names", action="store_true", help="explicitly include selected speakers' names")
