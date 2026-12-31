@@ -1,6 +1,9 @@
-# Read WebView2's accessibility tree on the disposable runner. Invoke only links in Delia's own window.
+# Invoke only Delia's own accessible controls on the disposable runner.
 using namespace System.Windows.Automation
-param([Parameter(Mandatory)][int]$AppProcessId)
+param(
+    [Parameter(Mandatory)][int]$AppProcessId,
+    [Parameter(Mandatory)][ValidateSet('navigate', 'copy', 'revoke')][string]$Step
+)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') {
     throw 'Run through tools/check-desktop-ui.py on a disposable runner.'
@@ -11,6 +14,7 @@ $catalog = (Get-Content -Raw -Encoding UTF8 "$PSScriptRoot/../../../shared/strin
 $assistant = $catalog.'mcp.open-assistants'.en
 $access = $catalog.'mcp.switch'.en
 $other = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.other'.en
+$copyError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.other'.en
 $ourProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, $AppProcessId)
 $ourTitle = [PropertyCondition]::new([AutomationElement]::NameProperty, $catalog.'app.name'.en)
 $main = [AndCondition]::new($ourProcess, $ourTitle)
@@ -26,6 +30,9 @@ function Wait-DeliaControl([string]$Name, [switch]$Link, [switch]$Second) {
                 $elements = $window.FindAll([TreeScope]::Descendants, [Condition]::TrueCondition)
                 $hits = 0
                 foreach ($element in $elements) {
+                    if ($Step -eq 'copy' -and $element.Current.Name -eq $copyError) {
+                        throw 'WebView2 refused the setup copy'
+                    }
                     if ($Link -and $element.Current.ControlType -ne [ControlType]::Hyperlink) { continue }
                     if ($element.Current.Name -eq $Name -or ($Name -eq $access -and $element.Current.Name.StartsWith($access))) {
                         $hits++
@@ -56,6 +63,20 @@ function Confirm-DeliaAccessOff {
     $control = Wait-DeliaControl $access
     $state = $control.GetCurrentPattern([TogglePattern]::Pattern).Current.ToggleState
     if ($state -ne [ToggleState]::Off) { throw 'Expected call access off' }
+}
+
+if ($Step -eq 'copy') {
+    $button = Wait-DeliaControl $other
+    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Wait-DeliaControl $catalog.'mcp.paste-other'.en
+    return
+}
+if ($Step -eq 'revoke') {
+    $control = Wait-DeliaControl $access
+    $toggle = $control.GetCurrentPattern([TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne [ToggleState]::On) { throw 'Expected call access on' }
+    $toggle.Toggle()
+    return
 }
 
 $null = Wait-DeliaControl $catalog.'welcome.assistants-open'.en

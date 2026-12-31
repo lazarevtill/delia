@@ -1,4 +1,4 @@
-"""Manual hosted checks of the first-run invitation in WebView2 and WebKitGTK. See docs/operations/ci.md."""
+"""Manual hosted checks of invitation, setup and revocation in WebView2 and WebKitGTK. See docs/operations/ci.md."""
 import json
 import os
 from pathlib import Path
@@ -28,10 +28,16 @@ def prepare(home):
     return data
 
 
-def verify(data):
+def access(data):
     settings = read(data / "settings.json")
-    if settings.get("version") != 1 or settings.get("mcpServer") is not False:
-        raise RuntimeError("Browsing assistant setup must leave call access saved as off")
+    if settings.get("version") != 1:
+        raise RuntimeError("Missing current settings version")
+    return settings.get("mcpServer")
+
+
+def verify(data, expected=False):
+    if access(data) is not expected:
+        raise RuntimeError(f"Expected call access saved as {expected}")
 
 
 def wait(app, probe, description):
@@ -51,13 +57,13 @@ def binaries(windows):
     return (APP / "target" if windows else ROOT / "_prive/linux/target") / "debug"
 
 
-def webview2(app):
+def webview2(app, step):
     subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", APP / "scripts/check-assistants.ps1",
-                    "-AppProcessId", str(app.pid)], check=True, timeout=190)
+                    "-AppProcessId", str(app.pid), "-Step", step], check=True, timeout=190)
 
 
-def webkitgtk(app):
-    """Read the accessible page on the private session bus. Only activate navigation links."""
+def webkitgtk(app, step):
+    """Invoke Delia's own accessible actions on the private session bus."""
     import gi
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi, GLib
@@ -101,14 +107,37 @@ def webkitgtk(app):
     def invited(items):
         return any(name == label("welcome.assistants-open") for _, name in items)
 
+    def access_switch(items):
+        return next((node for node, name in items if label("mcp.switch") in name
+                     and node.get_state_set().contains(Atspi.StateType.CHECKABLE)), None)
+
+    copy = label("mcp.copy-entry-label").replace("{0}", label("mcp.app.other"))
+
     def ready(items):
-        switch = next((node for node, name in items if label("mcp.switch") in name
-                       and node.get_state_set().contains(Atspi.StateType.CHECKABLE)), None)
-        copy = label("mcp.copy-entry-label").replace("{0}", label("mcp.app.other"))
+        switch = access_switch(items)
         if not switch or not any(name == copy for _, name in items):
             return False
         state = switch.get_state_set()
         return state.contains(Atspi.StateType.ENABLED) and not state.contains(Atspi.StateType.CHECKED)
+
+    if step == "copy":
+        def feedback(items):
+            error = label("mcp.copy-failed").replace("{0}", label("mcp.app.other"))
+            if any(name == error for _, name in items):
+                raise RuntimeError("WebKitGTK refused the setup copy")
+            return any(name == label("mcp.paste-other") for _, name in items)
+
+        button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
+        if not button.get_action_iface().do_action(0):
+            raise RuntimeError("Could not invoke Copy JSON")
+        wait(app, lambda: page(feedback), "the paste instructions")
+        return
+    if step == "revoke":
+        switch = wait(app, lambda: page(access_switch), "the access switch")
+        if not switch.get_state_set().contains(Atspi.StateType.CHECKED) or not switch.get_action_iface().do_action(0):
+            raise RuntimeError("Could not turn access back off")
+        wait(app, lambda: page(ready), "the access switch turning off")
+        return
 
     wait(app, lambda: page(invited), "the optional assistant invitation")
     navigate("mcp.open-assistants")
@@ -121,6 +150,20 @@ def webkitgtk(app):
     navigate("mcp.open-assistants")
     wait(app, lambda: page(ready), "unchanged access after opening Summaries")
     print("WebKitGTK exposed the invitation, setup links, summary engine, off switch and JSON action")
+
+
+def check_setup(app, data, run):
+    run(app, "navigate")
+    verify(data)
+    try:
+        run(app, "copy")
+        verify(data, True)
+    finally:
+        # A failed copy may already have enabled the helper in this empty, disposable profile.
+        if access(data) is True:
+            run(app, "revoke")
+            wait(app, lambda: access(data) is False, "revocation saved to disk")
+    verify(data)
 
 
 def main():
@@ -146,11 +189,7 @@ def main():
                        PULSE_SERVER="unix:" + str(home / "unused"), NO_AT_BRIDGE="0")
         with subprocess.Popen([debug / ("delia" + suffix)], env=env) as app:
             try:
-                if windows:
-                    webview2(app)
-                else:
-                    webkitgtk(app)
-                verify(data)
+                check_setup(app, data, webview2 if windows else webkitgtk)
             except subprocess.SubprocessError:
                 # Report only known milestones and error categories, never the log text or profile contents.
                 log = data / "delia.log"
@@ -162,7 +201,7 @@ def main():
             finally:
                 if app.poll() is None:
                     app.kill()
-        print("Call access saved as off")
+        print("Browsing kept access off, Copy JSON enabled access and the switch revoked it")
 
 
 if __name__ == "__main__":

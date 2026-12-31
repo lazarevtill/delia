@@ -1,9 +1,10 @@
-"""The hosted WebView checks must not need a user profile, an audio probe, a download or MCP access."""
+"""The hosted WebView checks use a temporary profile, no call data, audio probes, models or external clients."""
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 SPEC = importlib.util.spec_from_file_location("desktop_ui", Path(__file__).resolve().parents[1] / "check-desktop-ui.py")
 ui = importlib.util.module_from_spec(SPEC)
@@ -31,15 +32,39 @@ class DesktopUI(unittest.TestCase):
                 ui.prepare(Path(folder))
 
     # spec: mcp R1
-    def test_the_check_requires_an_explicit_saved_false_after_browsing(self):
+    def test_browsing_copy_and_revoke_require_the_exact_saved_boolean(self):
         with tempfile.TemporaryDirectory() as folder:
             data = ui.prepare(Path(folder))
             with self.assertRaises(RuntimeError):
                 ui.verify(data)
-            for value in [True, None, 0, "false", False]:
+            for value in [True, None, 0, 1, "false", "true", False]:
                 (data / "settings.json").write_text(json.dumps({"version": 1, "mcpServer": value}))
-                if value is False:
-                    ui.verify(data)
+                for expected in (False, True):
+                    if value is expected:
+                        ui.verify(data, expected)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            ui.verify(data, expected)
+
+    # spec: mcp R1
+    def test_the_hosted_run_revokes_even_if_the_clipboard_refuses_the_copy(self):
+        for failed in (False, True):
+            with tempfile.TemporaryDirectory() as folder:
+                data = ui.prepare(Path(folder))
+                steps = []
+
+                def run(_, step):
+                    steps.append(step)
+                    (data / "settings.json").write_text(json.dumps({"version": 1, "mcpServer": step == "copy"}))
+                    if step == "copy" and failed:
+                        raise RuntimeError("Copy failed")
+
+                app = Mock()
+                app.poll.return_value = None
+                if failed:
+                    with self.assertRaisesRegex(RuntimeError, "Copy failed"):
+                        ui.check_setup(app, data, run)
                 else:
-                    with self.assertRaises(RuntimeError):
-                        ui.verify(data)
+                    ui.check_setup(app, data, run)
+                self.assertEqual(steps, ["navigate", "copy", "revoke"])
+                ui.verify(data)
