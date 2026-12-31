@@ -254,9 +254,12 @@ def writing_problems(case, task, text):
     if any(part.strip() in foreign for heading in headings for part in re.split(r"[()]", heading)):
         yield "format: untranslated heading"
     for action in case["tasks"]:
-        matching = [item for item in items if all(re.search(word, item, re.I) for word in action["words"])]
+        owner, *words = action["words"]
+        # The other patterns allow word stems, but "Ana" must not match "Diana".
+        matching = [item for item in items if re.search(rf"\b(?:{owner})\b", item, re.I)
+                    and all(re.search(word, item, re.I) for word in words)]
         if not matching:
-            yield "content: missing task, owner or deadline for " + action["words"][0]
+            yield "content: missing task, owner or deadline for " + owner
         elif action["time"] is None:
             if any(re.search(r"\d+:\d\d", item) for item in matching):
                 yield "citation: time for an untimed note"

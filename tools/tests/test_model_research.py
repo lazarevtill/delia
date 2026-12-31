@@ -101,6 +101,18 @@ class ModelResearch(unittest.TestCase):
         candidate = next(bench.requests({"actions": "Trial instructions"}, "notes"))
         self.assertTrue(candidate[2].startswith(bench.SUMMARY["prompt"]["followUps"][0]["system"]))
 
+    # spec: summary R15
+    def test_owners_are_whole_names_in_the_input_and_answer(self):
+        notes = {case["language"]: (case, user) for case, _, _, user in bench.requests({}, "notes") if case["scenario"] == "mixed"}
+        ru, user = notes["ru"]
+        self.assertIn("Attendees: Алла, Пётр", user)
+        good = "- [ ] Пётр распечатает билеты (2:46)\n- [ ] Алла отправит карту в среду."
+        self.assertFalse(bench.misses(ru, "actions", good, "stop"))
+        self.assertTrue(bench.misses(ru, "actions", good.replace("Алла", "Алл"), "stop"))
+        en = notes["en"][0]
+        wrong = "- [ ] Dan orders the paper (1:28)\n- [ ] Diana sends the budget on Friday."
+        self.assertTrue(bench.misses(en, "actions", wrong, "stop"))
+
     # spec: ask R8
     def test_a_two_part_question_needs_both_sources_or_a_partial_answer(self):
         entries = list(bench.requests({}, "combined"))
