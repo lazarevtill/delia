@@ -165,24 +165,74 @@ impl SendError {
 /// followed: a 3xx comes back as it is. A host on this computer or the user's own network is reached directly; any
 /// other only over `https`, through the proxy the model downloads use.
 pub fn send(request: &WireRequest, limits: &SendLimits) -> Result<(u16, Vec<u8>), SendError> {
-    let uri: Uri = request.url.parse().map_err(|_| SendError::Network)?;
-    let local = uri.host().is_some_and(local);
-    if !local && uri.scheme_str() != Some("https") {
-        return Err(SendError::Insecure);
+    RequestStop::default().send(request, limits)
+}
+
+/// Summary R8, R14 and ask R3: one run, with at most one engine request in flight. A stop
+/// permanently closes the run, whether before a request, during the POST or between parts.
+#[derive(Default)]
+pub struct RequestStop(std::sync::Mutex<RequestState>);
+
+#[derive(Default)]
+enum RequestState {
+    #[default]
+    Idle,
+    Sending(ureq::Agent),
+    Stopped,
+}
+
+impl RequestStop {
+    pub fn stop(&self) {
+        let before = std::mem::replace(&mut *self.0.lock().unwrap(), RequestState::Stopped);
+        if let RequestState::Sending(agent) = before {
+            // This client belongs to one POST. No other call, download or calendar read shares it.
+            agent.shutdown();
+        }
     }
-    let body = serde_json::to_vec(&request.body).map_err(|_| SendError::Network)?;
-    Http::engine(local, limits.request_seconds)
-        .post(
-            &request.url,
-            &request.headers,
-            &body,
-            limits.max_answer_bytes,
-        )
-        .map_err(|e| match e {
-            ureq::Error::Timeout(_) => SendError::Timeout,
-            ureq::Error::BodyExceedsLimit(_) => SendError::TooLarge,
-            _ => SendError::Network,
-        })
+
+    pub fn stopped(&self) -> bool {
+        matches!(*self.0.lock().unwrap(), RequestState::Stopped)
+    }
+
+    /// Only register the agent under the lock. A Cancel can close a blocked read without waiting for it.
+    pub fn send(
+        &self,
+        request: &WireRequest,
+        limits: &SendLimits,
+    ) -> Result<(u16, Vec<u8>), SendError> {
+        let uri: Uri = request.url.parse().map_err(|_| SendError::Network)?;
+        let local = uri.host().is_some_and(local);
+        if !local && uri.scheme_str() != Some("https") {
+            return Err(SendError::Insecure);
+        }
+        let body = serde_json::to_vec(&request.body).map_err(|_| SendError::Network)?;
+        let http = Http::engine(local, limits.request_seconds);
+        {
+            let mut state = self.0.lock().unwrap();
+            if !matches!(*state, RequestState::Idle) {
+                return Err(SendError::Network);
+            }
+            *state = RequestState::Sending(http.agent.clone());
+        }
+        let answer = http
+            .post(
+                &request.url,
+                &request.headers,
+                &body,
+                limits.max_answer_bytes,
+            )
+            .map_err(|e| match e {
+                ureq::Error::Timeout(_) => SendError::Timeout,
+                ureq::Error::BodyExceedsLimit(_) => SendError::TooLarge,
+                _ => SendError::Network,
+            });
+        let mut state = self.0.lock().unwrap();
+        if matches!(*state, RequestState::Stopped) {
+            return Err(SendError::Network);
+        }
+        *state = RequestState::Idle;
+        answer
+    }
 }
 
 /// The two protocols an engine speaks.
@@ -515,6 +565,42 @@ mod tests {
         request_seconds: 10,
         max_answer_bytes: 1000,
     };
+
+    // spec: summary R8 R14, ask R3: a stop wakes even a request for which no reply bytes have arrived.
+    #[test]
+    fn cancel_closes_the_current_request_and_no_other_one() {
+        let (url, seen) = engine(reply("200 OK", "", b"later"), Duration::from_secs(15));
+        let (finished, result) = mpsc::channel();
+        let stop = std::sync::Arc::new(super::RequestStop::default());
+        let worker = std::thread::spawn({
+            let stop = stop.clone();
+            move || finished.send(stop.send(&request(url), &LIMITS))
+        });
+        seen.recv_timeout(Duration::from_secs(5))
+            .expect("the question went");
+        stop.stop();
+        stop.stop();
+        assert_eq!(
+            result.recv_timeout(Duration::from_secs(3)).unwrap(),
+            Err(SendError::Network)
+        );
+        worker.join().unwrap().unwrap();
+        // A stop before another part, or before a worker got to send, lets nothing out.
+        let (url, seen) = engine(reply("200 OK", "", b"new"), Duration::ZERO);
+        assert_eq!(
+            stop.send(&request(format!("{url}/late")), &LIMITS),
+            Err(SendError::Network)
+        );
+        assert_eq!(
+            send(&request(format!("{url}/other")), &LIMITS),
+            Ok((200, b"new".to_vec()))
+        );
+        assert_eq!(
+            seen.recv_timeout(Duration::from_secs(5)).unwrap().line,
+            "POST /other HTTP/1.1"
+        );
+        assert!(seen.try_recv().is_err());
+    }
 
     // spec: summary R8
     #[test]

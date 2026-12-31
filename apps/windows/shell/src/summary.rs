@@ -780,7 +780,11 @@ fn exchange(
         request_seconds,
         max_answer_bytes: CONFIG.max_answer_bytes,
     };
-    let (status, body) = send(&request, &limits).map_err(|e| (e.code(), send_words(e)))?;
+    let (status, body) = match crate::local_engine::requests() {
+        Some(run) => run.send(&request, &limits),
+        None => send(&request, &limits),
+    }
+    .map_err(|e| (e.code(), send_words(e)))?;
     let text = answer(
         engine.preset.protocol(),
         status,

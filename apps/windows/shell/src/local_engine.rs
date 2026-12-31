@@ -12,6 +12,7 @@
 use crate::strings::s;
 use delia_core::log::log;
 use delia_core::summary::{script_grammar, script_range};
+use delia_net::summary::RequestStop;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -25,7 +26,6 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 #[cfg(windows)]
@@ -311,24 +311,46 @@ pub(crate) fn file_in_place() -> bool {
     SHIPPED.get().is_some_and(|p| p.model.is_file())
 }
 
-/// The run a summary's worker thread works for: its number, its Cancel, and whether it is automatic.
+/// The summary, title or question a worker serves. All parts share one Cancel, including their HTTP requests.
 #[derive(Clone)]
 pub(crate) struct RunMark {
     pub(crate) ticket: u64,
-    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) cancel: Arc<RequestStop>,
     pub(crate) auto: bool,
+}
+
+impl RunMark {
+    /// R28: all workers use one sequence, so a Cancel only ends its own request.
+    pub(crate) fn new(auto: bool) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            ticket: NEXT.fetch_add(1, Ordering::SeqCst),
+            cancel: Arc::default(),
+            auto,
+        }
+    }
 }
 
 thread_local! {
     static RUN: RefCell<Option<RunMark>> = const { RefCell::new(None) };
 }
 
-/// `act`, with its requests to the program marked as the run `mark`'s, so its Cancel can end the request it waits for.
+/// The requests of this worker's run, when it has one. Engine checks run on their own.
+pub(crate) fn requests() -> Option<Arc<RequestStop>> {
+    RUN.with(|run| run.borrow().as_ref().map(|m| Arc::clone(&m.cancel)))
+}
+
+/// Mark just this work, also on pooled threads used again after a question or brief.
 pub(crate) fn as_run<T>(mark: RunMark, act: impl FnOnce() -> T) -> T {
-    RUN.with(|run| *run.borrow_mut() = Some(mark));
-    let result = act();
-    RUN.with(|run| *run.borrow_mut() = None);
-    result
+    struct Restore(Option<RunMark>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RUN.set(self.0.take());
+        }
+    }
+    let _restore = Restore(RUN.replace(Some(mark)));
+    act()
 }
 
 /// R28: one request at a time, as the program has one slot (`-np 1`); a request waits here, before its time limit
@@ -344,10 +366,7 @@ impl Slot {
     pub(crate) fn take() -> Result<Slot, Failure> {
         let held = SLOT.lock().unwrap_or_else(PoisonError::into_inner);
         let mark = RUN.with(|run| run.borrow().clone());
-        if mark
-            .as_ref()
-            .is_some_and(|m| m.cancel.load(Ordering::SeqCst))
-        {
+        if mark.as_ref().is_some_and(|m| m.cancel.stopped()) {
             return Err(Failure::Stopped);
         }
         owner().holder = mark.map(|m| m.ticket);
@@ -412,11 +431,7 @@ impl Lease {
             if !alive {
                 drop(owner.running.take());
                 // A Cancel or a call since the slot was taken: no child starts for the stopped run.
-                if RUN.with(|run| {
-                    run.borrow()
-                        .as_ref()
-                        .is_some_and(|m| m.cancel.load(Ordering::SeqCst))
-                }) {
+                if RUN.with(|run| run.borrow().as_ref().is_some_and(|m| m.cancel.stopped())) {
                     return Err(Failure::Stopped);
                 }
                 owner.starts += 1;
@@ -1146,7 +1161,7 @@ pub(crate) mod tests {
         held.ready(&fake(&SERVES)).unwrap();
         let mark = RunMark {
             ticket: 7,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(RequestStop::default()),
             auto: false,
         };
         end_for(7);
@@ -1161,7 +1176,7 @@ pub(crate) mod tests {
         // A request of another run takes the slot after this one released it: this run's Cancel ends nothing.
         let other = RunMark {
             ticket: 10,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(RequestStop::default()),
             auto: false,
         };
         held.ready(&fake(&SERVES)).unwrap();
@@ -1170,7 +1185,7 @@ pub(crate) mod tests {
             end_for(7);
             assert!(running(), "the slot is another run's now");
         });
-        mark.cancel.store(true, Ordering::SeqCst);
+        mark.cancel.stop();
         let waited = as_run(mark, || Slot::take().err());
         assert_eq!(
             waited,
@@ -1187,7 +1202,7 @@ pub(crate) mod tests {
         let program = fake(&SERVES);
         let mark = RunMark {
             ticket: 11,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(RequestStop::default()),
             auto: true,
         };
         let automatic = as_run(mark.clone(), lease);
@@ -1219,13 +1234,13 @@ pub(crate) mod tests {
         let held = lease();
         let mark = RunMark {
             ticket: 9,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(RequestStop::default()),
             auto: false,
         };
         let started = as_run(mark.clone(), || {
             let _slot = Slot::take().unwrap();
             // The Cancel, or a recording, comes now, with no child for it to end yet.
-            mark.cancel.store(true, Ordering::SeqCst);
+            mark.cancel.stop();
             held.ready(&fake(&SERVES))
         });
         assert_eq!(started, Err(Failure::Stopped));

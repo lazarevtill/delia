@@ -597,7 +597,7 @@ pub(crate) fn ended<H: Host>(
     engine: &Engine,
     key: Option<&Saved>,
     ended: Ended,
-    cancel: &AtomicBool,
+    cancel: &delia_net::summary::RequestStop,
     generation: u64,
 ) {
     match ended {
@@ -683,7 +683,7 @@ pub(crate) fn name_note<H: Host>(
     engine: &Engine,
     key: Option<&Saved>,
     summary: &str,
-    cancel: &AtomicBool,
+    cancel: &delia_net::summary::RequestStop,
     naming: Naming,
 ) -> Result<(), (&'static str, String)> {
     let state = host.notes_state();
@@ -721,7 +721,7 @@ pub(crate) fn name_note<H: Host>(
     // Right before it is sent: a Cancel or a change of Settings meanwhile, and for an automatic run a call that
     // started, also while the summary was being saved, when no Cancel is taken, stops it.
     let stopped = || {
-        cancel.load(Ordering::SeqCst)
+        cancel.stopped()
             || match naming {
                 Naming::Auto => !still_writes(host, engine) || host.call(),
                 Naming::Summary | Naming::Click => !still_chosen(host, engine),
@@ -1555,12 +1555,13 @@ mod tests {
         ready(&host, &ids[0]);
         engine.next();
         crate::summary_run::cancel_run(&ids[0]);
-        // A recording starts while the cancelled request still waits for its answer.
+        // A recording starts while the engine still holds the cancelled request.
         host.set_recording(true);
         turned(&host, true, true);
+        // R14: the worker lets go of the note even while the provider withholds its reply.
+        settled();
         *engine.hold.lock().unwrap() = None;
         engine.release.send(()).unwrap();
-        settled();
         assert!(
             waiting().is_empty(),
             "a run the user cancelled waits for nothing"

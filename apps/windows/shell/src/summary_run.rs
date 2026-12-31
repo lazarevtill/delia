@@ -16,12 +16,12 @@ use delia_core::summary::{
     Input, Labels, Line, Plan, PlanError, Prompt, from_parts, halves, language_of, part_request,
     plan, tick,
 };
+use delia_net::summary::RequestStop;
 use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::NoteStore;
 use delia_store::summary_file::{Answer, Loaded, Summary, SummaryFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -177,7 +177,7 @@ impl Kind {
 /// stops, and whether it is automatic (R24).
 struct Run {
     kind: String,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<RequestStop>,
     committing: bool,
     auto: bool,
     /// Why the run was stopped, first reason first, also while it was saving its answer, when no Cancel is taken.
@@ -218,7 +218,7 @@ pub(crate) fn unless_running<T>(id: &str, act: impl FnOnce() -> T) -> Option<T> 
 fn stop(run: &mut Run, why: Stop) -> bool {
     let first = *run.stopped.get_or_insert(why) == why;
     if !run.committing {
-        run.cancel.store(true, Ordering::SeqCst);
+        run.cancel.stop();
     }
     first
 }
@@ -240,7 +240,7 @@ pub(crate) fn reopen(id: &str) {
     if let Some(run) = RUNS.lock().unwrap().get_mut(id) {
         run.committing = false;
         if run.stopped.is_some() {
-            run.cancel.store(true, Ordering::SeqCst);
+            run.cancel.stop();
         }
     }
 }
@@ -420,7 +420,7 @@ pub(crate) fn start_auto<H: Host>(
     )
 }
 
-/// R14: stops the note's run after the request it is waiting for; that answer and every later one are not saved. A run
+/// R14: closes the request the run is waiting for and prevents the next one. A run
 /// already saving its answer goes on.
 #[tauri::command(async)]
 pub fn notes_summary_cancel(app: AppHandle, id: String) {
@@ -465,13 +465,9 @@ pub(crate) fn start_title<H: Host>(host: &H, id: String) -> Result<(), String> {
         }) => saved.text,
         _ => return Err(s::notes_error_changed()),
     };
-    let cancel = Arc::new(AtomicBool::new(false));
-    let ticket = TICKETS.fetch_add(1, Ordering::SeqCst);
-    let mark = crate::local_engine::RunMark {
-        ticket,
-        cancel: Arc::clone(&cancel),
-        auto: false,
-    };
+    let mark = crate::local_engine::RunMark::new(false);
+    let ticket = mark.ticket;
+    let cancel = Arc::clone(&mark.cancel);
     {
         let mut runs = RUNS.lock().unwrap();
         if runs.contains_key(&id) {
@@ -564,14 +560,11 @@ pub(crate) fn cancel_on_this_pc() {
     }
 }
 
-/// R28: the number of the next run, which marks its requests to the program on this PC.
-static TICKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
 /// R14: whether the run of `id` may save its answer: not when a Cancel came first. From then on a Cancel is too late,
 /// so one that was taken always wins and one that was not never changes what is saved.
 pub(crate) fn may_commit(id: &str) -> bool {
     match RUNS.lock().unwrap().get_mut(id) {
-        Some(run) if !run.cancel.load(Ordering::SeqCst) => {
+        Some(run) if !run.cancel.stopped() => {
             run.committing = true;
             true
         }
@@ -648,13 +641,9 @@ fn start<H: Host>(
         Ok(Loaded::File(file)) => file,
         _ => MeetingFile::default(),
     };
-    let cancel = Arc::new(AtomicBool::new(false));
-    let ticket = TICKETS.fetch_add(1, Ordering::SeqCst);
-    let mark = crate::local_engine::RunMark {
-        ticket,
-        cancel: Arc::clone(&cancel),
-        auto,
-    };
+    let mark = crate::local_engine::RunMark::new(auto);
+    let ticket = mark.ticket;
+    let cancel = Arc::clone(&mark.cancel);
     {
         let mut runs = RUNS.lock().unwrap();
         if runs.contains_key(&id) {
@@ -776,7 +765,7 @@ fn run(
     summary_text: Option<&str>,
     instructions: &Writing,
     language: Option<&str>,
-    cancel: &AtomicBool,
+    cancel: &RequestStop,
 ) -> Result<String, (&'static str, String)> {
     let lines: Vec<Line> = note
         .lines
@@ -814,7 +803,7 @@ fn run(
                 let i = answers.len();
                 let part = part_request(&prompt, &input, &parts[i], i + 1, parts.len());
                 // Right before it is sent, so nothing goes once the run was cancelled.
-                if cancel.load(Ordering::SeqCst) {
+                if cancel.stopped() {
                     return Err(("cancelled", String::new()));
                 }
                 match asked(cancel, summary::ask(engine, key, &part.system, &part.user)) {
@@ -826,7 +815,7 @@ fn run(
                     answer => answers.push(answer?),
                 }
                 // R14: a Cancel while the part was asked wins over what its notes came to.
-                if cancel.load(Ordering::SeqCst) {
+                if cancel.stopped() {
                     return Err(("cancelled", String::new()));
                 }
                 // R3: notes already longer than the last request may be can only end too long.
@@ -841,14 +830,14 @@ fn run(
             from_parts(&prompt, &input, instructions, &answers, max_chars).map_err(plan_words)?
         }
     };
-    if cancel.load(Ordering::SeqCst) {
+    if cancel.stopped() {
         return Err(("cancelled", String::new()));
     }
     let text = asked(
         cancel,
         summary::ask(engine, key, &request.system, &request.user),
     )?;
-    if cancel.load(Ordering::SeqCst) {
+    if cancel.stopped() {
         return Err(("cancelled", String::new()));
     }
     Ok(text)
@@ -856,11 +845,11 @@ fn run(
 
 /// R14, R28: a request that failed after a Cancel, as when the Cancel ended the program it waited for, was cancelled.
 fn asked(
-    cancel: &AtomicBool,
+    cancel: &RequestStop,
     answer: Result<String, (&'static str, String)>,
 ) -> Result<String, (&'static str, String)> {
     answer.map_err(|failure| {
-        if cancel.load(Ordering::SeqCst) {
+        if cancel.stopped() {
             ("cancelled", String::new())
         } else {
             failure
@@ -1080,11 +1069,17 @@ mod tests {
     };
     use crate::summary::{edited, engine};
     use delia_core::note::{Language, Line, Note, NoteStatus, Speaker};
+    use delia_net::summary::RequestStop;
     use delia_store::meeting_file::MeetingFile;
     use delia_store::settings::Settings;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
-    use std::sync::atomic::AtomicBool;
+
+    fn stopped() -> RequestStop {
+        let stop = RequestStop::default();
+        stop.stop();
+        stop
+    }
     use std::sync::mpsc;
 
     fn note(lines: usize, text: &str) -> Note {
@@ -1204,7 +1199,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text, Ok("## Summary\nShip on Friday.".to_string()));
         let user = sent.recv().unwrap();
@@ -1229,7 +1224,7 @@ mod tests {
                 None,
                 &general,
                 language,
-                &AtomicBool::new(false),
+                &RequestStop::default(),
             )
             .unwrap();
             sent.recv().unwrap()
@@ -1285,7 +1280,7 @@ mod tests {
             Some("The plan"),
             &task,
             Some("Spanish"),
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         )
         .unwrap();
         let request = sent.recv().unwrap();
@@ -1313,7 +1308,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text, Ok("notes".to_string()));
         let users: Vec<String> = sent.try_iter().collect();
@@ -1348,7 +1343,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text, Ok("notes".to_string()));
         let sent: Vec<String> = sent.try_iter().collect();
@@ -1390,7 +1385,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text.map_err(|(code, _)| code), Err("tooLong"));
         assert_eq!(
@@ -1403,11 +1398,11 @@ mod tests {
     // spec: summary R3 R14
     #[test]
     fn a_cancel_while_a_part_is_asked_wins_over_notes_that_got_too_long() {
-        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let cancel = std::sync::Arc::new(RequestStop::default());
         let answer: &'static str = Box::leak("n".repeat(25_000).into_boxed_str());
         let (url, _sent) = engine_with(answer, usize::MAX, {
             let cancel = std::sync::Arc::clone(&cancel);
-            move || cancel.store(true, std::sync::atomic::Ordering::SeqCst)
+            move || cancel.stop()
         });
         let general = Kind::Summary("general".into())
             .instructions(|_| None)
@@ -1440,7 +1435,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text.map_err(|(code, _)| code), Err("cut"));
     }
@@ -1451,15 +1446,15 @@ mod tests {
     fn a_request_that_failed_after_its_runs_cancel_was_cancelled_and_one_without_failed() {
         let failed: Result<String, (&'static str, String)> = Err(("network", "gone".into()));
         assert_eq!(
-            super::asked(&AtomicBool::new(true), failed.clone()).map_err(|(code, _)| code),
+            super::asked(&stopped(), failed.clone()).map_err(|(code, _)| code),
             Err("cancelled")
         );
         assert_eq!(
-            super::asked(&AtomicBool::new(false), failed).map_err(|(code, _)| code),
+            super::asked(&RequestStop::default(), failed).map_err(|(code, _)| code),
             Err("network")
         );
         assert_eq!(
-            super::asked(&AtomicBool::new(true), Ok("x".into())),
+            super::asked(&stopped(), Ok("x".into())),
             Ok("x".to_string())
         );
     }
@@ -1478,7 +1473,7 @@ mod tests {
             None,
             &general,
             None,
-            &AtomicBool::new(true),
+            &stopped(),
         );
         assert_eq!(text.map_err(|(code, _)| code), Err("cancelled"));
         assert!(sent.try_recv().is_err(), "no request");
@@ -1499,7 +1494,7 @@ mod tests {
             Some("Ship on Friday."),
             &actions,
             None,
-            &AtomicBool::new(false),
+            &RequestStop::default(),
         );
         assert_eq!(text, Ok("- [ ] Me: send the build".to_string()));
         assert!(sent.recv().unwrap().contains("Summary:\nShip on Friday."));
@@ -1517,9 +1512,8 @@ mod tests {
     #[test]
     fn a_cancel_taken_before_the_commit_wins_and_one_after_it_changes_nothing() {
         use std::sync::Arc;
-        use std::sync::atomic::Ordering;
         let start = |id: &str| {
-            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel = Arc::new(RequestStop::default());
             RUNS.lock().unwrap().insert(
                 id.into(),
                 Run {
@@ -1541,7 +1535,7 @@ mod tests {
         let cancel = start("test-commit-first");
         assert!(may_commit("test-commit-first"));
         super::cancel_run("test-commit-first");
-        assert!(!cancel.load(Ordering::SeqCst));
+        assert!(!cancel.stopped());
         // A run that is gone may not save.
         assert!(!may_commit("test-no-run"));
         RUNS.lock().unwrap().remove("test-cancel-first");
@@ -1568,9 +1562,7 @@ mod tests {
             .unwrap()
             .insert("test-trash-running".into(), run(true, false));
         assert_eq!(super::unless_running("test-trash-running", || 1), Some(1));
-        let cancelled = RUNS.lock().unwrap()["test-trash-running"]
-            .cancel
-            .load(std::sync::atomic::Ordering::SeqCst);
+        let cancelled = RUNS.lock().unwrap()["test-trash-running"].cancel.stopped();
         assert!(cancelled, "the automatic run was stopped");
         RUNS.lock()
             .unwrap()
@@ -1584,11 +1576,7 @@ mod tests {
             "test-trash-running",
             super::Stop::Ready
         ));
-        assert!(
-            !RUNS.lock().unwrap()["test-trash-running"]
-                .cancel
-                .load(std::sync::atomic::Ordering::SeqCst)
-        );
+        assert!(!RUNS.lock().unwrap()["test-trash-running"].cancel.stopped());
         RUNS.lock().unwrap().remove("test-trash-running");
         // While the move runs, the runs are held, so no run is admitted until it is done.
         assert_eq!(
@@ -1649,11 +1637,10 @@ mod tests {
     #[test]
     fn a_settings_or_key_change_while_the_summary_is_saved_stops_the_title_after_it() {
         use std::sync::Arc;
-        use std::sync::atomic::Ordering;
         // `cancel_autos` stops every automatic run there is: the tests that run them wait their turn.
         let _serial = crate::summary_auto::testing::serial();
         let id = "test-pending-cancel";
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(RequestStop::default());
         RUNS.lock().unwrap().insert(
             id.into(),
             Run {
@@ -1667,12 +1654,12 @@ mod tests {
         );
         // A key saved, an address saved or the switch turned off while the summary is being saved: too late for it.
         super::cancel_autos();
-        assert!(!cancel.load(Ordering::SeqCst), "the summary is still saved");
+        assert!(!cancel.stopped(), "the summary is still saved");
         // Its title, after it, is stopped.
         super::reopen(id);
-        assert!(cancel.load(Ordering::SeqCst), "the title is not asked for");
+        assert!(cancel.stopped(), "the title is not asked for");
         // A user's own Cancel while it saves is too late for the title as well, as R14 says of the run.
-        let quiet = Arc::new(AtomicBool::new(false));
+        let quiet = Arc::new(RequestStop::default());
         RUNS.lock().unwrap().insert(
             id.into(),
             Run {
@@ -1686,7 +1673,7 @@ mod tests {
         );
         super::cancel_run(id);
         super::reopen(id);
-        assert!(!quiet.load(Ordering::SeqCst));
+        assert!(!quiet.stopped());
         RUNS.lock().unwrap().remove(id);
     }
 
