@@ -532,12 +532,27 @@ private func todaysMeetings() -> [RawEvent] {
             let start = noon + Int64(i) * calendarMinute
             return calendarMeeting("check-\(i)", "Meeting \(i)", start: start, end: start + calendarMinute)
         }
+        // One recorded meeting in the preview, one past its end. Both remain in the full list.
+        let store = runtime.recording.store
+        for i in [0, events.count - 1] {
+            let start = events[i].startMs, end = events[i].endMs
+            var note = try await store.create(startMs: start, title: "Call \(i)", startLocal: localDay(.now), status: .ready)
+            note.header.recorded = [.microphone]; note.header.endMs = end
+            runtime.library.noteChanged(try await store.save(note))
+            let event = MeetingEvent(id: "check-\(i):\(start)", startMs: start, endMs: end)
+            _ = try await store.changePeople(note.header.id, limits: runtime.people.limits) { _ in MeetingFile(attendees: [], event: event) }
+        }
         try await allowCalendar(runtime, events)
         runtime.ui.meetingsMonth = true
         let window = try await meetingsWindow(runtime); defer { window.close() }
         func labels(_ id: String) -> [String] { accessibilityNodes(window).filter { $0.identifier == id }.map(\.label) }
-        try await waitUntil { labels("external.meeting-row").count == events.count }
+        try await waitUntil {
+            let rows = labels("external.meeting-row")
+            return rows.count == events.count && rows.filter { $0.hasSuffix(S.meetingsRecorded()) }.count == 2
+        }
         let day = try #require(labels("external.meeting-day").first { $0.contains("Meeting 0") })
+        #expect(day.contains("Meeting 0, " + S.meetingsRecorded()))
+        #expect(day.components(separatedBy: S.meetingsRecorded()).count == 2)
         #expect(!day.contains("Meeting \(runtime.calendar.config.dayRows - 1)"))
         #expect(day.hasSuffix(S.meetingsDayMore("5")))
         #expect(labels("external.meeting-row").last?.contains("Meeting \(events.count - 1)") == true)

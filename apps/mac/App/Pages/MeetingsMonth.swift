@@ -68,18 +68,26 @@ struct MeetingsMonth: View {
     private func spoken(_ day: String, _ held: [CalendarEvent], titles: Int) -> String {
         var parts: [String] = [monthDayShown(day)]
         if day == today { parts.append(S.notesDayToday()) }
-        for meeting in held.prefix(titles) { parts.append(meetingTime(meeting.startMs) + " " + meeting.title) }
+        for meeting in held.prefix(titles) { parts.append(label(meeting, saved: recorded(meeting.id))) }
         if held.count > titles { parts.append(S.meetingsDayMore(String(held.count - titles))) }
         return parts.joined(separator: ", ")
     }
-    /// One line of a day: a title cut to it, its edge in the accent colour once a note recorded it.
+    private func label(_ meeting: CalendarEvent, saved: Bool) -> String {
+        meetingTime(meeting.startMs) + " " + meeting.title + (saved ? ", " + S.meetingsRecorded() : "")
+    }
+    /// A double edge marks a recorded call even without colour. Both edges leave the same space for the title.
     private func entry(_ meeting: CalendarEvent) -> some View {
-        HStack(spacing: 4) {
-            Rectangle().fill(recorded(meeting.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)).frame(width: 2)
+        let saved = recorded(meeting.id)
+        return HStack(spacing: saved ? 2 : 4) {
+            if saved {
+                HStack(spacing: 2) { Rectangle(); Rectangle() }.foregroundStyle(.tint).frame(width: 4)
+            } else {
+                Rectangle().fill(.tertiary).frame(width: 2)
+            }
             if wide { Text(meetingTime(meeting.startMs)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
             Text(meeting.title).lineLimit(1)
         }
-        .font(.caption).frame(height: 15).help(meetingTime(meeting.startMs) + " " + meeting.title)
+        .font(.caption).frame(height: 15).help(label(meeting, saved: saved))
     }
 }
 

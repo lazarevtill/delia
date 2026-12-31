@@ -173,6 +173,35 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
         return []
     })
     try await shoot(home(), "19-home-brief-none", to: folder, act: { w in try await open(w, titles[1]); return [] })
+
+    // The selected day in a full month (calendar R16). A saved call, a meeting, then rows beyond the preview.
+    let month = try await runtime(root, "month", empty: true)
+    let noon = Int64(Calendar.current.startOfDay(for: .now).timeIntervalSince1970) * 1000 + 720 * calendarMinute
+    let store = month.recording.store
+    var call = try await store.create(startMs: noon, title: ru ? "План" : "Planning", startLocal: localDay(.now), status: .ready)
+    let until = noon + 15 * calendarMinute
+    let length = callLength(startMs: noon, endMs: until)
+    call.header.endMs = until
+    call.header.recorded = [.microphone]
+    month.library.noteChanged(try await store.save(call))
+    let busy = (titles + ["Anna"]).enumerated().map { i, title in
+        let start = noon + Int64(i + 1) * 20 * calendarMinute
+        return calendarMeeting("month-\(i)", title, start: start, end: start + 15 * calendarMinute)
+    }
+    try await allowCalendar(month, busy)
+    month.ui.meetingsMonth = true
+    month.library.selection = .page(.meetings)
+    month.calendar.windowOnScreen = true
+    for (width, name) in [(760, "narrow"), (1156, "normal"), (1680, "wide")] {
+        try await shoot(MainWindow(runtime: month, library: month.library), "19m-month-" + name, to: folder, act: { window in
+            window.setContentSize(NSSize(width: width, height: 1080))
+            try await waitUntil {
+                let rows = accessibilityNodes(window).filter { $0.identifier == "external.meeting-row" }
+                return rows.count == busy.count + 1 && rows.contains { $0.label.hasSuffix(length) }
+            }
+            return []
+        })
+    }
 }
 
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensForAPersonToLookAt() async throws {
