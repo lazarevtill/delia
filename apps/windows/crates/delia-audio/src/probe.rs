@@ -40,7 +40,7 @@ pub fn probe(source: Source, seconds: f64) -> Result<Probe, OpenError> {
     std::thread::sleep(Duration::from_secs_f64(seconds));
     capture.stop();
     if let Some(error) = capture.error() {
-        return Err(OpenError::Device(error));
+        return Err(error);
     }
     let received = heard.0.load(Ordering::Relaxed);
     let peak = f32::from_bits(heard.1.load(Ordering::Relaxed));

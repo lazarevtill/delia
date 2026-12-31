@@ -35,6 +35,18 @@ fn failed() -> io::Error {
     io::Error::other("audio server unavailable")
 }
 
+pub(super) fn display_name() -> io::Result<String> {
+    let app: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../../shared/config/app.json"
+    )))
+    .map_err(io::Error::other)?;
+    app["displayName"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(failed)
+}
+
 impl Server {
     pub(crate) fn start(
         mask: InterestMaskSet,
@@ -50,14 +62,8 @@ impl Server {
             .spawn(move || {
                 let run = || -> io::Result<()> {
                     let mut mainloop = Mainloop::new().ok_or_else(failed)?;
-                    let app: serde_json::Value = serde_json::from_str(include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../../../../shared/config/app.json"
-                    )))
-                    .map_err(io::Error::other)?;
                     let mut context =
-                        Context::new(&mainloop, app["displayName"].as_str().ok_or_else(failed)?)
-                            .ok_or_else(failed)?;
+                        Context::new(&mainloop, &display_name()?).ok_or_else(failed)?;
                     let stop = Rc::new(Cell::new(false));
                     let stopping = Rc::clone(&stop);
                     let pending = Rc::new(RefCell::new(Vec::new()));

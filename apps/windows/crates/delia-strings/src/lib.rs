@@ -2302,6 +2302,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn audio_cause_denied() -> String {
+        let en = "the audio server denied access to this device";
+        let ru = "звуковой сервер запретил доступ к этому устройству";
+        let es = "el servidor de audio denegó el acceso a este dispositivo";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn audio_cause_server() -> String {
+        let en = "the audio server is unavailable";
+        let ru = "звуковой сервер недоступен";
+        let es = "el servidor de audio no está disponible";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn audio_cause_no_answer(a0: &str) -> String {
         let en = "the device did not answer in {0} ms";
         let ru = "устройство не ответило за {0} мс";

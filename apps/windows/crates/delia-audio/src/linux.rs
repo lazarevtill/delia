@@ -1,6 +1,7 @@
 //! Linux sound-server devices and the event-driven PulseAudio control connection.
 // Spec: docs/specs/recording.md R15 R16; docs/specs/detection.md R1 R7.
 pub(crate) mod media;
+pub(crate) mod record;
 pub(crate) mod server;
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{Device, Host};

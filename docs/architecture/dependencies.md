@@ -62,7 +62,7 @@ These additions reuse the existing exact Tauri/GTK-compatible pins and lockfile.
 
 | Dependency | Pin | Linux purpose |
 | --- | --- | --- |
-| libpulse-binding | =2.30.1 | Native device/default/recording-session enumeration and event subscriptions. CPAL =0.18.2 uses its PulseAudio host; its pulseaudio dependency is locked at 0.3.2. |
+| libpulse-binding | =2.30.1 | Native microphone and monitor streams, device and recording-session enumeration and event subscriptions. CPAL =0.18.2 supplies Linux device IDs and formats through its PulseAudio host. Its pulseaudio dependency is locked at 0.3.2. |
 | libc | =0.2.191 | XDG filesystem operations, available space, continuous clock, process cleanup/priority, random and local-time OS boundaries. |
 | zbus | =6.3.0 | Portals, NetworkManager and logind. zbus_macros 6.3.0 and zbus_utils 6.1.0 remain eligible locked versions. |
 | ashpd | =0.14.1 | GlobalShortcuts, Background, Notification, NetworkMonitor and Trash portals; async-io backend. Released November 19, more than 14 days before its adoption. |

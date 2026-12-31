@@ -71,6 +71,8 @@ pub struct Config {
     pub writer_slot_samples: usize,
     pub writer_poll_ms: u64,
     pub align_tolerance_ms: u64,
+    #[cfg(target_os = "linux")]
+    pub linux_fragment_ms: u64,
     pub max_capture_latency_ms: u64,
     pub loopback_idle_ms: u64,
     /// R16: how long an open microphone may send nothing before it is reopened.

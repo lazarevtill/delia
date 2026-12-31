@@ -3207,6 +3207,22 @@
         "windows"
       ]
     },
+    "audio.cause.denied": {
+      "en": "the audio server denied access to this device",
+      "ru": "звуковой сервер запретил доступ к этому устройству",
+      "es": "el servidor de audio denegó el acceso a este dispositivo",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "audio.cause.server": {
+      "en": "the audio server is unavailable",
+      "ru": "звуковой сервер недоступен",
+      "es": "el servidor de audio no está disponible",
+      "platforms": [
+        "windows"
+      ]
+    },
     "audio.cause.no-answer": {
       "en": "the device did not answer in {0} ms",
       "ru": "устройство не ответило за {0} мс",

@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 //! Opt-in checks against the private, synthetic server from apps/linux/scripts/check-audio.sh.
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, HostTrait};
 use delia_audio::{Source, Track};
 use delia_core::clock::Instant;
 use std::time::Duration;
@@ -35,9 +35,19 @@ fn tone(hz: f32) -> Vec<f32> {
 // Both test tones have a whole number of cycles in 100 ms. Measure the share of each
 // window's energy at the expected frequency, independent of playback phase and gain.
 // A second of playback can straddle two partial windows. Quiet padding has no vote.
-fn has_tone(samples: &[f32], hz: f32) -> bool {
+// Use 10 ms blocks for the duration and onset so losing two whole windows cannot pass.
+fn tone_start(samples: &[f32], hz: f32) -> Option<usize> {
     let rate = delia_audio::SAMPLE_RATE as usize;
     let size = rate / 10;
+    let block = rate / 100;
+    let loud: Vec<_> = samples
+        .chunks(block)
+        .enumerate()
+        .filter(|(_, b)| b.iter().map(|x| x * x).sum::<f32>() >= 0.02_f32.powi(2) * block as f32)
+        .map(|(index, _)| index)
+        .collect();
+    let start = *loud.first()?;
+    let span = loud.last()? - start + 1;
     let mut audible = 0;
     let mut matched = 0;
     for window in samples.chunks(size) {
@@ -57,14 +67,23 @@ fn has_tone(samples: &[f32], hz: f32) -> bool {
             matched += 1;
         }
     }
-    println!("{hz} Hz: {matched} matching windows of {audible} audible");
-    (8..=10).contains(&matched) && audible <= 11 && audible - matched <= 2
+    println!(
+        "{hz} Hz: {matched} matching windows of {audible} audible, {} of {span} blocks from {start}",
+        loud.len()
+    );
+    ((98..=102).contains(&loud.len())
+        && span <= 102
+        && (8..=10).contains(&matched)
+        && audible <= 11
+        && audible - matched <= 2)
+        .then_some(start)
 }
 
 fn distinct_sources(mic: &[f32], call: &[f32]) -> bool {
-    let input = has_tone(mic, 330.0);
-    let output = has_tone(call, 660.0);
-    input && output
+    // Two separate paplay processes start in succession. Allow one 100 ms window between them.
+    let input = tone_start(mic, 330.0);
+    let output = tone_start(call, 660.0);
+    input.zip(output).is_some_and(|(a, b)| a.abs_diff(b) <= 10)
 }
 
 // spec: recording R13 R15. The WAV timeline includes silence before and after playback.
@@ -92,6 +111,13 @@ fn source_check_rejects_swapped_duplicated_or_truncated_tracks() {
     assert!(!distinct_sources(&mic, &mic));
     assert!(!distinct_sources(&mic[..mic.len() / 4], &mic));
     assert!(!distinct_sources(&mic[..mic.len() / 4], &call));
+    assert!(!distinct_sources(&mic[..mic.len() * 4 / 5], &call));
+    let mut missing = mic.clone();
+    missing[6400..8000].fill(0.0);
+    assert!(!distinct_sources(&missing, &call));
+    let mut late = vec![0.0; delia_audio::SAMPLE_RATE as usize / 4];
+    late.extend_from_slice(&call);
+    assert!(!distinct_sources(&mic, &late));
     assert!(!distinct_sources(&mic, &tone(880.0)));
     let mixed: Vec<_> = mic.iter().zip(&call).map(|(a, b)| (a + b) / 2.0).collect();
     assert!(!distinct_sources(&mixed, &call));
@@ -152,31 +178,88 @@ fn separate_microphone_and_sink_monitor_reach_the_shared_timeline() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// spec: recording R13. Stop in the middle of the sound, with no tail of silence
+// to hide a long delivery delay. Audio after the shared cutoff must not extend the WAV.
+#[test]
+#[ignore = "private synthetic server: run apps/linux/scripts/check-audio.sh"]
+fn stopping_during_a_tone_keeps_the_last_words_up_to_the_cutoff() {
+    let _host = isolated_host();
+    let root = std::env::temp_dir().join(format!("delia-virtual-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("mic.wav");
+    let origin = Instant::now();
+    let mut mic = Track::start(Source::Microphone, origin, &path).unwrap();
+    let mut sound = play("delia_test_input", 330.0, &root.join("sound.wav"));
+    while mic.status().peak_seen < 0.1 && origin.elapsed() < Duration::from_secs(6) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(350));
+    let end = origin.elapsed();
+    mic.stop_at(end);
+    assert!(sound.wait().unwrap().success());
+    let samples = delia_audio::read_wav(&path).unwrap();
+    let rate = delia_audio::SAMPLE_RATE as usize;
+    assert_eq!(
+        samples.len(),
+        (end.as_secs_f64() * rate as f64).round() as usize
+    );
+    let last = &samples[samples.len() - rate / 20..];
+    // Up to two 10 ms blocks can still be on the device or inside the resampler.
+    for block in last.chunks_exact(rate / 100).take(3) {
+        assert!(
+            block.iter().map(|x| x * x).sum::<f32>() / block.len() as f32 > 0.005,
+            "the last 50 ms should contain at least three full blocks of sound"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+// spec: recording R13 R15. The default AIFF channel layout cannot describe a 7.1 monitor.
+#[test]
+#[ignore = "private synthetic server: run apps/linux/scripts/check-audio.sh"]
+fn a_surround_monitor_keeps_its_sound_in_the_mono_track() {
+    let host = isolated_host();
+    let device = host
+        .device_by_id(&cpal::DeviceId::new(
+            cpal::HostId::PulseAudio,
+            "delia_test_surround.monitor",
+        ))
+        .unwrap();
+    assert_eq!(device.default_input_config().unwrap().channels(), 8);
+    let root = std::env::temp_dir().join(format!("delia-virtual-surround-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("surround.wav");
+    let origin = Instant::now();
+    let mut track = Track::start_on(Source::System, origin, &path, Some(device)).unwrap();
+    assert!(track.status().connected);
+    let mut sound = play("delia_test_surround", 660.0, &root.join("sound.wav"));
+    assert!(sound.wait().unwrap().success());
+    std::thread::sleep(Duration::from_millis(150));
+    track.stop_at(origin.elapsed());
+    assert!(tone_start(&delia_audio::read_wav(&path).unwrap(), 660.0).is_some());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 // spec: detection R1 R7
 #[test]
 #[ignore = "private synthetic server: run apps/linux/scripts/check-audio.sh"]
 fn the_event_watch_wakes_and_excludes_our_own_capture() {
-    let host = isolated_host();
+    let _host = isolated_host();
     let (send, receive) = std::sync::mpsc::channel();
     let mut watch = delia_audio::SessionWatch::start(std::sync::Arc::new(move || {
         let _ = send.send(());
     }))
     .unwrap();
     assert!(watch.holding().unwrap().names.is_empty());
-    let device = host.default_input_device().unwrap();
-    let stream = device
-        .build_input_stream(
-            device.default_input_config().unwrap().config(),
-            |_: &[f32], _| {},
-            |_| {},
-            None,
-        )
-        .unwrap();
-    stream.play().unwrap();
+    let root = std::env::temp_dir().join(format!("delia-virtual-watch-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut mic = Track::start(Source::Microphone, Instant::now(), &root.join("mic.wav")).unwrap();
+    assert!(mic.status().connected);
     receive
         .recv_timeout(Duration::from_secs(5))
         .expect("source output notification");
     assert!(watch.holding().unwrap().names.is_empty());
-    drop(stream);
+    mic.stop();
     drop(watch);
+    std::fs::remove_dir_all(root).unwrap();
 }

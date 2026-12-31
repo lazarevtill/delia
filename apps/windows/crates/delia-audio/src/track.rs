@@ -152,7 +152,8 @@ impl Channel {
         let live_params = live_params();
         let target = position(at);
         let tolerance = (config().align_tolerance_ms * u64::from(SAMPLE_RATE) / 1000) as usize;
-        if self.total == 0 || target > self.total + tolerance {
+        // An empty write is the shared stop or pause cutoff, never a jittery device packet.
+        if self.total == 0 || samples.is_empty() || target > self.total + tolerance {
             let silence = [0.0_f32; 4096];
             while target > self.total {
                 let n = (target - self.total).min(silence.len());
@@ -1078,6 +1079,21 @@ mod tests {
         track.stop_at(Duration::from_secs(2));
         drop(track);
         assert_eq!(read_wav(&path).unwrap().len(), 2 * SAMPLE_RATE as usize);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    // spec: recording R13
+    #[test]
+    fn the_cutoff_is_exact_even_inside_the_packet_jitter_tolerance() {
+        let path = temp_path("short-stop.wav");
+        let mut channel = Channel::new(&path).unwrap();
+        channel.push_at(&[0.25; 1600], Duration::ZERO).unwrap();
+        channel.end_at(Duration::from_millis(110)).unwrap();
+        channel.close().unwrap();
+        let samples = read_wav(&path).unwrap();
+        assert_eq!(samples.len(), 1760);
+        assert!(samples[..1600].iter().all(|v| (*v - 0.25).abs() < 0.001));
+        assert!(samples[1600..].iter().all(|v| *v == 0.0));
         std::fs::remove_file(path).unwrap();
     }
 

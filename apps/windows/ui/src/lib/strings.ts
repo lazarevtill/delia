@@ -1958,6 +1958,18 @@ export const S = {
     const es = "no hay ningún dispositivo conectado";
     return pick(en, ru, es);
   },
+  audioCauseDenied(): string {
+    const en = "the audio server denied access to this device";
+    const ru = "звуковой сервер запретил доступ к этому устройству";
+    const es = "el servidor de audio denegó el acceso a este dispositivo";
+    return pick(en, ru, es);
+  },
+  audioCauseServer(): string {
+    const en = "the audio server is unavailable";
+    const ru = "звуковой сервер недоступен";
+    const es = "el servidor de audio no está disponible";
+    return pick(en, ru, es);
+  },
   audioCauseNoAnswer(a0: string): string {
     const en = "the device did not answer in {0} ms";
     const ru = "устройство не ответило за {0} мс";

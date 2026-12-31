@@ -12,6 +12,7 @@ cat > "$runtime/server.pa" <<EOF
 load-module module-native-protocol-unix socket=$runtime/delia-test-pulse/socket auth-anonymous=1
 load-module module-null-sink sink_name=delia_test_output
 load-module module-null-sink sink_name=delia_test_input
+load-module module-null-sink sink_name=delia_test_surround channels=8 channel_map=front-left,front-right,rear-left,rear-right,front-center,lfe,side-left,side-right
 load-module module-remap-source master=delia_test_input.monitor source_name=delia_test_microphone
 set-default-sink delia_test_output
 set-default-source delia_test_microphone
@@ -27,7 +28,7 @@ trap cleanup EXIT
 ready=false
 for _ in {1..100}; do
     if pactl info >/dev/null 2>&1; then ready=true; break; fi
-    kill -0 "$server"
+    kill -0 "$server" 2>/dev/null || break
     sleep 0.05
 done
 if [[ "$ready" != true ]]; then
@@ -37,3 +38,4 @@ fi
 cd "$repo/apps/windows"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/_prive/linux/target}"
 cargo test --locked -p delia-audio --test linux_server -- --ignored --test-threads=1
+cargo test --locked -p delia-audio --lib a_stalled_reader_keeps_the_backlog_on_the_timeline -- --ignored --test-threads=1

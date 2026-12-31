@@ -829,6 +829,10 @@ fn probe_reason(source: Source, result: &Result<Probe, OpenError>) -> Option<Str
 fn open_cause(error: &OpenError) -> String {
     match error {
         OpenError::NoDevice => s::audio_cause_no_device(),
+        #[cfg(target_os = "linux")]
+        OpenError::AccessDenied => s::audio_cause_denied(),
+        #[cfg(target_os = "linux")]
+        OpenError::Server => s::audio_cause_server(),
         OpenError::NoAnswer(ms) => s::audio_cause_no_answer(&ms.to_string()),
         OpenError::Format(format) => s::audio_cause_format(format),
         OpenError::Device(text) => text.clone(),
@@ -1144,6 +1148,17 @@ pub(crate) mod tests {
             probe_reason(Source::Microphone, &Err(OpenError::NoDevice)),
             Some(s::setup_fail_mic(&s::audio_cause_no_device()))
         );
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(
+                probe_reason(Source::Microphone, &Err(OpenError::AccessDenied)),
+                Some(s::setup_fail_mic(&s::audio_cause_denied()))
+            );
+            assert_eq!(
+                probe_reason(Source::System, &Err(OpenError::Server)),
+                Some(s::setup_fail_system_audio(&s::audio_cause_server()))
+            );
+        }
         assert_eq!(
             probe_reason(Source::System, &Err(OpenError::NoAnswer(5000))),
             Some(s::setup_fail_system_audio(&s::audio_cause_no_answer(

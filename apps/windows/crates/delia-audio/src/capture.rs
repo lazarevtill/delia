@@ -6,10 +6,15 @@
 
 use crate::device::{device_id, device_name};
 use crate::{Resampler, Source, config, lock};
+#[cfg(windows)]
+use cpal::SampleFormat;
+#[cfg(windows)]
 use cpal::traits::{DeviceTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+#[cfg(any(windows, test))]
+use cpal::{FromSample, SizedSample};
 use delia_core::clock::Instant;
 use delia_core::note::CaptureWarning;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -30,6 +35,7 @@ pub(crate) fn warn(warnings: &mut Vec<CaptureWarning>, warning: CaptureWarning, 
 /// loopback was idle — WASAPI loopback delivers no packet while nothing plays — so nothing is missing either.
 /// Any other stream error is `disconnected` and ends the stream, which R16 then reopens.
 /// `quiet` is how long before the error the stream's last packet came, or `None` before the first packet.
+#[cfg(any(windows, test))]
 fn stream_problem(error: &cpal::Error, source: Source, quiet: Option<Duration>) -> Problem {
     if error.kind() == cpal::ErrorKind::Xrun {
         let idle = cfg!(windows)
@@ -47,6 +53,7 @@ fn stream_problem(error: &cpal::Error, source: Source, quiet: Option<Duration>) 
 
 /// What a stream error is (R17).
 #[derive(Debug, PartialEq)]
+#[cfg(any(windows, test))]
 enum Problem {
     /// Nothing is missing.
     Nothing,
@@ -57,11 +64,13 @@ enum Problem {
 }
 
 /// Nanoseconds on the timeline's `origin` clock, which `Instant` shares.
+#[cfg(windows)]
 fn on_clock(origin: Instant) -> u64 {
     origin.elapsed().as_nanos() as u64
 }
 
 /// R17: how long before now the stream's last packet came, or `None` before the first packet.
+#[cfg(windows)]
 fn quiet_since(last_packet: &AtomicU64, origin: Instant) -> Option<Duration> {
     let last = last_packet.load(Ordering::Relaxed);
     (last != 0).then(|| Duration::from_nanos(on_clock(origin).saturating_sub(last)))
@@ -79,10 +88,13 @@ pub(crate) fn levels(samples: &[f32]) -> (f32, f32) {
 
 /// An open input. Dropping it, or `stop`, closes the device.
 pub(crate) struct Capture {
+    #[cfg(windows)]
     stop: Option<mpsc::Sender<()>>,
+    #[cfg(target_os = "linux")]
+    stop: Option<std::os::unix::net::UnixStream>,
     thread: Option<JoinHandle<()>>,
     /// The error that ended the stream.
-    error: Arc<Mutex<Option<String>>>,
+    error: Arc<Mutex<Option<OpenError>>>,
     /// The endpoint id and name of the device.
     pub id: Option<String>,
     pub name: String,
@@ -105,32 +117,64 @@ impl Capture {
         let error = Arc::new(Mutex::new(None));
         let stream_error = error.clone();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), OpenError>>();
+        #[cfg(windows)]
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        #[cfg(target_os = "linux")]
+        let (stop_tx, stop_rx) =
+            std::os::unix::net::UnixStream::pair().map_err(|e| OpenError::Device(e.to_string()))?;
         let thread = std::thread::Builder::new()
             .name("delia-audio".into())
             .spawn(move || {
-                let stream = match build_stream(
-                    source,
-                    &device,
-                    origin,
-                    warnings,
-                    stream_error,
-                    sink,
-                    interrupted,
-                ) {
-                    Ok(stream) => stream,
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(e));
+                #[cfg(target_os = "linux")]
+                {
+                    let mut opening = Some(ready_tx);
+                    let opened = || opening.take().is_some_and(|tx| tx.send(Ok(())).is_ok());
+                    if let Err(e) = crate::linux::record::run(
+                        source,
+                        device,
+                        origin,
+                        stop_rx,
+                        opened,
+                        sink,
+                        interrupted,
+                    ) {
+                        if let Some(tx) = opening {
+                            let _ = tx.send(Err(e));
+                        } else {
+                            warn(
+                                &mut lock(&warnings),
+                                CaptureWarning::Disconnected,
+                                config().max_warnings_per_source,
+                            );
+                            *lock(&stream_error) = Some(e);
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    let stream = match build_stream(
+                        source,
+                        &device,
+                        origin,
+                        warnings,
+                        stream_error,
+                        sink,
+                        interrupted,
+                    ) {
+                        Ok(stream) => stream,
+                        Err(e) => {
+                            let _ = ready_tx.send(Err(e));
+                            return;
+                        }
+                    };
+                    if let Err(e) = stream.play() {
+                        let _ = ready_tx.send(Err(OpenError::Device(e.to_string())));
                         return;
                     }
-                };
-                if let Err(e) = stream.play() {
-                    let _ = ready_tx.send(Err(OpenError::Device(e.to_string())));
-                    return;
+                    let _ = ready_tx.send(Ok(()));
+                    let _ = stop_rx.recv();
+                    drop(stream);
                 }
-                let _ = ready_tx.send(Ok(()));
-                let _ = stop_rx.recv();
-                drop(stream);
             })
             .map_err(|e| OpenError::Device(e.to_string()))?;
         let answer = config().device_answer_ms;
@@ -147,7 +191,7 @@ impl Capture {
         }
     }
 
-    pub fn error(&self) -> Option<String> {
+    pub fn error(&self) -> Option<OpenError> {
         lock(&self.error).clone()
     }
 
@@ -164,6 +208,10 @@ impl Capture {
     }
 
     pub fn stop(&mut self) {
+        // Closing the write side wakes a sleeping PulseAudio loop, including during setup.
+        #[cfg(target_os = "linux")]
+        drop(self.stop.take());
+        #[cfg(windows)]
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -182,6 +230,10 @@ impl Drop for Capture {
 /// Why a device did not open. The app words it in the user's language; the log holds its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
+    #[cfg(target_os = "linux")]
+    AccessDenied,
+    #[cfg(target_os = "linux")]
+    Server,
     /// No device of the kind is connected.
     NoDevice,
     /// The driver did not answer within `deviceAnswerMs`, in milliseconds.
@@ -197,6 +249,10 @@ impl OpenError {
     pub fn code(&self) -> &'static str {
         match self {
             OpenError::NoDevice => "no-device",
+            #[cfg(target_os = "linux")]
+            OpenError::AccessDenied => "access-denied",
+            #[cfg(target_os = "linux")]
+            OpenError::Server => "audio-server",
             OpenError::NoAnswer(_) => "no-answer",
             OpenError::Format(_) => "format",
             OpenError::Device(_) => "device",
@@ -208,6 +264,10 @@ impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             OpenError::NoDevice => f.write_str("no device is connected"),
+            #[cfg(target_os = "linux")]
+            OpenError::AccessDenied => f.write_str("access denied"),
+            #[cfg(target_os = "linux")]
+            OpenError::Server => f.write_str("audio server unavailable"),
             OpenError::NoAnswer(ms) => write!(f, "the audio device did not answer in {ms} ms"),
             OpenError::Format(format) => write!(f, "unsupported sample format {format}"),
             OpenError::Device(text) => f.write_str(text),
@@ -215,22 +275,20 @@ impl std::fmt::Display for OpenError {
     }
 }
 
+#[cfg(windows)]
 fn build_stream(
     source: Source,
     device: &cpal::Device,
     origin: Instant,
     warnings: Warnings,
-    error: Arc<Mutex<Option<String>>>,
+    error: Arc<Mutex<Option<OpenError>>>,
     sink: impl FnMut(&[f32], Duration) + Send + 'static,
     interrupted: impl Fn() + Send + 'static,
 ) -> Result<cpal::Stream, OpenError> {
     let supported = match source {
         Source::Microphone => device.default_input_config(),
         // A playback device opened as an input is its loopback, in the playback format.
-        #[cfg(windows)]
         Source::System => device.default_output_config(),
-        #[cfg(target_os = "linux")]
-        Source::System => device.default_input_config(),
     }
     .map_err(|e| OpenError::Device(e.to_string()))?;
     let format = supported.sample_format();
@@ -249,7 +307,7 @@ fn build_stream(
             Problem::Interrupted => interrupted(),
             Problem::Ended(message) => {
                 warn(&mut lock(&warnings), CaptureWarning::Disconnected, max);
-                lock(&error).get_or_insert(message);
+                lock(&error).get_or_insert(OpenError::Device(message));
             }
         };
     let stamp = move |info: &cpal::InputCallbackInfo| {
@@ -297,14 +355,33 @@ impl<S: FnMut(&[f32], Duration)> Packets<S> {
     }
 
     /// One packet of interleaved samples, captured at `at` on the timeline.
+    #[cfg(any(windows, test))]
     pub(crate) fn push<T: SizedSample>(&mut self, data: &[T], at: Duration)
     where
         f32: FromSample<T>,
     {
-        let channels = self.channels;
         self.converted.clear();
         self.converted
             .extend(data.iter().map(|s| s.to_sample::<f32>()));
+        self.deliver(at);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn floats(&mut self, bytes: &[u8], at: Duration) {
+        self.converted.clear();
+        self.converted.extend(
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(f32::from_le_bytes),
+        );
+        self.deliver(at);
+    }
+
+    fn deliver(&mut self, at: Duration) {
+        let channels = self.channels;
         self.mono.clear();
         self.mono.extend(
             self.converted
@@ -322,6 +399,7 @@ impl<S: FnMut(&[f32], Duration)> Packets<S> {
 /// R13: where a packet lands on the timeline: now, less how long ago the device captured it. A latency beyond
 /// `maxCaptureLatencyMs` is a driver's bad timestamp, not a real delay, and the packet lands now: taken at its word,
 /// it would put every packet at the start of the call, where it is dropped as early.
+#[cfg(any(windows, test))]
 fn packet_at(elapsed: Duration, latency: Duration, max_latency: Duration) -> Duration {
     if latency > max_latency {
         elapsed
@@ -331,6 +409,7 @@ fn packet_at(elapsed: Duration, latency: Duration, max_latency: Duration) -> Dur
 }
 
 /// An input stream that hands each packet, whatever the device's format, to `packets` with the time `stamp` gives it.
+#[cfg(windows)]
 fn stream<T, S>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
@@ -356,6 +435,16 @@ where
 
 #[cfg(test)]
 mod tests {
+    // spec: recording R15 R16. Setup uses the same localised reason if the server
+    // stops answering just after opening as it does when the open itself fails.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_probe_keeps_the_error_category_after_open() {
+        let capture = super::Capture::recording("input");
+        *super::lock(&capture.error) = Some(super::OpenError::Server);
+        assert_eq!(capture.error(), Some(super::OpenError::Server));
+    }
+
     // spec: recording R13
     #[test]
     fn a_driver_timestamp_far_in_the_past_lands_the_packet_now() {
