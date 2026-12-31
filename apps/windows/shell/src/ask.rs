@@ -117,6 +117,9 @@ fn ready_ids(state: &NotesState) -> Vec<String> {
 fn read_call(state: &NotesState, id: &str) -> Option<Saved> {
     let store = state.notes.store();
     let note = state.notes.get(id)?;
+    if note.status != NoteStatus::Ready {
+        return None;
+    }
     // Read without setting a broken file aside, so a summary the call has but this version cannot read keeps it out.
     let summary = match store.peek_summary(id).ok()? {
         Peeked::File(file) => file.summary.map(|s| s.text),
@@ -246,6 +249,9 @@ fn ranked(
         joiners: &d.joiners,
     };
     let mut ranking = Ranking::new(question, &dates, today);
+    if !ranking.ranks() {
+        return ids;
+    }
     let (mut read_ids, mut unread) = (Vec::new(), Vec::new());
     for id in ids {
         match read(&id) {
@@ -291,7 +297,10 @@ fn bound(
         matches!(scope, Scope::One { .. }),
     )?;
     if calls.is_empty() {
-        return Err(s::ask_none());
+        return Err(match scope {
+            Scope::One { .. } if !named.is_empty() => s::ask_error_changed_content(),
+            _ => s::ask_none(),
+        });
     }
     if !calls.iter().map(|c| &c.id).eq(named.iter()) {
         return Err(s::ask_error_changed());
@@ -318,23 +327,25 @@ fn chosen(state: &NotesState) -> Result<(Engine, usize), String> {
 /// R3, R6, R7: the calls a question may carry: the ready calls in the order `question` gives them, or, with `only`,
 /// that call while it is ready.
 fn asked_ids(state: &NotesState, question: &str, only: Option<&str>) -> Vec<String> {
-    let ready = ready_ids(state);
-    match only {
-        Some(id) => ready.into_iter().filter(|r| r == id).collect(),
-        // R3: `build` refuses a question this long; it is not ranked first, so a huge paste costs no read of the calls.
-        None if question.chars().count() > CONFIG.max_question_chars => ready,
-        None => {
-            let names = crate::collections::names_by_note(&state.data_dir);
-            let today = crate::notes::local_stamp();
-            ranked(
-                question,
-                ready,
-                |id| read_call(state, id),
-                |id| names.get(id).cloned(),
-                today.get(..10).unwrap_or(&today),
-            )
-        }
+    // A one-call question needs no copy of the library's headers. read_call
+    // checks that this very note is ready when the request is built.
+    if let Some(id) = only {
+        return vec![id.to_owned()];
     }
+    let ready = ready_ids(state);
+    // R3: `build` refuses a question this long. A huge paste costs no read of the calls.
+    if question.chars().count() > CONFIG.max_question_chars {
+        return ready;
+    }
+    let names = std::cell::LazyCell::new(|| crate::collections::names_by_note(&state.data_dir));
+    let today = crate::notes::local_stamp();
+    ranked(
+        question,
+        ready,
+        |id| read_call(state, id),
+        |id| names.get(id).cloned(),
+        today.get(..10).unwrap_or(&today),
+    )
 }
 
 /// R3, R6: what a click on Ask would send, for the question as typed; with `only`, about that call alone.
@@ -707,6 +718,25 @@ mod tests {
         );
     }
 
+    // spec: ask R3 R7. Home plans a blank question as "?". With no word or day,
+    // keep the newest-first order without opening every call to rank it.
+    #[test]
+    fn a_question_without_words_reads_no_calls_to_rank_them() {
+        let ids = vec!["newer".into(), "older".into()];
+        for question in ["?", "…", "🎤 !"] {
+            assert_eq!(
+                ranked(
+                    question,
+                    ids.clone(),
+                    |_| panic!("read a call"),
+                    |_| panic!("read a collection"),
+                    "2026-11-26"
+                ),
+                ids
+            );
+        }
+    }
+
     // spec: ask R7 R8
     #[test]
     fn a_question_across_calls_offers_first_the_calls_its_words_are_in() {
@@ -808,6 +838,28 @@ Ship on Friday."
                 crate::strings::s::ask_error_changed_content()
             );
         }
+    }
+
+    // spec: ask R6. A saved edit made the only call too long, even without a fallback summary.
+    #[test]
+    fn a_call_that_no_longer_fits_says_what_goes_changed() {
+        let ids = ["1762070400000".to_string()];
+        let read = |id: &str| {
+            let mut call = calls().into_iter().find(|(i, _)| i == id)?.1?;
+            call.summary = None;
+            Some(call)
+        };
+        let question = "Who said Friday?";
+        let (full, _) = build(question, 2000, &ids, read, 10_000, true).unwrap();
+        let limit = full.user.chars().count() - 1;
+        let scope = Scope::One {
+            without_transcript: false,
+        };
+        let refused = bound(question, 2000, &ids, read, limit, &ids, scope);
+        assert_eq!(
+            refused.unwrap_err(),
+            crate::strings::s::ask_error_changed_content()
+        );
     }
 
     // spec: ask R3 R5

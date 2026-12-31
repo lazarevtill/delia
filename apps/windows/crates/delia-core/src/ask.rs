@@ -259,6 +259,11 @@ impl Ranking {
         }
     }
 
+    /// R7: with no word or day to rank by, the newest-first order already answers.
+    pub fn ranks(&self) -> bool {
+        !self.words.is_empty() || !self.days.is_empty()
+    }
+
     /// R7: the next call, newest first: its head is its title, its people and its collection's name; its body My
     /// notes, its summary and its transcript lines as `<speaker's name>: <text>`.
     pub fn add(&mut self, call: &Call, collection: Option<&str>) {
