@@ -149,17 +149,27 @@ export function homeLists(listed: readonly EventView[], meeting: EventView): boo
   return listed.some((event) => event.id === meeting.id && event.startMs === meeting.startMs);
 }
 
-/** R16: the listed notes that recorded `meeting`: their meeting file's event is this occurrence, by its id and its
- * start, so a meeting moved after it was recorded is another; drafts never. */
-export function recordedNotes<T extends { id: string; status: string }>(
-  meeting: EventView,
+/** R16: a repeating or moved event keeps its id. Its start distinguishes the occurrence. */
+function occurrence(event: NoteEvent): string {
+  return `${event.startMs} ${event.id}`;
+}
+
+/** Index the non-draft notes once in list order for both the month and the full rows. */
+export function recordingsByMeeting<T extends { id: string; status: string }>(
   events: Readonly<Record<string, NoteEvent>>,
   notes: readonly T[],
-): T[] {
-  return notes.filter((note) => {
+): (meeting: NoteEvent) => readonly T[] {
+  const byOccurrence = new Map<string, T[]>();
+  for (const note of notes) {
+    if (note.status === "draft") continue;
     const event = events[note.id];
-    return note.status !== "draft" && event?.id === meeting.id && event.startMs === meeting.startMs;
-  });
+    if (!event) continue;
+    const key = occurrence(event);
+    const group = byOccurrence.get(key);
+    if (group) group.push(note);
+    else byOccurrence.set(key, [note]);
+  }
+  return (meeting) => byOccurrence.get(occurrence(meeting)) ?? [];
 }
 
 /** A listed note, as the page's own calls need it. */
@@ -182,10 +192,10 @@ export function ownCalls<T extends Call>(
   people: Readonly<Record<string, string[]>>,
   fromMs: number,
 ): (Row<T> & { call: T })[] {
-  const listed = new Set(meetings.map((meeting) => `${meeting.startMs} ${meeting.id}`));
+  const listed = new Set(meetings.map(occurrence));
   return notes.flatMap((note) => {
     const event = events[note.id];
-    if (!took(note) || note.startMs < fromMs || (event && listed.has(`${event.startMs} ${event.id}`))) {
+    if (!took(note) || note.startMs < fromMs || (event && listed.has(occurrence(event)))) {
       return [];
     }
     const { startMs, endMs, title } = note;

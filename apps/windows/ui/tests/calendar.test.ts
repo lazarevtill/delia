@@ -19,7 +19,7 @@ import {
   overlapsOf,
   pageRange,
   homeLists,
-  recordedNotes,
+  recordingsByMeeting,
   startLocalOf,
   stepMonth,
   todaysMeetings,
@@ -151,10 +151,36 @@ test("a meeting's notes are the listed ones whose meeting file names this occurr
     d: { id: "e2", startMs: 1000 },
   };
   assert.deepEqual(
-    recordedNotes(meeting, recorded, notes).map((n) => n.id),
+    recordingsByMeeting(recorded, notes)(meeting).map((n) => n.id),
     ["a"],
     "a draft, a moved occurrence and another meeting have none",
   );
+});
+
+// spec: calendar R16. The month and the full list share one scan, in the order the notes are listed.
+test("the calendar looks up each occurrence without rescanning the library", () => {
+  const first = { id: "review 2", startMs: 34 };
+  const repeat = { id: first.id, startMs: 35 };
+  const moved = { id: first.id, startMs: 36 };
+  const other = { id: "4 review 2", startMs: 3 };
+  let reads = 0;
+  const notes = ["second", "repeat", "draft", "first", "missing", "other"].map((id) => ({
+    get id() { reads++; return id; },
+    status: id === "draft" ? "draft" : id === "repeat" ? "processing" : "ready",
+  }));
+  const events = { second: first, repeat, draft: first, first, other };
+  const saved = recordingsByMeeting(events, notes);
+  const indexed = reads;
+  assert.ok(indexed <= notes.length);
+  assert.deepEqual(saved(first), [notes[0], notes[3]]);
+  assert.deepEqual(saved(repeat), [notes[1]]);
+  assert.deepEqual(saved(other), [notes[5]]);
+  assert.deepEqual(saved(moved), []);
+  assert.deepEqual(saved(first), [notes[0], notes[3]]);
+  assert.equal(reads, indexed);
+  const refreshed = recordingsByMeeting({ ...events, second: moved }, notes);
+  assert.deepEqual(refreshed(first), [notes[3]]);
+  assert.deepEqual(refreshed(moved), [notes[0]]);
 });
 
 // spec: calendar R16

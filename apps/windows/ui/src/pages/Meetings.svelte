@@ -29,7 +29,7 @@
     openDay,
     ownCalls,
     pageRange,
-    recordedNotes,
+    recordingsByMeeting,
     startLocalOf,
     stepMonth,
     todaysMeetings,
@@ -95,6 +95,7 @@
   const toMs = $derived(range.toMs);
   const read = $derived(`${fromMs} ${toMs}`);
   const callsFrom = $derived(calendar ? fromMs : (earlier ?? fromMs));
+  const recordings = $derived(recordingsByMeeting(events, list.notes));
   const calls = $derived(eventsRead ? ownCalls(list.notes, events, meetings, people, callsFrom) : []);
   const days = $derived(meetingDays<Row<NoteListItem>>([...meetings, ...calls], new Date(now)));
   const older = $derived(earlierCalls(list.notes, callsFrom, pastDays));
@@ -354,7 +355,7 @@
 {#snippet rows(meetings: Row<NoteListItem>[])}
   <ul>
     {#each meetings as meeting (meeting.id)}
-      {@const notes = meeting.call ? [meeting.call] : recordedNotes(meeting, events, list.notes)}
+      {@const notes = meeting.call ? [meeting.call] : recordings(meeting)}
       <!-- Once one note has it, the people are that call's, as edited; else the calendar's. -->
       {@const names = (notes.length === 1 ? people[notes[0].id] : undefined) ?? meeting.attendees}
       <li>
@@ -547,7 +548,7 @@
             <span class="number" aria-hidden="true">{i + 1}</span>
             {#each preview as meeting (meeting.id)}
               {@const start = time.format(meeting.startMs)}
-              {@const recorded = !!meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
+              {@const recorded = !!meeting.call || recordings(meeting).length > 0}
               <span
                 class="entry"
                 class:recorded
