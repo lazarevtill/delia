@@ -261,7 +261,7 @@ struct File {
     /// leaves the rest of the file valid and means none.
     #[serde(default)]
     summary_auto: Option<serde_json::Value>,
-    /// Missing in a file written before the field: none, which `load_settings` turns on and saves (mcp R1). `null` or
+    /// Missing in a file written before the field: none, which `load_settings` saves as off (mcp R1). `null` or
     /// another shape makes the file not valid.
     #[serde(default, deserialize_with = "present")]
     mcp_server: Option<bool>,

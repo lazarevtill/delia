@@ -1,0 +1,41 @@
+"""The hosted WebView checks must not need a user profile, an audio probe, a download or MCP access."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+SPEC = importlib.util.spec_from_file_location("desktop_ui", Path(__file__).resolve().parents[1] / "check-desktop-ui.py")
+ui = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ui)
+
+
+class DesktopUI(unittest.TestCase):
+    # spec: setup R7 R13 R18, summary R30, mcp R1
+    def test_only_the_platform_check_and_assistant_invitation_are_left(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = ui.prepare(Path(folder))
+            settings = json.loads((data / "settings.json").read_text())
+            self.assertTrue(settings["launchAtLoginRegistered"])
+            self.assertFalse(settings["detectMeetings"])
+            self.assertNotIn("mcpServer", settings)
+            self.assertTrue((data / "on-this-pc.removed").is_file())
+            pending = json.loads((data / "setup-state.json").read_text())
+            self.assertEqual(pending, {"version": 1, "steps": dict.fromkeys(
+                ["disk-space", "mic-test", "system-audio-test", "model-diarizer", "model-parakeet"], "skipped")})
+            with self.assertRaises(FileExistsError):
+                ui.prepare(Path(folder))
+
+    # spec: mcp R1
+    def test_the_check_requires_an_explicit_saved_false_after_browsing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = ui.prepare(Path(folder))
+            with self.assertRaises(RuntimeError):
+                ui.verify(data)
+            for value in [True, None, 0, "false", False]:
+                (data / "settings.json").write_text(json.dumps({"version": 1, "mcpServer": value}))
+                if value is False:
+                    ui.verify(data)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        ui.verify(data)

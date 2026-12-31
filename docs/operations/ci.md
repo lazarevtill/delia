@@ -33,6 +33,7 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, wi
 2. Download the sherpa-onnx static archive of the version in the workflow's `env` into `$RUNNER_TEMP/sherpa`, check its sha256 and set `SHERPA_ONNX_ARCHIVE_DIR` to that folder, so the crate's build script never downloads it unchecked ([Build](build.md)).
 3. Download the llama.cpp zip that `archive` of `shared/config/llama-server.json` names into `$RUNNER_TEMP/LLAMA_SERVER_ARCHIVE_DIR`, and Microsoft's VC++ redistributable that `vcRuntime.redist` names into `$RUNNER_TEMP/VC_REDIST_DIR`, check each one's sha256 and set each variable to its folder ([Build](build.md#the-llamacpp-archive)).
 4. `node scripts/check-all.mjs`, the same command as a local run: `python tools/delia.py check` and the tool tests (`python -m unittest discover -s tools/tests`), `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --all --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
+5. `python ../../tools/check-desktop-ui.py` with a disposable WebView2 profile.
 
 The debug build makes a broken Tauri configuration or icon fail the run.
 
@@ -40,12 +41,26 @@ The debug build makes a broken Tauri configuration or icon fail the run.
 
 `Swatinem/rust-cache` caches `apps/windows -> target`, with a UTC `YYYY-MM` key added by the workflow. Cache hits, restore fallbacks and eviction are managed by the action and GitHub; the workflow does not delete old caches or enforce a clean build.
 
+### Embedded UI on manual runs
+
+The Windows and Linux workflows launch the built desktop app on disposable hosted runners when dispatched by hand.
+`tools/check-desktop-ui.py` creates temporary settings that predate call access. Only the OS check and invitation
+remain pending. It skips both audio probes and the model steps, disables meeting detection and notifications,
+marks login registration complete and sets the removal marker for the local writing model.
+
+The Windows check uses the port WebView2 assigned the test profile and `apps/windows/scripts/ui-check.mjs`.
+The Linux check uses an isolated Xvfb display and D-Bus session. It reads the WebKitGTK accessibility tree through
+AT-SPI and activates only links. Both require the invitation, access off, a working Other apps option and the
+same result through Settings. Both check the saved setting, too. Neither sends keyboard or mouse input, connects an
+assistant or uploads a screenshot. These checks leave real devices, screen readers and installed packages to the
+platform checks.
+
 ## Local checks
 
 None of the workflows has a push trigger, so a direct push to `main` does not start these checks. Windows runs only through `workflow_dispatch`; its job has a 45-minute timeout. There is no macOS CI.
 
 - Before a pull request that touches Linux or shared Rust/Svelte code, run `apps/linux/scripts/check-all.sh` and `apps/linux/scripts/check-audio.sh` on Linux.
-- Before a pull request that touches Windows or shared code, run `node scripts/check-all.mjs` on the Windows PC. Hardware tests and the UI run check stay separate ([Windows](../platforms/windows.md)).
+- Before a pull request that touches Windows or shared code, run `node scripts/check-all.mjs` on the Windows PC. Hardware tests and the note UI run check stay separate ([Windows](../platforms/windows.md)).
 - Before a pull request that touches Mac or shared code, run `apps/mac/scripts/check-all.sh` on the Mac. The app run check stays separate ([Mac](../platforms/mac.md)).
 - To request Windows CI, select Run workflow in Actions or use `gh workflow run windows.yml --ref <branch>`.
 
@@ -74,4 +89,4 @@ A change is ready to merge when Shared shows `completed success` on its pull req
 
 ## Source reference
 
-What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `.github/workflows/shared.yml`, `.github/workflows/linux.yml`, `apps/linux/scripts/check-all.sh`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.
+What GitHub Actions runs, on which runner and when, and why only the Linux checks run on their own. Code: `tools/check-desktop-ui.py`, `.github/workflows/shared.yml`, `.github/workflows/linux.yml`, `apps/linux/scripts/check-all.sh`, `.github/workflows/windows.yml`, `apps/windows/scripts/check-all.mjs`, `apps/mac/scripts/check-all.sh`.

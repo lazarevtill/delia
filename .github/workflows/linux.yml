@@ -37,3 +37,9 @@ jobs:
         run: apps/linux/scripts/check-all.sh
       - name: Capture two separate sources on a private audio server
         run: apps/linux/scripts/check-audio.sh
+      - name: Check assistant setup in a private WebKitGTK session
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install --no-install-recommends -y xvfb xauth python3-gi gir1.2-atspi-2.0 at-spi2-core
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tools/check-desktop-ui.py

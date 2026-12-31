@@ -66,3 +66,6 @@ jobs:
             echo "${part##*:}=$RUNNER_TEMP/${part##*:}" >> "$GITHUB_ENV"
           done
       - run: node scripts/check-all.mjs
+      - name: Check assistant setup in a disposable WebView2 profile
+        timeout-minutes: 4
+        run: python ../../tools/check-desktop-ui.py
