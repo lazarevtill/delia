@@ -1004,7 +1004,9 @@ extension FocusedPageTests {
         #expect(pressAccessibilityElement(window, label: S.summaryFollowUpActionsMac()))
         try await waitUntil { runtime.summaries.saved[id] == 2 && runtime.summaries.running[id] == nil }
         let actions = try #require(prompt.followUps.first { $0.id == "actions" }), speakers = try #require(prompt.speakers)
-        #expect(model.requests.last?.system == prompt.systemText(actions.instructions, language: "Russian"))
+        let role = try #require(actions.system)
+        #expect(model.requests.last?.system == prompt.forFollowUp(actions.id).systemText(actions.instructions, language: "Russian"))
+        #expect(model.requests.last?.system.hasPrefix(role + "\n\n") == true)
         #expect(pressAccessibilityElement(window, label: S.summarySpeakers()))
         try await waitUntil { runtime.summaries.saved[id] == 3 && runtime.summaries.running[id] == nil }
         #expect(model.requests.last?.system == prompt.systemText(speakers.instructions), "the transcript's, which is none")
