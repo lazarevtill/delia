@@ -20,6 +20,34 @@ def measured(passed, total, start=1):
 
 
 class ModelResearch(unittest.TestCase):
+    # spec: summary R2 R15 R22. Only the last line commits anyone to future work.
+    def test_discussion_and_routine_duties_do_not_assign_work(self):
+        checks = list(bench.requests({}, "discussion"))
+        self.assertEqual(len(checks), 12)
+        everything = list(bench.requests({}, "all"))
+        for lang in ("en", "ru", "es"):
+            pair = {(case["scenario"], task): (case, user)
+                    for case, task, _, user in checks if case["language"] == lang}
+            for task in ("summary", "actions"):
+                base, before = pair["discussion", task]
+                accepted, after = pair["accepted", task]
+                self.assertFalse(base["tasks"])
+                self.assertEqual(len(accepted["tasks"]), 1)
+                self.assertEqual(after, before + "\n" + accepted["lines"][-1])
+                self.assertEqual(len([row for row in everything if row[:2] == (base, task)]), 1)
+                self.assertEqual(len([row for row in everything if row[:2] == (accepted, task)]), 1)
+        english = {(c["scenario"], task): c for c, task, *_ in checks if c["language"] == "en"}
+        recap = "Support has 27 open tickets (2:08)."
+        task = "- [ ] Noor will send the reminder by Wednesday (3:04)."
+        self.assertFalse(bench.misses(english["discussion", "summary"], "summary", recap, "stop"))
+        self.assertFalse(bench.misses(english["discussion", "actions"], "actions", "No tasks were agreed.", "stop"))
+        for kind in ("summary", "actions"):
+            prefix = recap + "\n" if kind == "summary" else ""
+            self.assertTrue(bench.misses(english["discussion", kind], kind, prefix + task, "stop"))
+            self.assertFalse(bench.misses(english["accepted", kind], kind, prefix + task, "stop"))
+            for wrong in ("Noor", "Wednesday", "3:04"):
+                self.assertTrue(bench.misses(english["accepted", kind], kind, prefix + task.replace(wrong, "…"), "stop"))
+
     # spec: summary R2 R15. Repeated evidence is not another task, and only spoken promises carry a time.
     def test_commitments_require_two_distinct_assignments_even_for_one_speaker(self):
         rows = list(bench.requests({}, "commitments"))
@@ -231,7 +259,7 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 120)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 132)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: summary R2 R15

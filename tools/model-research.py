@@ -201,6 +201,18 @@ def additional_summaries():
     yield from STUDY["updates"]
 
 
+def discussions():
+    """Keep everything identical except for one explicit acceptance of the suggested work."""
+    none = {c["language"]: c for c in STUDY["followups"] if c["scenario"] == "declined"}
+    for case in STUDY["discussion"]:
+        empty = none[case["language"]]
+        common = {key: case[key] for key in ("language", "title", "people")}
+        yield dict(common, scenario="discussion", lines=case["lines"], summary="", tasks=[],
+                   expect={"summary": case["facts"], "actions": empty["expect"]["actions"]}, reject=empty["reject"])
+        yield dict(common, scenario="accepted", lines=[*case["lines"], case["accepted"]], summary="",
+                   tasks=[case["task"]], expect={"summary": case["facts"], "actions": []}, reject={})
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
@@ -242,6 +254,9 @@ def requests(profile=None, suite="standard"):
         originals = STUDY["scenarios"] if suite == "summaries" else []
         for case in [*originals, *additional_summaries()]:
             yield from (row for row in writing_requests(case, profile) if row[1] == "summary")
+    if suite in ("discussion", "all"):
+        for case in discussions():
+            yield from (row for row in writing_requests(case, profile) if row[1] in ("summary", "actions"))
 
 
 STAMP = r"(?:[0-9]+:)?[0-9]{1,3}:[0-9]{2}"
@@ -629,7 +644,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
-                                            "languages", "notes", "commitments", "summaries", "all"), default="standard")
+                                            "languages", "notes", "commitments", "summaries", "discussion", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

@@ -283,6 +283,44 @@
       "reject": {"actions":["lunes|martes|miércoles|jueves|viernes|sábado|domingo|hoy|mañana|semana"]}
     }
   ],
+  "discussion": [
+    {
+      "language": "en", "title": "Customer support", "people": ["Noor", "Lee"],
+      "lines": [
+        "Noor (2:08): We have 27 open support tickets. Lee handles billing as usual.",
+        "Lee (2:24): Let's keep an eye on the backlog.",
+        "Noor (2:35): I'll write that down.",
+        "Lee (2:50): Should we send a reminder?"
+      ],
+      "accepted": "Noor (3:04): I'll send the reminder by Wednesday.",
+      "task": {"time": "3:04", "words": ["Noor", "remind", "Wednesday"]},
+      "facts": ["\\b27\\b|twenty.seven", "ticket|request|issue|case"]
+    },
+    {
+      "language": "ru", "title": "Служба поддержки", "people": ["Вера", "Лев"],
+      "lines": [
+        "Вера (2:08): У нас 27 открытых обращений. Счетами, как обычно, занимается Лев.",
+        "Лев (2:24): Давайте следить за очередью.",
+        "Вера (2:35): Запишу это у себя.",
+        "Лев (2:50): Может, отправим напоминание?"
+      ],
+      "accepted": "Вера (3:04): Я отправлю напоминание к среде.",
+      "task": {"time": "3:04", "words": ["Вер[аеуы]", "напом", "сред"]},
+      "facts": ["\\b27\\b|двадцать семь", "обращен|запрос|заяв|тикет"]
+    },
+    {
+      "language": "es", "title": "Atención al cliente", "people": ["Mar", "Pablo"],
+      "lines": [
+        "Mar (2:08): Tenemos 27 solicitudes abiertas. Pablo se encarga de la facturación como siempre.",
+        "Pablo (2:24): Estemos pendientes de la cola.",
+        "Mar (2:35): Lo anoto.",
+        "Pablo (2:50): ¿Y si enviamos un recordatorio?"
+      ],
+      "accepted": "Mar (3:04): Enviaré el recordatorio para el miércoles.",
+      "task": {"time": "3:04", "words": ["Mar", "record", "mi[eé]rcoles"]},
+      "facts": ["\\b27\\b|veintisiete", "solicitud|caso|ticket|petici|incidencia"]
+    }
+  ],
   "updates": [
     {
       "language": "en", "scenario": "repeated-update", "title": "Greenhouse",
