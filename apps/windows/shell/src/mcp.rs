@@ -66,6 +66,12 @@ enum Encoding {
 struct Client {
     id: String,
     kind: Kind,
+    /// Some desktop clients do not run on Linux.
+    #[serde(default)]
+    windows_only: bool,
+    /// The local compatibility manifest to name in a request for Plugin Creator.
+    #[serde(default)]
+    plugin_manifest: Option<String>,
     /// A command app's program, found by its name with one of `extensions`.
     #[serde(default)]
     program: Option<String>,
@@ -437,6 +443,7 @@ fn view(on: Option<bool>, restart_required: bool, helper: Option<&Path>) -> McpV
     let rows: Vec<Row> = SETUP
         .clients
         .iter()
+        .filter(|client| !client.windows_only || cfg!(windows))
         .map(|client| Row {
             id: client.id.clone(),
             kind: client.kind,
@@ -466,6 +473,7 @@ fn app_name(id: &str) -> String {
         "claude-code" => s::mcp_app_claude_code(),
         "codex" => s::mcp_app_codex(),
         "claude-desktop" => s::mcp_app_claude_desktop(),
+        "chatgpt-desktop" => s::mcp_app_chatgpt(),
         "cursor" => s::mcp_app_cursor(),
         "vscode" => s::mcp_app_vscode(),
         "other-mcp" => s::mcp_app_other(),
@@ -503,7 +511,18 @@ fn copy_text(client: &Client, helper: &Path) -> String {
 /// R1: what Copy gives: a prompt app's whole request, in the app's language and around the entry, else `copy_text`.
 fn setup_text(client: &Client, helper: &Path) -> String {
     let entry = copy_text(client, helper);
-    if client.kind == Kind::Prompt {
+    if let Some(manifest) = &client.plugin_manifest {
+        [
+            s::mcp_plugin_create(),
+            s::mcp_plugin_layout(manifest),
+            s::mcp_plugin_path(),
+            s::mcp_plugin_preserve(),
+            s::mcp_plugin_privacy(),
+            s::mcp_plugin_check(),
+            entry,
+        ]
+        .join("\n")
+    } else if client.kind == Kind::Prompt {
         s::mcp_request(&entry)
     } else {
         entry
@@ -1024,7 +1043,15 @@ mod tests {
                     assert!(client.link.as_deref().is_some_and(|l| l.contains("{0}")));
                 }
                 Kind::Copy => {
-                    assert_eq!(client.id, "other-mcp");
+                    assert!(matches!(
+                        client.id.as_str(),
+                        "other-mcp" | "chatgpt-desktop"
+                    ));
+                    assert_eq!(
+                        client.id == "chatgpt-desktop",
+                        client.plugin_manifest.is_some()
+                    );
+                    assert_eq!(client.id == "chatgpt-desktop", client.windows_only);
                     assert!(client.scheme.is_none() && client.program.is_none());
                     assert!(client.link.is_none() && client.arguments.is_empty());
                 }
@@ -1069,6 +1096,27 @@ mod tests {
             for link in links.into_iter().flatten() {
                 assert!(link.len() < 2083 - 120, "{}: {}", text.id, link.len());
             }
+        }
+    }
+
+    // spec: mcp R1. The user chooses whether to share a private plugin request with ChatGPT Desktop.
+    #[test]
+    fn plugin_creator_gets_a_local_stdio_entry_only_on_a_supported_desktop() {
+        let id = "chatgpt-desktop";
+        let helper = Path::new(r"C:\Users\Ana's notes & files\Делия\delia-mcp.exe");
+        let view = super::view(Some(false), false, Some(helper));
+        assert_eq!(view.rows.iter().any(|row| row.id == id), cfg!(windows));
+        let client = SETUP.clients.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(client.kind, Kind::Copy);
+        assert!(link(client, helper).is_none());
+        for text in s::each(|| setup_text(client, helper)) {
+            assert!(text.contains(".codex-plugin/plugin.json") && text.contains(".mcp.json"));
+            let last = text.lines().last().unwrap();
+            let entry: serde_json::Value = serde_json::from_str(last).unwrap();
+            assert_eq!(
+                entry,
+                serde_json::json!({"mcpServers":{"delia":{"command":helper}}})
+            );
         }
     }
 

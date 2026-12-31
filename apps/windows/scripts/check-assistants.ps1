@@ -14,6 +14,8 @@ $catalog = (Get-Content -Raw -Encoding UTF8 "$PSScriptRoot/../../../shared/strin
 $assistant = $catalog.'mcp.open-assistants'.en
 $access = $catalog.'mcp.switch'.en
 $other = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.other'.en
+$plugin = $catalog.'mcp.copy-request-label'.en -f $catalog.'mcp.app.chatgpt'.en
+$pluginError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.chatgpt'.en
 $copyError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.other'.en
 $ourProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, $AppProcessId)
 $ourTitle = [PropertyCondition]::new([AutomationElement]::NameProperty, $catalog.'app.name'.en)
@@ -30,7 +32,7 @@ function Wait-DeliaControl([string]$Name, [switch]$Link, [switch]$Second) {
                 $elements = $window.FindAll([TreeScope]::Descendants, [Condition]::TrueCondition)
                 $hits = 0
                 foreach ($element in $elements) {
-                    if ($Step -eq 'copy' -and $element.Current.Name -eq $copyError) {
+                    if ($Step -eq 'copy' -and $element.Current.Name -in @($copyError, $pluginError)) {
                         throw 'WebView2 refused the setup copy'
                     }
                     if ($Link -and $element.Current.ControlType -ne [ControlType]::Hyperlink) { continue }
@@ -60,12 +62,16 @@ function Open-DeliaPage([string]$Name, [switch]$Second) {
 
 function Confirm-DeliaAccessOff {
     $null = Wait-DeliaControl $other
+    $null = Wait-DeliaControl $plugin
     $control = Wait-DeliaControl $access
     $state = $control.GetCurrentPattern([TogglePattern]::Pattern).Current.ToggleState
     if ($state -ne [ToggleState]::Off) { throw 'Expected call access off' }
 }
 
 if ($Step -eq 'copy') {
+    $button = Wait-DeliaControl $plugin
+    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-plugin'.en)
     $button = Wait-DeliaControl $other
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-other'.en)

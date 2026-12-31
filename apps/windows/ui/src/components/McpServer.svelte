@@ -17,7 +17,7 @@
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
   import { onMount, tick } from "svelte";
-  import { appName, manualSetup, setupMessage } from "../lib/ai-apps.ts";
+  import { appName, manualSetup, setupHint, setupMessage } from "../lib/ai-apps.ts";
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
@@ -113,6 +113,11 @@
       {@const detail = state.on === true ? undefined : "mcp-enables"}
       {@const fallback = !action && state.on && state.known ? manualSetup(row, outcome) : undefined}
       {@const other = row.id === "other-mcp"}
+      {@const plugin = row.id === "chatgpt-desktop"}
+      {@const hint = setupHint(row)}
+      {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : "mcp-draft"}
+      {@const description = hint ? (detail ? detail + " " + hintId : hintId) : detail}
+      {@const copyLabel = plugin ? S.mcpCopyRequestLabel(name) : other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
       <li>
         <div class="row">
           <span class="name">{name}{#if row.found}<span class="detected">{S.mcpDetected()}</span>{/if}</span>
@@ -121,7 +126,7 @@
               <button
                 type="button"
                 aria-label={S.mcpConnectLabel(name)}
-                aria-describedby={detail}
+                aria-describedby={description}
                 title={detail ? S.mcpSetupEnablesAccess() : undefined}
                 aria-disabled={!!action}
                 onclick={(event) => showResult(event, actions.connect(row))}>{S.mcpConnect()}</button
@@ -129,15 +134,15 @@
             {/if}
             <button
               type="button"
-              aria-label={other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
-              aria-describedby={other ? (detail ? detail + " mcp-other" : "mcp-other") : detail}
+              aria-label={copyLabel}
+              aria-describedby={description}
               title={detail ? S.mcpSetupEnablesAccess() : undefined}
               aria-disabled={!!action}
-              onclick={(event) => showResult(event, actions.copy(row))}>{other ? S.mcpCopyEntry() : S.mcpCopy()}</button
+              onclick={(event) => showResult(event, actions.copy(row))}>{plugin ? S.mcpCopyRequest() : other ? S.mcpCopyEntry() : S.mcpCopy()}</button
             >
           </div>
         </div>
-        {#if other}<p class="line" id="mcp-other">{S.mcpOtherHint()}</p>{/if}
+        {#if hint}<p class="line" id={hintId}>{hint}</p>{/if}
         <div role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
           {#if removed && (outcome !== "removed" || action)}

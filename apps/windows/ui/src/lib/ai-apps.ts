@@ -32,6 +32,7 @@ export function appName(id: string): string {
     "claude-code": S.mcpAppClaudeCode,
     codex: S.mcpAppCodex,
     "claude-desktop": S.mcpAppClaudeDesktop,
+    "chatgpt-desktop": S.mcpAppChatgpt,
     cursor: S.mcpAppCursor,
     vscode: S.mcpAppVscode,
     "other-mcp": S.mcpAppOther,
@@ -69,8 +70,17 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
   }
 }
 
+/** Shown before the user gives an app the setup text. */
+export function setupHint(row: AppRow): string | undefined {
+  if (row.kind === "prompt") return S.mcpDraftHint();
+  if (row.id === "chatgpt-desktop") return S.mcpPluginHint();
+  if (row.id === "other-mcp") return S.mcpOtherHint();
+  return undefined;
+}
+
 /** Where a copied text goes: a terminal for a command, a chat for a request, the app's own settings for an entry. */
 export function pasteLine(row: AppRow): string {
+  if (row.id === "chatgpt-desktop") return S.mcpPastePlugin();
   if (row.id === "other-mcp") return S.mcpPasteOther();
   if (row.kind === "prompt") {
     return S.mcpPasteChat(appName(row.id));

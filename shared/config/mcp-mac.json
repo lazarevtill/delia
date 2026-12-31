@@ -50,6 +50,12 @@
       "copy": "code --add-mcp {0}"
     },
     {
+      "id": "chatgpt-desktop",
+      "kind": "copy",
+      "pluginManifest": ".codex-plugin/plugin.json",
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
+    },
+    {
       "id": "other-mcp",
       "kind": "copy",
       "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"

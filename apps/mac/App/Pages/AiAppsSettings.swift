@@ -61,8 +61,17 @@ private struct AiAppRow: View {
     private var outcome: AiAppOutcome? { apps.outcomes[client.id] }
     private var removed: Bool { apps.removedEntries.contains(client.id) }
     private var running: Bool { apps.running.contains(client.id) }
+    private var plugin: Bool { client.pluginManifest != nil }
+    private var setupHint: String? {
+        if client.kind == .prompt { return S.mcpDraftHint() }
+        if client.kind == .copy { return plugin ? S.mcpPluginHint() : S.mcpOtherHint() }
+        return nil
+    }
+    private var actionHint: String {
+        [apps.on ? nil : S.mcpSetupEnablesAccess(), setupHint].compactMap { $0 }.joined(separator: " ")
+    }
     private var paste: String {
-        if client.kind == .copy { return S.mcpPasteOther() }
+        if client.kind == .copy { return plugin ? S.mcpPastePlugin() : S.mcpPasteOther() }
         if client.kind == .prompt { return S.mcpPasteChat(name) }
         return client.copiesAnEntry ? S.mcpPasteSettings(name) : client.withConnectionCheck(S.mcpPasteTerminal())
     }
@@ -91,7 +100,7 @@ private struct AiAppRow: View {
                 HStack { title; Spacer(); actions }
                 VStack(alignment: .leading, spacing: 6) { title; actions }
             }
-            if client.kind == .copy { line(S.mcpOtherHint()) }
+            if let setupHint { line(setupHint) }
             if let message { line(message) }
             if removed && (outcome != .removed || running) { line(S.mcpRemoved(name)) }
             if !running {
@@ -149,19 +158,19 @@ private struct AiAppRow: View {
         HStack {
             if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
             if client.kind == .copy {
-                Button(S.mcpCopyEntry()) { apps.copySetup(client.id) }
-                    .accessibilityLabel(S.mcpCopyEntryLabel(name))
-                    .help(apps.on ? S.mcpOtherHint() : S.mcpSetupEnablesAccess())
-                    .accessibilityHint(apps.on ? S.mcpOtherHint() : S.mcpSetupEnablesAccess())
+                Button(plugin ? S.mcpCopyRequest() : S.mcpCopyEntry()) { apps.copySetup(client.id) }
+                    .accessibilityLabel(plugin ? S.mcpCopyRequestLabel(name) : S.mcpCopyEntryLabel(name))
+                    .help(actionHint)
+                    .accessibilityHint(actionHint)
             } else {
                 Button(S.mcpConnect()) { apps.connect(client.id) }
                     .accessibilityLabel(S.mcpConnectLabel(name))
                     .help(apps.on ? S.mcpConnectLabel(name) : S.mcpSetupEnablesAccess())
-                    .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
+                    .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)
                 Button(S.mcpCopy()) { apps.copySetup(client.id) }
                     .accessibilityLabel(S.mcpCopyLabel(name))
                     .help(apps.on ? S.mcpCopyLabel(name) : S.mcpSetupEnablesAccess())
-                    .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
+                    .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)
             }
         }
         .disabled(running)

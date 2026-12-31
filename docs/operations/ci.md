@@ -51,7 +51,8 @@ marks login registration complete and sets the removal marker for the local writ
 The Windows check reads the WebView2 accessibility tree with UI Automation in `apps/windows/scripts/check-assistants.ps1`.
 The Linux check uses an isolated Xvfb display and D-Bus session. It reads the WebKitGTK accessibility tree through
 AT-SPI. Both checks follow the invitation and setup routes through Settings, visit the summary engine and verify
-that access remains off on disk. In that empty profile they invoke Other apps’ Copy JSON, check the paste
+that access remains off on disk. In that empty profile the Windows check also tries ChatGPT Desktop’s Copy request
+and verifies the Plugin Creator guidance. Both checks invoke Other apps’ Copy JSON, check the paste
 instructions and the saved on setting, then revoke access through the switch and check the saved off setting.
 Neither sends keyboard or mouse input, reads the clipboard, connects an assistant or uploads a screenshot.
 These checks leave real devices, screen readers and installed packages to the platform checks.

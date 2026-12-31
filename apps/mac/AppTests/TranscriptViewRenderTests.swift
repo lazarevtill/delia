@@ -157,6 +157,15 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
         await apps.setSwitch(false)
         try await settle()
         #expect(!accessibilityNodes(window).contains { $0.label == entry || $0.value == entry })
+        apps.copy = { _ in true }
+        let plugin = S.mcpCopyRequestLabel(S.mcpAppChatgpt())
+        try await until { scrollToAccessibilityElement(window, label: plugin) }
+        try await until { visible(plugin) }
+        #expect(pressAccessibilityElement(window, label: plugin))
+        try await until { apps.outcomes["chatgpt-desktop"] == .copied }
+        try await settle()
+        #expect(visible(plugin) && visible(S.mcpPluginHint()))
+        #expect(visible(S.mcpCopied() + ". " + S.mcpPastePlugin()))
     }
 }
 

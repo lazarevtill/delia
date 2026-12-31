@@ -112,11 +112,14 @@ const fixedPane = "window.scrollY === 0 && document.documentElement.scrollHeight
 if (assistants) {
   const nav = '[data-page="assistants"]';
   const settingsLink = 'main a[href="#assistants"]';
+  const { setup } = JSON.parse(await readFile(new URL("../../../shared/config/mcp.json", import.meta.url), "utf8"));
   const ready = `location.hash === "#assistants"
     && document.querySelector('${nav}')?.getAttribute("aria-current") === "page"
     && document.querySelector("main h1") === document.activeElement
     && document.querySelector("main .access-status") !== null
-    && document.querySelectorAll("main .apps > li").length === 6
+    && document.querySelectorAll("main .apps > li").length === ${setup.clients.length}
+    && document.querySelector("#mcp-draft")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-draft']").length === 2
+    && document.querySelector("#mcp-plugin")?.closest("li")?.querySelectorAll("button").length === 1
     && document.querySelector("#mcp-other")?.closest("li")?.querySelectorAll("button").length === 1
     && document.querySelector("main input[role=switch]")?.disabled === false`;
   if (firstRun) {

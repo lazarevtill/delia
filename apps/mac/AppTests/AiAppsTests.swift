@@ -52,7 +52,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 // spec: mcp R1
 @Test func aPathWithSpacesQuotesAndCyrillicSurvivesEverySetupText() throws {
     let config = try aiAppsConfig(), helper = #"/Applications/My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#
-    #expect(config.clients.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "other-mcp"])
+    #expect(config.clients.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
     for id in ["claude-code", "codex"] {
         let row = try client(config, id), text = setupText(row, helper: helper)
         #expect(shellWords(text) == row.copy.split(separator: " ").map { $0 == "{0}" ? helper : String($0) }, "\(id)")
@@ -182,6 +182,32 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 }
 
 // MARK: The flows
+
+// spec: mcp R1. Plugin Creator gets a request and the literal helper path, only when the user chooses Copy.
+@MainActor @Test func chatGPTDesktopReceivesNothingUntilTheUserSharesTheRequest() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, id = "chatgpt-desktop"
+    let row = try client(apps.config, id)
+    #expect(row.kind == .copy && row.program == nil && row.bundleIds == nil && row.link == nil)
+    #expect(row.pluginManifest == ".codex-plugin/plugin.json")
+    #expect(S.mcpCopyRequestLabel(aiAppName(id)).hasPrefix(S.mcpCopyRequest()))
+    await apps.connect(id).value
+    await apps.copySetup(id, entry: true).value
+    #expect(!apps.on && bench.opened.isEmpty && bench.copied.isEmpty)
+    await apps.copySetup(id).value
+    #expect(apps.on && apps.outcomes[id] == .copied && bench.opened.isEmpty)
+    let request = try #require(bench.copied.first)
+    #expect(bench.copied.count == 1 && request.contains(".codex-plugin/plugin.json") && request.contains(".mcp.json"))
+    #expect(request.contains(S.mcpPluginPrivacy()) && request.contains(S.mcpPluginPreserve()))
+    let entry = try #require(request.components(separatedBy: "\n").last)
+    #expect(try command(entry, ["mcpServers", "delia"]) == bench.helper)
+    #expect(entry == setupEntry(row, helper: bench.helper))
+    apps.copy = { _ in false }
+    await apps.copySetup(id).value
+    #expect(apps.outcomes[id] == .copyFailed(text: request, entry: false))
+    await apps.setSwitch(false)
+    #expect(!apps.on && apps.outcomes[id] == nil)
+}
 
 // spec: mcp R1. Other apps accepts a settings entry only. It cannot launch an app or enable access through Connect.
 @MainActor @Test func otherAppsGetsTheHelperInJSONWithoutOpeningAClient() async throws {
@@ -763,9 +789,9 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.lib, "codex", bench.records("codex.log"))
     bench.apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
-    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "other-mcp"])
+    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
     bench.apps.refresh()
-    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode", "other-mcp"])
+    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode", "chatgpt-desktop", "other-mcp"])
     #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
 }
 

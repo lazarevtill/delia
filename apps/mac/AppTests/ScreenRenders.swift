@@ -652,6 +652,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(aiApps(), "12k-settings-ai-apps-on", to: folder, settings: true)
     await apps.copySetup("claude-desktop", entry: true).value
     try await shoot(aiApps(), "12k2-settings-ai-apps-entry", to: folder, settings: true)
+    await apps.copySetup("chatgpt-desktop").value
+    try await shoot(aiApps(), "12k3-settings-ai-apps-plugin", to: folder, settings: true)
     await apps.connect("codex").value
     try await shoot(aiApps(), "12l-settings-ai-apps-not-found", to: folder, settings: true)
     apps.run = { _, _, _, _, _, _ in .ended(1) }

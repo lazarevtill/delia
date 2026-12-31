@@ -690,18 +690,23 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
-        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
+        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
         try require(!apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0"), "ai-apps-initial-off")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-enable")
         try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }
         let controls = apps.config.clients.flatMap { row -> [String] in
             let name = aiAppName(row.id)
+            if row.pluginManifest != nil { return [S.mcpCopyRequestLabel(name)] }
             return row.kind == .copy ? [S.mcpCopyEntryLabel(name)] : [S.mcpConnectLabel(name), S.mcpCopyLabel(name)]
         }
         try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
         try require(!shows([S.mcpConnectLabel(S.mcpAppOther())]), "ai-apps-copy-only")
         try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(S.mcpAppOther())), "ai-apps-other")
         try await until("ai-apps-other-entry") { apps.outcomes["other-mcp"] == .copied && shows([S.mcpPasteOther()]) }
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyRequestLabel(S.mcpAppChatgpt())), "ai-apps-plugin")
+        try await until("ai-apps-plugin-request") {
+            apps.outcomes["chatgpt-desktop"] == .copied && shows([S.mcpPluginHint(), S.mcpPastePlugin()])
+        }
         let claude = S.mcpAppClaudeDesktop()
         try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(claude)), "ai-apps-claude")
         try await until("ai-apps-claude-draft") { apps.outcomes["claude-desktop"] == .finishIn && shows([S.mcpSendIn(claude)]) }

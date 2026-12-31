@@ -30,6 +30,8 @@ struct AiClient: Decodable, Sendable {
     let id: String
     let kind: Kind
     let copy: String
+    /// A private plugin request to paste into Plugin Creator. Delia never writes the manifest.
+    var pluginManifest: String?
     var program: String?
     var before: [String]?
     var arguments: [String]?
@@ -75,6 +77,10 @@ func setupEntry(_ client: AiClient, helper: String) -> String {
 /// the shell-quoted payload in a link app's command.
 func setupText(_ client: AiClient, helper: String) -> String {
     let entry = setupEntry(client, helper: helper)
+    if let manifest = client.pluginManifest {
+        return [S.mcpPluginCreate(), S.mcpPluginLayout(manifest), S.mcpPluginPath(), S.mcpPluginPreserve(),
+                S.mcpPluginPrivacy(), S.mcpPluginCheck(), entry].joined(separator: "\n")
+    }
     guard client.kind == .prompt else { return entry }
     return [S.mcpRequestMac(), S.mcpRequestCheckMac(), S.mcpRequestMergeMac(), S.mcpRequestDataMac(),
             S.mcpRequestEndMac(), entry].joined(separator: "\n")
@@ -123,6 +129,7 @@ func aiAppName(_ id: String) -> String {
     case "claude-code": S.mcpAppClaudeCode()
     case "codex": S.mcpAppCodex()
     case "claude-desktop": S.mcpAppClaudeDesktop()
+    case "chatgpt-desktop": S.mcpAppChatgpt()
     case "cursor": S.mcpAppCursor()
     case "vscode": S.mcpAppVscode()
     case "other-mcp": S.mcpAppOther()

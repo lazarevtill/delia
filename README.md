@@ -84,6 +84,12 @@ opening or skipping it does not enable access. New installs start with access
 off. Connected apps may send the text to their own AI provider; turn off saved
 call access to prevent future helper reads.
 
+On Mac and Windows, **ChatGPT Desktop → Copy request** enables access and
+copies a request for [Plugin Creator](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt).
+In ChatGPT Desktop, open **Plugins → +** and install Plugin Creator if prompted.
+Review the request before sending it. It includes Delia’s local path and no
+call content. Your account or workspace may limit plugin creation.
+
 **Record while speech models download.** Capture needs usable local storage and
 at least one authorized audio source, not a downloaded speech model. Automatic
 recording waits for the capture checks and your opt-in, and starts only for a

@@ -1,7 +1,7 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
+import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupHint, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
 import { S, each } from "../src/lib/strings.ts";
 
 // spec: mcp R1. Someone using voice control can start with the text on the button.
@@ -11,6 +11,7 @@ test("every spoken setup action starts with its visible label and identifies its
     [S.mcpConnect(), S.mcpConnectLabel(app)],
     [S.mcpCopy(), S.mcpCopyLabel(app)],
     [S.mcpCopyEntry(), S.mcpCopyEntryLabel(app)],
+    [S.mcpCopyRequest(), S.mcpCopyRequestLabel(app)],
     [S.mcpChoose(), S.mcpChooseLabel(app)],
     [S.mcpReplace(), S.mcpReplaceLabel(app)],
   ]).flat()) {
@@ -181,6 +182,42 @@ test("Other apps only copies JSON on a click and explains where it goes", async 
   assert.equal(appName(row.id), S.mcpAppOther());
   assert.equal(pasteLine(row), S.mcpPasteOther());
   assert.equal(setupMessage(row, undefined, state.outcomes[row.id]), S.mcpCopied() + ". " + S.mcpPasteOther());
+});
+
+// spec: mcp R1. The request discloses a local path even if the user has never recorded a call.
+test("both requests disclose the path before Connect or Copy and keep the other apps' instructions", () => {
+  const prompt: AppRow = { id: "claude-desktop", kind: "prompt", found: false, copy: "setup" };
+  assert.match(setupHint(prompt)!, /username/);
+  for (const hint of each(() => setupHint(prompt))) assert.match(hint!, /Claude/);
+  assert.match(setupHint({ ...prompt, id: "chatgpt-desktop", kind: "copy" })!, /OpenAI/);
+  assert.equal(setupHint({ ...prompt, id: "other-mcp", kind: "copy" }), S.mcpOtherHint());
+  assert.equal(setupHint({ ...prompt, id: "claude-code", kind: "command" }), undefined);
+});
+
+// spec: mcp R1. Let the user review the local plugin request before sharing the path with ChatGPT.
+test("ChatGPT Desktop only copies a request for Plugin Creator and leaves sending it to the user", async () => {
+  const { state, calls, saved, actions } = assistants();
+  const row: AppRow = { id: "chatgpt-desktop", kind: "copy", found: false, copy: "local plugin request" };
+  await actions.refresh();
+  await actions.connect(row);
+  assert.deepEqual([calls, saved], [[], []]);
+  assert.equal(appName(row.id), "ChatGPT Desktop");
+  for (const notice of each(S.mcpPluginHint)) assert.match(notice, /OpenAI/);
+  assert.match(S.mcpPluginHint(), /username/);
+  assert.match(S.mcpPluginCheck(), /install.*new chat/);
+  await actions.copy(row);
+  assert.deepEqual(saved, [true]);
+  assert.deepEqual(calls, [row.copy]);
+  assert.equal(state.outcomes[row.id], "copied");
+  const steps = each(() => pasteLine(row));
+  assert.match(steps[0], /Plugins → \+.*Plugin Creator/);
+  assert.match(steps[1], /Плагины → \+.*Plugin Creator/);
+  assert.match(steps[2], /Complementos → \+.*Creador de complementos/);
+  for (const hint of steps) {
+    assert.match(hint, /ChatGPT Desktop/);
+  }
+  assert.deepEqual(manualSetup(row, "copyFailed"), { text: row.copy, hint: pasteLine(row) });
+  assert.equal(setupMessage(row, undefined, "copied"), S.mcpCopied() + ". " + pasteLine(row));
 });
 
 // spec: mcp R1

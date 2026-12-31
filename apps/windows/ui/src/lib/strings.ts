@@ -1712,6 +1712,78 @@ export const S = {
     const es = "VS Code";
     return pick(en, ru, es);
   },
+  mcpAppChatgpt(): string {
+    const en = "ChatGPT Desktop";
+    const ru = "ChatGPT Desktop";
+    const es = "ChatGPT Desktop";
+    return pick(en, ru, es);
+  },
+  mcpCopyRequest(): string {
+    const en = "Copy request";
+    const ru = "Скопировать запрос";
+    const es = "Copiar solicitud";
+    return pick(en, ru, es);
+  },
+  mcpCopyRequestLabel(a0: string): string {
+    const en = "Copy request for {0}";
+    const ru = "Скопировать запрос · {0}";
+    const es = "Copiar solicitud para {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpDraftHint(): string {
+    const en = "The draft for Claude includes Delia’s path, which may contain your username.";
+    const ru = "В черновике для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
+    const es = "El borrador para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
+    return pick(en, ru, es);
+  },
+  mcpPluginHint(): string {
+    const en = "If you send the request, OpenAI sees Delia’s local path, which may include your username.";
+    const ru = "Если отправить запрос, OpenAI увидит путь к Delia, в котором может быть ваше имя пользователя.";
+    const es = "Si envías la solicitud, OpenAI verá la ruta local de Delia, que puede incluir tu nombre de usuario.";
+    return pick(en, ru, es);
+  },
+  mcpPastePlugin(): string {
+    const en = "In ChatGPT Desktop, choose Plugins → +, install Plugin Creator if prompted, then paste, review and send the request.";
+    const ru = "В ChatGPT Desktop откройте Плагины → +, при необходимости установите Plugin Creator, затем вставьте, проверьте и отправьте запрос.";
+    const es = "En ChatGPT Desktop, abre Complementos → +, instala el Creador de complementos si te lo pide y luego pega, revisa y envía la solicitud.";
+    return pick(en, ru, es);
+  },
+  mcpPluginCreate(): string {
+    const en = "Create a private Delia plugin for ChatGPT Desktop on this computer only.";
+    const ru = "Создай личный плагин Delia для ChatGPT Desktop только на этом компьютере.";
+    const es = "Crea un plugin privado de Delia para ChatGPT Desktop solo en este equipo.";
+    return pick(en, ru, es);
+  },
+  mcpPluginLayout(a0: string): string {
+    const en = "Use the Codex compatibility format with {0} and put the JSON below in .mcp.json at the root of the plugin.";
+    const ru = "Используй формат совместимости Codex с {0} и помести JSON ниже в файл .mcp.json в корне плагина.";
+    const es = "Usa el formato de compatibilidad de Codex con {0} y guarda el JSON de abajo en .mcp.json en la raíz del plugin.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpPluginPath(): string {
+    const en = "Register only this local stdio server and treat the command as a literal path to one executable.";
+    const ru = "Добавь только этот локальный сервер stdio и используй значение command как точный путь к одному исполняемому файлу.";
+    const es = "Registra solo este servidor stdio local y usa el valor de command como ruta literal a un único ejecutable.";
+    return pick(en, ru, es);
+  },
+  mcpPluginPreserve(): string {
+    const en = "Leave my other settings unchanged, ask before replacing anything and stop if this format is unavailable.";
+    const ru = "Сохрани остальные настройки, спроси меня перед любой заменой и остановись, если этот формат недоступен.";
+    const es = "Conserva mis otros ajustes, pregúntame antes de sustituir nada y detente si este formato no está disponible.";
+    return pick(en, ru, es);
+  },
+  mcpPluginPrivacy(): string {
+    const en = "Do not publish or share this plugin or use Delia’s tools to read calls during setup.";
+    const ru = "Не публикуй плагин, не делись им и не читай звонки через инструменты Delia при настройке.";
+    const es = "No publiques ni compartas el plugin ni uses las herramientas de Delia para leer llamadas durante la configuración.";
+    return pick(en, ru, es);
+  },
+  mcpPluginCheck(): string {
+    const en = "Show me how to finish installation for this account if needed and check that Delia is available in a new chat.";
+    const ru = "Покажи, как при необходимости завершить установку для этой учётной записи и проверить в новом чате, что Delia доступна.";
+    const es = "Muéstrame cómo terminar la instalación en esta cuenta si hace falta y comprobar en un chat nuevo que Delia está disponible.";
+    return pick(en, ru, es);
+  },
   mcpAppOther(): string {
     const en = "Other apps";
     const ru = "Другие приложения";
