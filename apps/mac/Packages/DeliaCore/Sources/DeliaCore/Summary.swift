@@ -93,14 +93,22 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
                         partShare: Double) throws(SummaryRequestError) -> SummaryPlan {
     let lines = note.lines.map { $0.speaker + " (" + clockText($0.startMs) + "): " + $0.text }
     guard !lines.isEmpty || trimmedNotes(note.myNotes) != nil else { throw .nothing }
-    var sections = head(note, prompt)
-    if !lines.isEmpty { sections.append(prompt.labels.transcript + ":\n" + lines.joined(separator: "\n")) }
-    let user = sections.joined(separator: "\n\n")
-    if user.unicodeScalars.count <= maxRequestChars || lines.isEmpty {
-        let system = prompt.systemText(instructions, language: note.language, writtenOnly: lines.isEmpty)
-        return .single(EngineRequest(system: system, user: user))
+    var user = head(note, prompt).joined(separator: "\n\n")
+    if !lines.isEmpty {
+        // Include the breaks between lines. Stop counting as soon as the call needs parts,
+        // without joining a whole transcript that would then be thrown away.
+        user += "\n\n" + prompt.labels.transcript + ":\n"
+        var count = user.unicodeScalars.count + lines.count - 1
+        for line in lines {
+            count += line.unicodeScalars.count
+            if count > maxRequestChars {
+                return .parts(packed(lines, maxChars: Int(Double(maxRequestChars) * partShare)))
+            }
+        }
+        user += lines.joined(separator: "\n")
     }
-    return .parts(packed(lines, maxChars: Int(Double(maxRequestChars) * partShare)))
+    let system = prompt.systemText(instructions, language: note.language, writtenOnly: lines.isEmpty)
+    return .single(EngineRequest(system: system, user: user))
 }
 
 /// R3: the request of part `i` of `n`, from 1, whose lines are `part`.
@@ -165,12 +173,19 @@ public func packed(_ units: [String], maxChars: Int, separatorChars: Int = 1, ma
 public func transcriptLanguage(_ lines: [SummaryLine], cyrillicShare: Double) -> String? {
     var letters = 0, cyrillic = 0, russian = 0, ukrainian = 0
     for line in lines {
-        for scalar in line.text.unicodeScalars where scalar.properties.isAlphabetic {
+        for scalar in line.text.unicodeScalars {
+            // Most calls use ASCII or the contiguous Russian alphabet. Other scripts and
+            // the rest of the Cyrillic block still use Unicode's Alphabetic property.
+            switch scalar {
+            case "A"..."Z", "a"..."z": break
+            case "ы", "Ы", "э", "Э", "ё", "Ё": cyrillic += 1; russian += 1
+            case "і", "І", "ї", "Ї", "є", "Є", "ґ", "Ґ": cyrillic += 1; ukrainian += 1
+            case "А"..."я": cyrillic += 1
+            default:
+                guard !scalar.isASCII && scalar.properties.isAlphabetic else { continue }
+                if (0x400...0x4ff).contains(scalar.value) { cyrillic += 1 }
+            }
             letters += 1
-            guard (0x400...0x4ff).contains(scalar.value) else { continue }
-            cyrillic += 1
-            if "ыЫэЭёЁ".unicodeScalars.contains(scalar) { russian += 1 }
-            if "іІїЇєЄґҐ".unicodeScalars.contains(scalar) { ukrainian += 1 }
         }
     }
     return letters > 0 && Double(cyrillic) / Double(letters) >= cyrillicShare && russian > ukrainian ? "ru" : nil

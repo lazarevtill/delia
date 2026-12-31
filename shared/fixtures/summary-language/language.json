@@ -53,6 +53,30 @@
       "language": null
     },
     {
+      "name": "extended-cyrillic-counts-at-the-threshold",
+      "lines": [
+        "ЁяЂ",
+        "éA? 438!"
+      ],
+      "language": "ru"
+    },
+    {
+      "name": "other-alphabets-count-in-the-whole",
+      "lines": [
+        "ЁяЂ",
+        "éA中"
+      ],
+      "language": null
+    },
+    {
+      "name": "a-tie-between-language-markers-names-neither",
+      "lines": [
+        "ЭэёЫ",
+        "іЇєҐ"
+      ],
+      "language": null
+    },
+    {
       "name": "no-letters-is-not-named",
       "lines": [
         "12:05",

@@ -57,6 +57,21 @@ private struct RequestFixture: Decodable {
     try replay(f)
 }
 
+// spec: summary R1 R3: the limit counts scalar values, including line breaks and the speaker, in every section.
+@Test func requestsUseTheScalarLimit() throws {
+    let prompt = try shippedConfig().prompt
+    let lines = [SummaryLine(speaker: "Ю", startMs: 0, text: "☀️"), SummaryLine(speaker: "Me", startMs: 1000, text: "e\u{301}")]
+    let note = SummaryNote(title: "T", people: ["A"], agenda: "Цена", myNotes: "  1", lines: lines, summary: "🌍")
+    let transcript = ["Ю (0:00): ☀️", "Me (0:01): e\u{301}"]
+    let full = "Title: T\n\nAttendees: A\n\nAgenda:\nЦена\n\nMy notes:\n  1\n\nSummary:\n🌍\n\nTranscript:\n" + transcript.joined(separator: "\n")
+    func plan(_ room: Int) throws -> SummaryPlan {
+        try summaryPlan(note, instructions: "I", prompt: prompt, maxRequestChars: room, partShare: 0.8)
+    }
+    let count = full.unicodeScalars.count
+    #expect(try plan(count) == .single(EngineRequest(system: prompt.systemText("I"), user: full)))
+    #expect(try plan(count - 1) == .parts([transcript]))
+}
+
 /// Replay each request using the same optional closing lines as the shipped config.
 private func replay(_ f: RequestFixture) throws {
     #expect(!f.cases.isEmpty)

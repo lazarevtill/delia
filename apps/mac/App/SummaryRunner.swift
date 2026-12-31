@@ -28,6 +28,26 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
 /// One automatic run's own state: why it was stopped first, kept with the run alone, so nothing of it outlives the run.
 @MainActor final class AutoRun { var stop: AutoStop? }
 
+/// R1 to R3: the saved call as read for this run. Resolve its speaker names, count the language's
+/// letters and build the request or split the transcript away from the main actor.
+private struct SummarySource: Sendable {
+    let note: StoredNote, meeting: MeetingFile, summary: String?, language: String?
+
+    @concurrent func prepare(_ instructions: String, prompt: SummaryPrompt, config: SummaryConfig, maxRequestChars: Int)
+        async throws(SummaryRequestError) -> (SummaryNote, SummaryPlan) {
+        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let lines = note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) }
+        let languages = config.title.languages
+        let chosen = language.flatMap { languages[$0] }
+            ?? transcriptLanguage(lines, cyrillicShare: config.cyrillicShare).flatMap { languages[$0] }
+        let request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda,
+                                  myNotes: note.body.myNotes, lines: lines, summary: summary, language: chosen)
+        let plan = try summaryPlan(request, instructions: instructions, prompt: prompt,
+                                   maxRequestChars: maxRequestChars, partShare: config.partShare)
+        return (request, plan)
+    }
+}
+
 @MainActor @Observable final class SummaryRunner {
     /// The runs going on, by note.
     private(set) var running: [String: (job: SummaryJob, phase: RunPhase)] = [:]
@@ -187,13 +207,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         case .failure(let problem): return .failed(problem)
         }
         let meeting = if case .file(let file)? = try? await store.meeting(id, limits: limits) { file } else { MeetingFile() }
-        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        var request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
-                                  lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
-                                  summary: nil)
-        request.language = languageName(nil, request.lines) // R2: never the page's
+        let source = SummarySource(note: note, meeting: meeting, summary: nil, language: nil)
         let text: String
-        switch await answers(id, token, request, instructions, snapshot, key, auto: (gate, edits)) {
+        switch await answers(id, token, source, instructions, snapshot, key, auto: (gate, edits)) {
         case .success(let written): text = written
         case .failure(let problem):
             guard gate.isOpen, !Task.isCancelled else { return .stopped }
@@ -378,14 +394,10 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
         // R1: the call's people and agenda as saved; a file a newer Delia wrote, or one that can be neither read nor set
         // aside, is none, and the run goes on.
         let meeting = if case .file(let file)? = try? await store.meeting(id, limits: people.limits) { file } else { MeetingFile() }
-        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        var request = SummaryNote(title: note.header.title, people: meeting.attendees, agenda: meeting.agenda, myNotes: note.body.myNotes,
-                                  lines: note.body.lines.map { SummaryLine(speaker: names[$0.speaker] ?? $0.speaker, startMs: $0.startMs, text: $0.text) },
-                                  summary: summary)
-        request.language = languageName(language, request.lines)
+        let source = SummarySource(note: note, meeting: meeting, summary: summary, language: language)
         let text: String
         let followUp: String? = if case .followUp(let kind) = job { kind } else { nil }
-        switch await answers(id, token, request, instructions, snapshot, key, followUp: followUp) {
+        switch await answers(id, token, source, instructions, snapshot, key, followUp: followUp) {
         case .success(let written): text = written
         case .failure(let problem): return problem
         }
@@ -422,16 +434,18 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// not fit, at most `mergeRounds` times, and only while each round's notes are shorter than the round before's. Apple's
     /// model writes its parts' and rounds' notes with its own instructions and guided to a few points, as free notes copy
     /// what they read or loop; a round reads at most `roundPoints` notes and keeps a group of points for each.
-    private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
+    private func answers(_ id: String, _ token: UUID, _ source: SummarySource, _ instructions: String, _ snapshot: EngineSnapshot,
                          _ key: String?, followUp: String? = nil, auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
         var prompt = followUp.map { config.prompt.forFollowUp($0) } ?? config.prompt
         var roundPrompt = config.prompt, maxNotes = Int.max
         let chars = snapshot.maxRequestChars, share = config.partShare, guided = Self.guided(snapshot) != nil
         if guided { prompt.partSystem = mac.apple.partSystem; roundPrompt.partSystem = mac.apple.roundSystem; maxNotes = mac.apple.roundPoints }
         let tooLong: SummaryProblem = guided ? .model(.tooLong) : .request(.tooLong)
-        let plan: SummaryPlan
-        do { plan = try summaryPlan(note, instructions: instructions, prompt: prompt, maxRequestChars: chars, partShare: share) }
+        guard !Task.isCancelled else { return .failure(.model(.failed)) }
+        let note: SummaryNote, plan: SummaryPlan
+        do { (note, plan) = try await source.prepare(instructions, prompt: prompt, config: config, maxRequestChars: chars) }
         catch { return .failure(error == .tooLong ? tooLong : .request(error)) }
+        guard !Task.isCancelled else { return .failure(.model(.failed)) }
         var parts: [[String]]
         switch plan {
         case .single(let request): return await answer(id, token, request, snapshot, key, part: 1, of: 1, auto: auto)
@@ -467,12 +481,6 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
             notes = merged
         }
         return .failure(tooLong)
-    }
-    /// R2: the English name of the language a run names: the one whose code the page chose, while `title.languages` names it,
-    /// else the transcript's when Delia can tell it.
-    private func languageName(_ chosen: String?, _ lines: [SummaryLine]) -> String? {
-        let languages = config.title.languages
-        return chosen.flatMap { languages[$0] } ?? transcriptLanguage(lines, cyrillicShare: config.cyrillicShare).flatMap { languages[$0] }
     }
     private func size(_ notes: [String]) -> Int { notes.reduce(0) { $0 + whiteSpaceTrimmed($1).unicodeScalars.count } }
 
