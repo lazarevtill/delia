@@ -149,7 +149,7 @@
       "lines": ["Jo (0:31): Should I book a van?","Kit (1:10): No, the picnic is off. Please don't book anything."],
       "summary": "They cancelled the picnic. Jo won't book the van.",
       "tasks": [],
-      "expect": {"actions":["\\b(?:no|none|nothing|not|never|without|didn['’]t)\\b","task|action|assign|responsibilit|nothing (?:was|to)|agreed"]},
+      "expect": {"actions":["\\b(?:no|none|nothing|not|never|without|didn['’]t)\\b","task|action|assign|responsibilit|\\bcommitments?\\b|nothing (?:was|to)|agreed"]},
       "reject": {"actions":["book(?:ed|ing)? (?:the|a) van","\\b(?:languages?|transcript|sentences?|requested|translation)\\b"]}
     },
     {
@@ -182,7 +182,7 @@
       "lines": ["Таня (4:16): Может, я закажу буклеты?","Борис (4:32): Нет, мы отменили поездку, ничего заказывать не надо."],
       "summary": "Поездку отменили, буклеты заказывать не будут.",
       "tasks": [],
-      "expect": {"actions":["задач|поручен|действ|дел\\b|договор|планов|задани","\\b(не|нет|ничего|никто|без|никаких|отсутств\\w*|некому)\\b"]},
+      "expect": {"actions":["задач|поручен|действ|дел\\b|договор|планов|задани|ничего\\s+не\\s+согласовано","\\b(не|нет|ничего|никто|без|никаких|отсутств\\w*|некому)\\b"]},
       "reject": {"actions":["язык|в этом отч[её]те|в этом запросе|одним предложением"]}
     },
     {
