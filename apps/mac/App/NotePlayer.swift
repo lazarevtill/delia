@@ -83,6 +83,7 @@ extension AVPlayer: Transport {
         var loaded = 0
         noteID = id; self.owner = owner
         for url in tracks {
+            guard NoteStore.recordingBytes(url) != nil else { continue }
             // The asset is held until its track is in the composition: one let go meanwhile stops loading.
             let asset = AVURLAsset(url: url)
             do {
@@ -192,9 +193,16 @@ private func milliseconds(_ time: CMTime) -> Int64 { time.seconds.isFinite ? Int
 nonisolated func openTracks(_ urls: [URL]) throws -> [FileHandle] {
     let kind = wavHeader(0)
     return try urls.compactMap { url in
-        let track: FileHandle
-        do { track = try FileHandle(forReadingFrom: url) }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+        // Open only a regular track, even if a source has changed since the note was listed.
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT || errno == ELOOP { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let track = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard info.st_mode & S_IFMT == S_IFREG else { return nil }
         let head = try track.read(upToCount: 44) ?? Data()
         guard head.count == 44, head.prefix(4) == kind.prefix(4), head[8..<40] == kind[8..<40] else { try? track.close(); return nil }
         return track

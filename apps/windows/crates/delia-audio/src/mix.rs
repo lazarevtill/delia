@@ -20,10 +20,20 @@ pub struct Tracks {
 impl Tracks {
     /// Opens the microphone's and the computer's track; one that is not there is silence.
     pub fn open(mic: &Path, system: &Path) -> io::Result<Tracks> {
-        let open = |path: &Path| match File::open(path) {
-            Ok(file) => Ok(Some(file)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
+        let open = |path: &Path| {
+            // Only a regular file can be one of the call's tracks. In particular a
+            // link at an unused source name must not add sound to a recording or clip.
+            match path.symlink_metadata() {
+                Ok(meta) if meta.is_file() => {}
+                Ok(_) => return Ok(None),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e),
+            }
+            match File::open(path) {
+                Ok(file) => Ok(Some(file)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            }
         };
         Ok(Tracks {
             tracks: [open(mic)?, open(system)?],
@@ -266,6 +276,20 @@ mod tests {
             drop(tracks);
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    // spec: playback R1
+    #[cfg(unix)]
+    #[test]
+    fn a_link_named_like_a_second_track_adds_no_audio() {
+        let dir = folder("track-link");
+        let mic = track(&dir, "mic.wav", &serde_json::json!([1, 2, 3]));
+        let other = track(&dir, "copy.wav", &serde_json::json!([10, 20, 30]));
+        let link = dir.join("system.wav");
+        std::os::unix::fs::symlink(other, &link).unwrap();
+        let tracks = Tracks::open(&mic, &link).unwrap();
+        assert_eq!(tracks.mixed(0, 3).unwrap(), [1, 2, 3]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     // spec: playback R1

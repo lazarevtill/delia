@@ -19,6 +19,23 @@ private func readWav(_ url: URL) throws -> (header: Data, samples: [Int16]) {
     return (data.prefix(44), samples)
 }
 
+// spec: playback R1 R4, recording R31. A link named like the second track must not
+// add another file's sound to either playback or a saved clip.
+@MainActor @Test func onlyRegularSourcesCanBeHeardAndCopied() async throws {
+    let (dir, urls) = try tracks(["mic.wav", "another.wav"])
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let link = dir.appending(path: "system.wav")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: urls[1])
+    let listed = [urls[0], link]
+    #expect(try openTracks(listed).count == 1)
+    let player = notePlayer()
+    await player.open("n", tracks: listed)
+    #expect(player.player != nil && player.partial)
+    player.close()
+    await player.open("m", tracks: [link])
+    #expect(player.player == nil && player.unreadable == "m")
+}
+
 // spec: playback R4: a clip is the mix of the tracks from its start to its end, to the end of the longer track at most, written
 // part by part beside its place and then in it; a track that is not there is silence, and a write that fails leaves an earlier
 // file as it was
