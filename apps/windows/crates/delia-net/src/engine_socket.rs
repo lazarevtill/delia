@@ -26,6 +26,9 @@ pub(super) fn agent(config: ureq::config::Config) -> Agent {
 #[derive(Debug)]
 struct EngineSocket;
 
+const CANCEL: Token = Token(0);
+const STREAM: Token = Token(1);
+
 impl<In: Transport> Connector<In> for EngineSocket {
     type Out = Either<In, Connection>;
 
@@ -91,7 +94,23 @@ fn remaining(started: Instant, timeout: NextTimeout) -> Result<Duration, Error> 
 }
 
 impl Socket {
-    fn wait(&mut self, started: Instant, timeout: NextTimeout) -> Result<(), Error> {
+    fn registered(poll: Poll, stop: Arc<Stop>, mut stream: TcpStream) -> io::Result<Self> {
+        poll.registry()
+            .register(&mut stream, STREAM, Interest::READABLE | Interest::WRITABLE)?;
+        Ok(Self {
+            stream,
+            stop,
+            poll,
+            events: Events::with_capacity(2),
+        })
+    }
+
+    fn wait(
+        &mut self,
+        started: Instant,
+        timeout: NextTimeout,
+        interest: Interest,
+    ) -> Result<(), Error> {
         loop {
             let left = remaining(started, timeout)?;
             match self.poll.poll(&mut self.events, Some(left)) {
@@ -100,8 +119,19 @@ impl Socket {
                 Ok(()) if self.stop.stopped.load(Ordering::Acquire) => {
                     return Err(io::Error::from(ErrorKind::NotConnected).into());
                 }
-                Ok(()) if self.events.is_empty() => continue,
-                Ok(()) => return Ok(()),
+                Ok(()) => (),
+            }
+            // On Windows a WouldBlock re-arms both interests. Retrying a read on
+            // writable alone would repeatedly wake this thread on a silent peer.
+            if self.events.iter().any(|event| {
+                event.token() == STREAM
+                    && (event.is_error()
+                        || (interest.is_readable()
+                            && (event.is_readable() || event.is_read_closed()))
+                        || (interest.is_writable()
+                            && (event.is_writable() || event.is_write_closed())))
+            }) {
+                return Ok(());
             }
         }
     }
@@ -110,6 +140,7 @@ impl Socket {
     fn perform<T>(
         &mut self,
         timeout: NextTimeout,
+        interest: Interest,
         mut action: impl FnMut(&mut TcpStream) -> io::Result<T>,
     ) -> Result<T, Error> {
         let started = Instant::now();
@@ -124,7 +155,7 @@ impl Socket {
                 Err(e) if e.kind() == ErrorKind::WouldBlock => (),
                 Err(e) => return Err(e.into()),
             }
-            self.wait(started, timeout)?;
+            self.wait(started, timeout, interest)?;
         }
     }
 }
@@ -144,24 +175,13 @@ impl Connection {
         let poll = Poll::new()?;
         let stop = Arc::new(Stop {
             stopped: AtomicBool::new(false),
-            wake: Waker::new(poll.registry(), Token(0))?,
+            wake: Waker::new(poll.registry(), CANCEL)?,
         });
         (details.register_shutdown)(Arc::downgrade(&stop) as std::sync::Weak<dyn ShutdownHandle>)?;
-        let mut stream = TcpStream::connect(addr)?;
-        poll.registry().register(
-            &mut stream,
-            Token(1),
-            Interest::READABLE | Interest::WRITABLE,
-        )?;
-        let mut socket = Socket {
-            stream,
-            stop,
-            poll,
-            events: Events::with_capacity(2),
-        };
+        let mut socket = Socket::registered(poll, stop, TcpStream::connect(addr)?)?;
         let started = Instant::now();
         loop {
-            socket.wait(started, timeout)?;
+            socket.wait(started, timeout, Interest::WRITABLE)?;
             if let Some(error) = socket.stream.take_error()? {
                 return Err(error.into());
             }
@@ -185,23 +205,26 @@ impl Transport for Connection {
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), Error> {
         let mut bytes = &self.buffers.output()[..amount];
-        self.socket.perform(timeout.for_write(), |stream| {
-            while !bytes.is_empty() {
-                let written = stream.write(bytes)?;
-                if written == 0 {
-                    return Err(ErrorKind::WriteZero.into());
+        self.socket
+            .perform(timeout.for_write(), Interest::WRITABLE, |stream| {
+                while !bytes.is_empty() {
+                    let written = stream.write(bytes)?;
+                    if written == 0 {
+                        return Err(ErrorKind::WriteZero.into());
+                    }
+                    bytes = &bytes[written..];
                 }
-                bytes = &bytes[written..];
-            }
-            Ok(())
-        })
+                Ok(())
+            })
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, Error> {
         let input = self.buffers.input_append_buf();
         let count = self
             .socket
-            .perform(timeout.for_read(), |stream| stream.read(input))?;
+            .perform(timeout.for_read(), Interest::READABLE, |stream| {
+                stream.read(input)
+            })?;
         self.buffers.input_appended(count);
         Ok(count > 0)
     }
@@ -214,27 +237,95 @@ impl Transport for Connection {
 
 #[cfg(test)]
 mod tests {
-    use super::agent;
+    use super::{CANCEL, Interest, NextTimeout, Poll, Socket, Stop, TcpStream, Waker, agent};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+    use std::sync::{Arc, atomic::AtomicBool, mpsc};
     use std::time::Duration;
+    use ureq::unversioned::transport::ShutdownHandle;
     use ureq::{Agent, Proxy};
+
+    fn pair() -> (Socket, std::net::TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let connected = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (quiet, _) = listener.accept().unwrap();
+        connected.set_nonblocking(true).unwrap();
+        let stream = TcpStream::from_std(connected);
+        let poll = Poll::new().unwrap();
+        let stop = Arc::new(Stop {
+            stopped: AtomicBool::new(false),
+            wake: Waker::new(poll.registry(), CANCEL).unwrap(),
+        });
+        (Socket::registered(poll, stop, stream).unwrap(), quiet)
+    }
+
+    // spec: summary R8. The provider accepts the request but writes nothing. Retrying a
+    // read for a writable notification can re-arm writable on Windows indefinitely.
+    #[test]
+    fn a_silent_engine_does_not_get_polled_just_because_the_socket_is_writable() {
+        let (mut socket, _quiet) = pair();
+        let timeout = NextTimeout {
+            after: Duration::from_millis(150).into(),
+            ..NextTimeout::default()
+        };
+        let mut reads = 0;
+        let result = socket.perform(timeout, Interest::READABLE, |stream| {
+            reads += 1;
+            stream.read(&mut [0])
+        });
+        assert!(matches!(result, Err(ureq::Error::Timeout(_))));
+        assert_eq!(reads, 1);
+    }
+
+    // spec: summary R8 R14. Cancellation is not tied to the reply phase of the request.
+    #[test]
+    fn cancel_wakes_a_writer_while_the_server_is_not_reading() {
+        let (mut socket, _quiet) = pair();
+        let stop = socket.stop.clone();
+        let (blocked, waiting) = mpsc::channel();
+        let (ended, done) = mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let timeout = NextTimeout {
+                after: Duration::from_secs(10).into(),
+                ..NextTimeout::default()
+            };
+            let result = socket.perform(timeout, Interest::WRITABLE, |stream| {
+                loop {
+                    match stream.write(&[0; 16384]) {
+                        Ok(0) => return Ok(()),
+                        Ok(_) => (),
+                        Err(e) => {
+                            if e.kind() == std::io::ErrorKind::WouldBlock {
+                                blocked.send(()).unwrap();
+                            }
+                            return Err(e);
+                        }
+                    }
+                }
+            });
+            ended.send(result).unwrap();
+        });
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        stop.shutdown();
+        assert!(matches!(done.recv_timeout(Duration::from_secs(3)).unwrap(),
+            Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotConnected));
+        writer.join().unwrap();
+    }
 
     fn through(proxy: &str) -> Agent {
         agent(
             Agent::config_builder()
                 .proxy(Some(Proxy::new(proxy).unwrap()))
-                .timeout_global(Some(Duration::from_secs(5)))
+                .timeout_global(Some(Duration::from_secs(15)))
                 .build(),
         )
     }
 
     // spec: summary R8. Only the proxy is listening. It must see CONNECT then a TLS handshake.
-    #[test]
-    fn an_https_engine_still_starts_tls_inside_the_proxy_tunnel() {
+    fn cancel_proxy_request(tunnel: bool) {
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
         let client = through(&format!("http://{}", proxy.local_addr().unwrap()));
-        let (sent, done) = std::sync::mpsc::channel();
+        let (sent, done) = mpsc::channel();
         let seen = std::thread::spawn(move || {
             let (stream, _) = proxy.accept().unwrap();
             stream
@@ -251,18 +342,38 @@ mod tests {
                     break;
                 }
             }
-            reader
-                .get_mut()
-                .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
-                .unwrap();
-            let mut record = [0; 2];
-            reader.read_exact(&mut record).unwrap();
-            assert_eq!(record, [22, 3], "TLS handshake");
-            sent.send(()).unwrap();
+            if tunnel {
+                reader
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 200 OK\r\n\r\n")
+                    .unwrap();
+                let mut record = [0; 2];
+                reader.read_exact(&mut record).unwrap();
+                assert_eq!(record, [22, 3], "TLS handshake");
+            }
+            sent.send(reader).unwrap();
         });
-        assert!(client.post("https://127.0.0.1:1/").send("hello").is_err());
-        done.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (answered, outcome) = mpsc::channel();
+        let worker = std::thread::spawn({
+            let client = client.clone();
+            move || {
+                answered
+                    .send(client.post("https://127.0.0.1:1/").send("hello").is_err())
+                    .unwrap()
+            }
+        });
+        let _still_open = done.recv_timeout(Duration::from_secs(5)).unwrap();
+        client.shutdown();
+        assert!(outcome.recv_timeout(Duration::from_secs(3)).unwrap());
+        worker.join().unwrap();
         seen.join().unwrap();
+    }
+
+    // spec: summary R8 R14
+    #[test]
+    fn cancel_wakes_both_a_silent_proxy_and_a_tls_handshake_inside_its_tunnel() {
+        cancel_proxy_request(false);
+        cancel_proxy_request(true);
     }
 
     // spec: summary R8. A proxy that Delia cannot use does not mean it can bypass it.

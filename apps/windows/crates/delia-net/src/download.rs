@@ -107,9 +107,9 @@ impl Http {
             ureq::Proxy::try_from_env()
         };
         let config = Self::config(!local, proxy, Some(request_seconds));
-        #[cfg(any(windows, test))]
+        #[cfg(windows)]
         let agent = crate::engine_socket::agent(config);
-        #[cfg(not(any(windows, test)))]
+        #[cfg(not(windows))]
         let agent = config.into();
         Http { agent }
     }
