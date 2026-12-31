@@ -12,10 +12,10 @@ public enum NoteCodec {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let header = try encoder.encode(note.header)
         guard header.count + 12 <= limit else { throw NoteFileError.tooLarge }
-        let data = Data("{\"header\":".utf8) + header + Data(",\n\"body\":".utf8)
+        // The typed records have fixed keys and integer numbers. JSONEncoder handles every string,
+        // including transcript text. Only bytes read from outside this encoder need the strict parser.
+        return Data("{\"header\":".utf8) + header + Data(",\n\"body\":".utf8)
             + (try encoder.encode(note.body)) + Data("}\n".utf8)
-        try JSONGuard.check(data)
-        return data
     }
     /// A full note and a listed header use the same strict reader. Each owns its pool, as a Swift concurrency
     /// thread drains only when it runs out of work.

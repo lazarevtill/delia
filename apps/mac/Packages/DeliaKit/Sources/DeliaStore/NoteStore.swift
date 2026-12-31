@@ -136,7 +136,6 @@ public actor NoteStore {
     @discardableResult public func save(_ note: StoredNote) throws -> StoredNote {
         var note = note; note.header.schemaVersion = NoteCodec.version(note)
         let bytes = try NoteCodec.encode(note, limit: limit)
-        _ = try NoteCodec.decode(bytes)
         try atomicWrite(bytes, folder(note.header.id).appending(path: "note.json"))
         if live?.note.header.id == note.header.id {
             live = note.header.status == .recording && note.header.endMs == nil ? (note, nil) : nil

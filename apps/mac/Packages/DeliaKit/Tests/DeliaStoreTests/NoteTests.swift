@@ -190,7 +190,12 @@ private func expectRecoveryOverflow(startMs: Int64, stopSamples: Int) async thro
     let store = try NoteStore(dir: dir, headerLimit: 262144)
     var note = try await store.create(startMs: 1, title: "Синхронизация", startLocal: "2026-11-04 10:00")
     note.body.myNotes = "Мои заметки\n😀"
-    try await store.save(note)
+    let count = ParseCount()
+    let saved = try await NoteCodec.$parses.withValue(count) { try await store.save(note) }
+    #expect(saved == note && count.value.withLock { $0 } == 0)
+    var broken = note
+    broken.body.lines = [NoteLine(id: "l", speaker: "absent", startMs: 0, endMs: 1, text: "Unassigned")]
+    await #expect(throws: NoteFileError.invalid) { try await store.save(broken) }
     #expect(try await store.load("1") == note)
     let newer = try await store.create(startMs: 1, title: "Second", startLocal: "2026-11-04 10:00")
     #expect(newer.header.id == "2")
@@ -731,13 +736,16 @@ private func outcome(_ read: () throws -> NoteHeader) -> HeaderOutcome {
     catch NoteFileError.newer { return .newer } catch NoteFileError.invalid { return .invalid }
     catch NoteFileError.tooLarge { return .tooLarge } catch is DecodingError { return .decoding } catch { return .other }
 }
-/// A saved note's header line, as the listing reads it: every kind of field set.
-private func headerLine() throws -> String {
+private func recordedNote() -> StoredNote {
     var note = StoredNote(header: NoteHeader(id: "1000", title: "Call", startMs: 1000, startLocal: "2026-11-06 10:00"))
     note.header.endMs = 61_000; note.header.stopSamples = 960_000; note.header.status = .ready; note.header.recorded = [.microphone, .system]
     note.header.sources[0].received = true; note.header.sources[0].devices = ["MacBook"]; note.header.sources[1].warnings = [.interrupted]
     note.header.languageRevision = 1; note.header.runGeneration = "0F2B-run"; note.header.runSequence = 2; note.header.detectedLanguage = .ru
-    let data = try NoteCodec.encode(note, limit: 262144)
+    return note
+}
+/// A saved note's header line, as the listing reads it.
+private func headerLine() throws -> String {
+    let data = try NoteCodec.encode(recordedNote(), limit: 262144)
     return String(decoding: data[..<data.firstIndex(of: 10)!], as: UTF8.self)
 }
 
@@ -748,6 +756,36 @@ private func headerLine() throws -> String {
     let header = try NoteCodec.$parses.withValue(count) { try NoteCodec.header(line) }
     let parses = count.value.withLock { $0 }
     #expect(header.id == "1000" && parses == 1, "\(parses) parses")
+}
+
+// spec: note R1 R2 R3: saving validates typed values without parsing the JSON the encoder just wrote.
+@Test func savingDoesNotReparseTheTranscriptAndWritesAReadableEnvelope() throws {
+    // Include every optional field so new writes stay within the strict reader's grammar.
+    var note = recordedNote()
+    note.header.title = "Call\n\"A\" / Б"
+    note.header.titleOwn = true
+    note.header.captureGeneration = "capture"
+    note.header.captureSequence = 1
+    note.header.liveSequence = .max
+    note.header.status = .failed
+    note.body.edited = true
+    note.body.error = NoteFailure(code: "decode-failed", detail: "part \"A\"")
+    note.body.myNotes = "\u{0}\t\u{8}\r\n👩🏽‍💻"
+    note.body.speakers = [NoteSpeaker(id: "a", name: "Аня", color: 0, isMe: false,
+                                     voicePrint: StoredVoicePrint(model: "test", q15: [-32767, 0, 32767]))]
+    note.body.lines = [NoteLine(id: "l", speaker: "a", startMs: 0, endMs: .max, text: "a\\b \"key\": [1.5] \u{2028}")]
+    note.header.schemaVersion = NoteCodec.version(note)
+    let count = ParseCount()
+    let data = try NoteCodec.$parses.withValue(count) { try NoteCodec.encode(note, limit: 262144) }
+    #expect(count.value.withLock { $0 } == 0)
+    try JSONGuard.check(data)
+    #expect(try NoteCodec.decode(data) == note)
+    let line = Data(data.prefix { $0 != 10 })
+    #expect(try NoteCodec.header(line) == note.header)
+    #expect(try NoteCodec.encode(note, limit: line.count + 1) == data)
+    #expect(throws: NoteFileError.tooLarge) { try NoteCodec.encode(note, limit: line.count) }
+    note.body.lines[0].speaker = "missing"
+    #expect(throws: NoteFileError.invalid) { try NoteCodec.encode(note, limit: 262144) }
 }
 
 // spec: note R1 R2 R3: opening a transcript reads one strict envelope, including its body.
