@@ -519,7 +519,7 @@
       type="button"
       class="recording"
       class:paused={status.paused}
-      title={list.notes.find((n) => n.id === id)?.title}
+      title={[text, list.notes.find((n) => n.id === id)?.title].filter(Boolean).join("\n")}
       onclick={() => openNote(id)}
     >
       <span class="dot" aria-hidden="true"></span>{text}
@@ -723,9 +723,9 @@
     width: 8px;
     height: 8px;
     box-sizing: border-box;
-    border: 2px solid var(--delia-coral);
+    border: 2px solid var(--accent-strong);
     border-radius: 50%;
-    background: var(--delia-coral);
+    background: var(--accent-strong);
   }
   .paused .dot {
     background: transparent;
@@ -766,7 +766,7 @@
     width: 3px;
     height: 16px;
     border-radius: 2px;
-    background: var(--delia-coral);
+    background: var(--accent-strong);
     translate: 0 -50%;
     pointer-events: none;
   }
@@ -848,6 +848,13 @@
   }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
+    /* System themes replace background fills, making a running recording look paused.
+       Draw the same solid or hollow shape with the user's button ink. */
+    .dot {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: ButtonText;
+    }
     .items:has(> a[aria-current="page"])::after,
     .collections a[aria-current="page"]::before {
       background: Highlight;

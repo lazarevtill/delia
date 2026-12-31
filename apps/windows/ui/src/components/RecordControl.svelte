@@ -343,7 +343,7 @@
   .bar .fill {
     display: block;
     height: 100%;
-    background: var(--delia-coral);
+    background: var(--accent-strong);
   }
   .state {
     color: var(--delia-muted);

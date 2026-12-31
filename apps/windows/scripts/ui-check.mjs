@@ -109,6 +109,35 @@ await send("Runtime.enable");
 // region extends the window and bringing a reply into view scrolls navigation away.
 const fixedPane = "window.scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1";
 
+// WCAG 1.4.11. Compare the current page's indicator against its pane in the active theme.
+// Let WebView2 resolve colour mixes, transparency and system colours to sRGB.
+function selectionIsVisible() {
+  const pane = document.querySelector("nav .items");
+  if (!pane?.querySelector('[aria-current="page"]')) return false;
+  const canvas = document.createElement("canvas");
+  canvas.width = 2;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  const layers = [];
+  for (let node = pane; node; node = node.parentElement) layers.push(getComputedStyle(node).backgroundColor);
+  for (const colour of layers.reverse()) {
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 2, 1);
+  }
+  ctx.fillStyle = getComputedStyle(pane, "::after").backgroundColor;
+  ctx.fillRect(1, 0, 1, 1);
+  const pixels = ctx.getImageData(0, 0, 2, 1).data;
+  function luminance(start) {
+    return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+      const v = pixels[start + index] / 255;
+      return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    }, 0.05);
+  }
+  const a = luminance(0);
+  const b = luminance(4);
+  return Math.max(a, b) >= 3 * Math.min(a, b);
+}
+
 if (assistants) {
   const nav = '[data-page="assistants"]';
   const settingsLink = 'main a[href="#assistants"]';
@@ -136,6 +165,7 @@ if (assistants) {
   }
   await click(nav);
   await until(ready, "The AI assistants route did not open its setup page");
+  await until(`(${selectionIsVisible})()`, "The selected page indicator has less than 3:1 contrast");
   const initial = await send("Runtime.evaluate", {
     expression: 'document.querySelector("main input[role=switch]").checked',
     returnByValue: true,

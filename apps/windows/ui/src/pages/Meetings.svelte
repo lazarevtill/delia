@@ -547,11 +547,12 @@
             <span class="number" aria-hidden="true">{i + 1}</span>
             {#each preview as meeting (meeting.id)}
               {@const start = time.format(meeting.startMs)}
+              {@const recorded = !!meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
               <span
                 class="entry"
-                class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
-                title={`${start} ${meeting.title}`}
-                ><span class="unseen">{start}</span><span class="at" aria-hidden="true">{start}</span> {meeting.title}</span
+                class:recorded
+                title={`${start} ${meeting.title}` + (recorded ? "\n" + S.meetingsRecorded() : "")}
+                ><span class="unseen">{start} {recorded ? S.meetingsRecorded() : ""}</span><span class="at" aria-hidden="true">{start}</span> {meeting.title}</span
               >
             {/each}
             {#if held.length > preview.length}
@@ -677,6 +678,8 @@
   .today .number {
     background: var(--delia-coral);
     color: var(--text-on-accent);
+    outline: 1px solid var(--accent-strong);
+    outline-offset: -1px;
     font-weight: 600;
   }
   .entry {
@@ -688,7 +691,16 @@
     white-space: nowrap;
   }
   .entry.recorded {
-    border-left-color: var(--delia-coral);
+    border-left: 4px double var(--accent-strong);
+    padding-left: 2px;
+  }
+  @media (forced-colors: active) {
+    .today .number {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      outline-color: Highlight;
+    }
   }
   .more {
     padding-left: 6px;

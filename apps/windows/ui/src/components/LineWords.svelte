@@ -144,6 +144,8 @@
   mark.current {
     background: var(--delia-coral);
     color: var(--text-on-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   @media (forced-colors: active) {
     mark {

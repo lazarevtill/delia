@@ -563,7 +563,7 @@
     width: 3px;
     height: 16px;
     border-radius: 2px;
-    background: var(--delia-coral);
+    background: var(--accent-strong);
     translate: 0 -50%;
   }
   .note .title {

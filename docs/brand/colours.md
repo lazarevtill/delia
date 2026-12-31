@@ -43,7 +43,8 @@ The WCAG 2.2 AA threshold for normal text is 4.5:1. Every foreground listed in t
 | light / success | 5.31:1 | 5.77:1 |
 | light / accent | 5.26:1 | 5.72:1 |
 
-- Coral and peach on the light background have ratios of 2.18:1 and 1.42:1. They do not meet the normal-text threshold, so Windows never draws text in them: coral fills the accent button, a switch that is on and the selection indicator, behind `#1C1917` text, and error text is Windows' critical colour, `#FF99A4` on dark and `#C42B1C` on light (`apps/windows/ui/src/app.css`). The table is not a claim that every rendered UI foreground passes.
+- In light mode, coral and peach against the background have ratios of 2.18 to 1 and 1.42 to 1. The Windows and Linux desktop places dark ink (`#1C1917`) on the light fills. Error text uses `#FF99A4` on dark and `#C42B1C` on light.
+- In `apps/windows/ui/src/app.css`, the narrow selection indicators, recording dot, meter and progress fill use `--accent-strong`, coral on dark and a mix of 60% coral with 40% black in sRGB on light. These cues need at least [3 to 1 against their neighbours](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html). The calendar uses the stronger colour for today's ring and the double edge of a recorded meeting.
 - The recording-dot asset is detached from the coral body. Windows shows that tray asset while recording; the Mac does not ([Brand identity](identity.md)).
 
 Reference: [WCAG 2.2, contrast (minimum)](https://www.w3.org/TR/WCAG22/#contrast-minimum).

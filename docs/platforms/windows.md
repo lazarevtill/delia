@@ -51,12 +51,13 @@ Windows uses a Tauri window plus native tray and capture components. Start with 
   - Record/Stop and the accent buttons, whose edge is otherwise transparent: an edge in `ButtonText`, as the other buttons have;
   - a switch: its track's edge and its knob in `ButtonText`, and when on, the track in `Highlight` with the knob in `HighlightText`;
   - the selected note: `Highlight` with `HighlightText`, with `forced-color-adjust: none` so its text gets no backplate in the window colour, its people in `HighlightText`, its collection's token edged in it and its indicator in `HighlightText`;
-  - the navigation pane: the current page's or collection's indicator in `Highlight`;
+  - the current page or collection uses `Highlight`. The recording dot uses `ButtonText`, solid during recording and hollow during a pause.
+  - today's number in the month uses `Highlight` and `HighlightText`. A recorded meeting keeps its double edge.
   - the sidebar search's active option: a 2 px outline and its indicator in `Highlight`;
   - a note row's menu: its divider in `CanvasText`;
   - the note's tabs and Meetings' List and Calendar: the selected one's indicator in `Highlight`;
   - the line being played: an outline in `Highlight`;
-  - a find's matches in the transcript: `Mark` with `MarkText`, the current one `Highlight` with `HighlightText`;
+  - a find's matches in the transcript: `Mark` with `MarkText`, the current one underlined in `HighlightText` on `Highlight`;
   - Speaker insights' timeline: the runs in `Highlight`, the track outlined in `CanvasText`;
   - the page's raised layer: its edge in `CanvasText`;
   - a button, drop-down list or switch while an action runs or when it cannot (`aria-disabled`, `disabled`), which otherwise takes Windows' disabled colours: its text and edge in `GrayText`, at full opacity, as Windows draws a disabled control.
@@ -506,7 +507,7 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 Long pages scroll inside `main`, including their screen-reader announcements. Both UI checks verify that the document stays inside the window so reaching an answer keeps the navigation pane in view.
 
-The read-only assistant route check runs with `node scripts/ui-check.mjs --port 9333 --assistants --shot _prive/assistants.png`. Add `--first-run` for a fresh disposable profile: it reads the invitation in the initial draft, Home and Setup, then checks access off and unchanged. From AI assistants the check opens Summary settings, verifies focus on the Summaries section and returns to verify that access has not changed. No Connect, Copy, switch or invitation answer is clicked.
+The assistant route check measures the navigation indicator against its background in the current theme. It requires a contrast ratio of at least 3 to 1. Run the read-only check with `node scripts/ui-check.mjs --port 9333 --assistants --shot _prive/assistants.png`. Add `--first-run` for a fresh disposable profile: it reads the invitation in the initial draft, Home and Setup, then checks access off and unchanged. From AI assistants the check opens Summary settings, verifies focus on the Summaries section and returns to verify that access has not changed. No Connect, Copy, switch or invitation answer is clicked.
 
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, selecting the note's tab that holds the line, Transcript, as a click on it does, then takes a screenshot. With `--selected` it picks no page or note: it waits for the Notes page with the note already selected, as a window made again after a close shows it, then for the line, selecting its tab the same way. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns.
 
