@@ -3210,14 +3210,21 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryCopyActionsMac() -> String {
+    static func summaryReturnControls() -> String {
+        let en = "Back to summary actions"
+        let ru = "К действиям с итогами"
+        let es = "Volver a las acciones del resumen"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCopyActions() -> String {
         let en = "Copy the task list"
         let ru = "Копировать список задач"
         let es = "Copiar la lista de tareas"
         return pick(en, ru, es)
     }
 
-    static func summaryCopyEmailMac() -> String {
+    static func summaryCopyEmail() -> String {
         let en = "Copy the email"
         let ru = "Копировать письмо"
         let es = "Copiar el correo"

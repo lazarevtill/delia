@@ -3198,6 +3198,27 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_return_controls() -> String {
+        let en = "Back to summary actions";
+        let ru = "К действиям с итогами";
+        let es = "Volver a las acciones del resumen";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_copy_actions() -> String {
+        let en = "Copy the task list";
+        let ru = "Копировать список задач";
+        let es = "Copiar la lista de tareas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_copy_email() -> String {
+        let en = "Copy the email";
+        let ru = "Копировать письмо";
+        let es = "Copiar el correo";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_copied() -> String {
         let en = "Copied";
         let ru = "Скопировано";

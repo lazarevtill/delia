@@ -1083,6 +1083,21 @@ struct UICheckConfig: Decodable {
         guard let w = window() else { throw UICheckFailure.step("summary-window") }
         try require(pressAccessibilityElement(w, label: S.summaryWriteMac()), "summary-write")
         try await until("summary-written") { UIRunCheckRules.shows(nodes(), S.summaryRewrite()) && UIRunCheckRules.shows(nodes(), "We ship on Friday. Anna books the venue.") }
+        // The card's lazy stack releases earlier answers when the next one scrolls into view.
+        // Check each Copy on its own answer and use the same return action as a reader.
+        func copyShown(_ label: String) -> Bool {
+            nodes().filter { $0.role == "AXButton" && $0.label == label }.count == 1
+        }
+        func backToActions(_ kind: String) async throws {
+            let saves = runtime.summaries.saved[id], count = model.requests.count
+            try require(pressAccessibilityElement(w, label: S.summaryReturnControls(), after: followUpName(kind)), "summary-return-\(kind)")
+            try await until("summary-controls-\(kind)") {
+                let all = nodes()
+                return [S.summaryFollowUpActionsMac(), S.summaryFollowUpEmailMac(), S.summarySpeakers()].allSatisfy { UIRunCheckRules.shows(all, $0) }
+            }
+            try require(runtime.summaries.saved[id] == saves && model.requests.count == count, "summary-return-no-write-\(kind)")
+        }
+        try await until("summary-copy-label") { copyShown(S.summaryCopySummaryMac()) }
         func file() async -> SummaryFile? { if case .file(let file)? = try? await store.summary(id) { file } else { nil } }
         try require(await file()?.summary?.text.contains("- [ ] Book the venue") == true, "summary-saved")
         let task = "Book the venue (0:01)" // the box's label: the task's whole text, its time too
@@ -1100,16 +1115,21 @@ struct UICheckConfig: Decodable {
             nodes().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryLanguage() && $0.value == S.settingsLanguageSpanish() }
         }
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpActionsMac()), "summary-actions")
-        try await until("summary-actions-written") { UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") }
+        try await until("summary-actions-written") {
+            runtime.noteSummary.revealing[id] == nil && UIRunCheckRules.shows(nodes(), "Two tasks came up. Both are due this week.") &&
+                copyShown(S.summaryCopyActions())
+        }
         let prompt = runtime.engines.config.prompt, actions = prompt.followUps.first { $0.id == "actions" }
         try require(model.requests.last?.system == actions.map { prompt.systemText($0.instructions, language: "Spanish") }, "summary-actions-language")
+        try await backToActions("actions")
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmailMac()), "summary-email")
-        try await until("summary-email-written") { UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) }
-        let copies = nodes().filter { $0.role == "AXButton" && $0.label.hasPrefix(S.summaryCopy()) }.map(\.label)
-        try require(Set(copies) == [S.summaryCopySummaryMac(), S.summaryCopyActionsMac(), S.summaryCopyEmailMac()], "summary-copy-labels")
+        try await until("summary-email-written") {
+            runtime.noteSummary.revealing[id] == nil && UIRunCheckRules.shows(nodes(), S.summaryOpenMailMac()) &&
+                copyShown(S.summaryCopyEmail())
+        }
+        try await backToActions("email")
         // Suggest speaker names: its answer saved, and its name beside Person 2's first line, there as the line's VoiceOver
-        // action, which gives it. The line under the follow-ups is scrolled out of the answers' lazy card by the email's reveal,
-        // so the App tests pin it.
+        // action, which gives it. The App tests also pin the line under the follow-ups.
         let asked = runtime.summaries.saved[id, default: 0], suggest = S.noteSpeakerSuggest("Ana Ruiz", automaticSpeakerName("p2"))
         try require(pressAccessibilityElement(w, label: S.summarySpeakers()), "summary-speakers")
         try await until("summary-speakers-saved") { runtime.summaries.saved[id, default: 0] > asked && runtime.summaries.running[id] == nil }

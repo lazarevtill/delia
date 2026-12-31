@@ -5333,19 +5333,30 @@
         "mac"
       ]
     },
-    "summary.copy.actions-mac": {
+    "summary.return-controls": {
+      "en": "Back to summary actions",
+      "ru": "К действиям с итогами",
+      "es": "Volver a las acciones del resumen",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.copy.actions": {
       "en": "Copy the task list",
       "ru": "Копировать список задач",
       "es": "Copiar la lista de tareas",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
-    "summary.copy.email-mac": {
+    "summary.copy.email": {
       "en": "Copy the email",
       "ru": "Копировать письмо",
       "es": "Copiar el correo",
       "platforms": [
+        "windows",
         "mac"
       ]
     },

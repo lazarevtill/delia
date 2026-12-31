@@ -111,6 +111,14 @@
   // From the click until the run shows or was refused, so a second click asks for nothing.
   let starting = $state(false);
   let area = $state<HTMLElement | null>(null);
+  const uid = $props.id();
+
+  // From a long answer, return to the matching action without running it again.
+  function returnToAction(kind: (typeof FOLLOW_UPS)[number]) {
+    const action = area?.querySelector<HTMLButtonElement>(`button[data-follow-up="${kind}"]`);
+    action?.scrollIntoView({ block: "center", inline: "nearest" });
+    action?.focus({ preventScroll: true });
+  }
 
   async function start(command: "notes_summarize" | "notes_follow_up", args: Record<string, string | null>) {
     if (starting || view === null || view.running !== null) {
@@ -368,6 +376,7 @@
             <button
               type="button"
               class="subtle"
+              data-follow-up={kind}
               onclick={() => start("notes_follow_up", { kind, language: language || null })}
               aria-disabled={view.running !== null || starting}
             >
@@ -400,11 +409,31 @@
     {#each FOLLOW_UPS as kind (kind)}
       {#if view.followUps[kind]}
         {@const { text, createdMs } = view.followUps[kind]}
+        {@const done = copied === `${kind}/${createdMs}`}
+        {@const heading = `${uid}-${kind}`}
         <div class="answer">
-          <h3 class="title">{followUpName(kind)}</h3>
+          <div class="answer-title">
+            <h3 class="title" id={heading}>{followUpName(kind)}</h3>
+            {#if sendable}
+              <button
+                type="button"
+                class="subtle return-controls"
+                title={S.summaryReturnControls()}
+                aria-label={S.summaryReturnControls()}
+                aria-describedby={heading}
+                onclick={() => returnToAction(kind)}><span aria-hidden="true">{"\uE70E"}</span></button
+              >
+            {/if}
+          </div>
           <Markdown {text} {ontime} under={3} ontick={(index, checked) => tickTask(kind, createdMs, index, checked)} />
-          <button type="button" onclick={() => copy(`${kind}/${createdMs}`, text)}>
-            {copied === `${kind}/${createdMs}` ? S.summaryCopied() : S.summaryCopy()}
+          <button
+            type="button"
+            aria-label={done ? S.summaryCopied() : kind === "actions" ? S.summaryCopyActions() : S.summaryCopyEmail()}
+            aria-describedby={done ? heading : undefined}
+            aria-live="polite"
+            onclick={() => copy(`${kind}/${createdMs}`, text)}
+          >
+            {done ? S.summaryCopied() : S.summaryCopy()}
           </button>
           {#if kind === "email"}
             <button type="button" onclick={() => openMail(text)}>{S.summaryOpenMail()}</button>
@@ -462,8 +491,20 @@
     border-radius: 8px;
     background: var(--delia-surface);
   }
-  .title {
+  .answer-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
     margin: 0 0 4px;
+  }
+  .return-controls {
+    min-width: 32px;
+    padding: 0;
+    font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
+  }
+  .title {
+    margin: 0;
     font-size: 14px;
     font-weight: 600;
   }

@@ -42,6 +42,9 @@ struct SummaryView: View {
     @State private var mailLong: String?
     /// The email Open in Mail took when the call's people could not be saved first, so nothing opened.
     @State private var mailUnsaved: String?
+    @FocusState private var focusedAction: String?
+    @AccessibilityFocusState private var spokenAction: String?
+    private enum Anchor { case controls }
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -67,7 +70,7 @@ struct SummaryView: View {
                     let target = revealTarget
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            if let file { answers(file, running: run != nil) }
+                            if let file { answers(file, running: run != nil, proxy: proxy) }
                             askRow(under: file != nil)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -196,7 +199,7 @@ struct SummaryView: View {
 
     /// The summary, the follow-ups' buttons, and their answers, each with Copy: one lazy stack of rows, so an answer of any
     /// length builds only the rows in view.
-    private func answers(_ file: SummaryFile, running: Bool) -> some View {
+    private func answers(_ file: SummaryFile, running: Bool, proxy: ScrollViewProxy) -> some View {
         let id = note.header.id, kinds = runtime.engines.config.prompt.followUps.map(\.id)
         // R23: Suggest speaker names, while a speaker other than Me still has the name Delia gave it; the transcript's speakers,
         // as a rename there changes them.
@@ -214,11 +217,14 @@ struct SummaryView: View {
                             }
                         }
                         .disabled(running)
+                        .focused($focusedAction, equals: kind)
+                        .accessibilityFocused($spokenAction, equals: kind)
                     }
                     // R2: the transcript's language alone, as the names are the call's.
                     if let suggest { Button(S.summarySpeakers()) { runtime.summaries.followUp(id, suggest) }.disabled(running) }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
+                .id(Anchor.controls)
                 // R23: a saved answer says whether its names are beside the speakers; it is never one of the answers below.
                 if let suggest, file.followUps[suggest] != nil {
                     Text(suggestedSpeakerNames(runtime, id, speakers).isEmpty ? S.summarySpeakersNone() : S.summarySpeakersShown())
@@ -229,7 +235,8 @@ struct SummaryView: View {
             ForEach(kinds, id: \.self) { kind in
                 if let saved = file.followUps[kind] {
                     Divider().padding(.horizontal, 12) // one card, an answer after another
-                    answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind))
+                    answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind),
+                           controls: file.summary == nil ? nil : proxy)
                 }
             }
         }
@@ -237,10 +244,25 @@ struct SummaryView: View {
     /// One answer in the answers' card: its title, its rows, Copy, and for the email Open in mail app; a refused tick under
     /// it. What Copy and Open in mail app said holds for the text they took, and goes once the answer is written again or
     /// ticked.
-    @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?) -> some View {
+    @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?,
+                                     controls: ScrollViewProxy? = nil) -> some View {
         let id = note.header.id, summaries = runtime.summaries, work = runtime.settingsWork
         Group {
-            if let title { Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader).id(key) } else { Color.clear.frame(height: 0) }
+            if let title {
+                HStack {
+                    Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+                    if let controls {
+                        Spacer()
+                        Button(S.summaryReturnControls(), systemImage: "chevron.up") {
+                            controls.scrollTo(Anchor.controls, anchor: .center)
+                            focusedAction = key
+                            spokenAction = key
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.summaryReturnControls())
+                        .accessibilityHint(title)
+                    }
+                }.id(key)
+            } else { Color.clear.frame(height: 0) }
         }
         .padding(.top, 12).padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
         ForEach(runtime.noteSummary.rows(saved.text)) { row in
@@ -437,8 +459,8 @@ func followUpAction(_ id: String) -> String {
 func copyLabel(_ key: String) -> String {
     switch key {
     case "summary": S.summaryCopySummaryMac()
-    case "actions": S.summaryCopyActionsMac()
-    case "email": S.summaryCopyEmailMac()
+    case "actions": S.summaryCopyActions()
+    case "email": S.summaryCopyEmail()
     default: S.summaryCopy()
     }
 }

@@ -2728,6 +2728,24 @@ export const S = {
     const es = "Copiar";
     return pick(en, ru, es);
   },
+  summaryReturnControls(): string {
+    const en = "Back to summary actions";
+    const ru = "К действиям с итогами";
+    const es = "Volver a las acciones del resumen";
+    return pick(en, ru, es);
+  },
+  summaryCopyActions(): string {
+    const en = "Copy the task list";
+    const ru = "Копировать список задач";
+    const es = "Copiar la lista de tareas";
+    return pick(en, ru, es);
+  },
+  summaryCopyEmail(): string {
+    const en = "Copy the email";
+    const ru = "Копировать письмо";
+    const es = "Copiar el correo";
+    return pick(en, ru, es);
+  },
   summaryCopied(): string {
     const en = "Copied";
     const ru = "Скопировано";

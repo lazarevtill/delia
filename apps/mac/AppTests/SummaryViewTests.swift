@@ -874,6 +874,12 @@ extension FocusedPageTests {
         try await waitUntil { if case .file(let file)? = summary.file(first) { file.followUps["email"] != nil } else { false } }
         try await waitUntil { summary.revealing[first] == nil }
         try await waitUntil { emailHeading() }
+        // The controls live above the reply in a lazy stack. Return in one step without
+        // sending another request, even after the note was closed and reopened.
+        let count = model.requests.count
+        try #require(pressAccessibilityElement(window, label: S.summaryReturnControls()))
+        try await waitUntil { shows(window, S.summaryFollowUpEmailMac()) && shows(window, S.summaryFollowUpActionsMac()) }
+        #expect(model.requests.count == count)
     }
 
     // spec: summary R16: under Increase Contrast the answers' card keeps its outline, drawn once around the answers: its left
@@ -916,7 +922,7 @@ extension FocusedPageTests {
         #expect(controls.count >= 11, "the template, Write again, three Copy, two follow-ups, Open in mail app, three boxes")
         #expect(controls.allSatisfy { !$0.label.isEmpty }, "\(controls.filter { $0.label.isEmpty }.map(\.line))")
         let copies = nodes(window, role: "AXButton").map(\.label).filter { $0.hasPrefix(S.summaryCopy()) }
-        #expect(copies.sorted() == [S.summaryCopyActionsMac(), S.summaryCopyEmailMac(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
+        #expect(copies.sorted() == [S.summaryCopyActions(), S.summaryCopyEmail(), S.summaryCopySummaryMac()].sorted(), "each Copy says what it takes")
     }
 
     // spec: summary R2: the row offers the languages `title.languages` names, and with Apple's model only those it writes; a
