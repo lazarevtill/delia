@@ -182,7 +182,7 @@ private let limits = SearchLimits(delayMs: 10, snippetChars: 160, queryMaxChars:
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, [("Ship one", "2026-11-16 09:00", ""), ("Ship two", "2026-11-16 10:00", ""),
                                                    ("Ship three", "2026-11-16 11:00", "")])
-    let one = Search.Text(Search.fields(try store.read("1"), summary: nil)).bytes
+    let one = Search.Text(note: try store.read("1"), summary: nil).bytes
     let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: one * 2, flyoutResults: 8, questionWords: ["what"]),
                             read: { try store.read($0) })
     search.query = "ship"; await search.run()
@@ -658,7 +658,7 @@ private final class Gate: Sendable {
 @MainActor @Test(.timeLimit(.minutes(1))) func twoScansStartedTogetherNeverHoldMoreThanTheBudget() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let (store, library) = try await library(dir, (0..<8).map { ("Budget \($0)", "2026-11-16 09:00", String(repeating: "budget line ", count: 400)) })
-    let bytes = Search.Text(Search.fields(try store.read("1"), summary: nil)).bytes, budget = bytes * 3 + bytes / 2
+    let bytes = Search.Text(note: try store.read("1"), summary: nil).bytes, budget = bytes * 3 + bytes / 2
     let search = NoteSearch(library: library, limits: SearchLimits(delayMs: 600_000, snippetChars: 160, queryMaxChars: 200, cacheBytes: budget,
                                                                    flyoutResults: 8, questionWords: []), read: { try store.read($0) })
     search.query = "budget"; search.sidebarFocused = true; search.sidebarQuery = "budget"

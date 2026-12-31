@@ -399,7 +399,7 @@ enum SidebarOption {
                         let note: Kept
                         if let known = kept[id] { note = known } else {
                             guard let stored = try? read(id) else { continue }
-                            note = Kept(text: Search.Text(Search.fields(stored, summary: summary(id))), people: await meeting(id))
+                            note = Kept(text: Search.Text(note: stored, summary: summary(id)), people: await meeting(id))
                             if room.take(note.bytes) { found.read[id] = note }
                         }
                         if let person, !Search.passes(startLocal: "", people: note.people, filter: SearchFilter(person: person)) { continue }

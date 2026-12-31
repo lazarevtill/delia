@@ -1,4 +1,4 @@
-import DeliaCore
+@testable import DeliaCore
 import Foundation
 import Testing
 
@@ -48,9 +48,29 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     let head = [SearchLine("title", "Planning")] + ["first", "", "second", "third"].map { SearchLine("myNotes", $0) }
     let transcript = [SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")]
     let points = ["## Points", "", "- [x] Ship (0:00)"].map { SearchLine("summary", $0) }
-    #expect(Search.fields(note, summary: nil) == head + transcript)
-    #expect(Search.fields(note, summary: "## Points\n\n- [x] Ship (0:00)") == head + points + transcript)
-    #expect(Search.fields(note, summary: "Ship") == head + [SearchLine("summary", "Ship")] + transcript)
+    expectLines(Search.Text(note: note, summary: nil), head + transcript)
+    expectLines(Search.Text(note: note, summary: "## Points\n\n- [x] Ship (0:00)"), head + points + transcript)
+    expectLines(Search.Text(note: note, summary: "Ship"), head + [SearchLine("summary", "Ship")] + transcript)
+}
+
+// spec: search R1. Keep one transcript field per turn, even with duplicate ids, a fallback id and embedded LF.
+@Test func aSpeakersNameAndWordsNeverSplitASearchLine() {
+    var note = StoredNote(header: NoteHeader(id: "1", title: "\nTitle", startMs: 0, startLocal: "2026-11-17 09:00"))
+    note.body.speakers = [NoteSpeaker(id: "p1", name: "Ana\nS.", color: 0, isMe: false),
+                          NoteSpeaker(id: "p1", name: "Wrong", color: 1, isMe: true)]
+    note.body.lines = [NoteLine(id: "a", speaker: "p1", startMs: 0, endMs: 1, text: "Будет\nплан."),
+                       NoteLine(id: "b", speaker: "p\n9", startMs: 1, endMs: 2, text: "Plan\u{0} mañana."),
+                       NoteLine(id: "c", speaker: "p1", startMs: 2, endMs: 3, text: "")]
+    let text = Search.Text(note: note, summary: "\n")
+    let transcript = [SearchLine("transcript", "Ana S.: Будет план."),
+                      SearchLine("transcript", "p 9: Plan\u{0} mañana."), SearchLine("transcript", "Ana S.: ")]
+    expectLines(text, [SearchLine("title", " Title"), SearchLine("summary", "")] + transcript)
+    #expect(Search.found(text, words: Search.words("план MAÑANA"), maxChars: 60, perCall: 3) == Array(transcript.prefix(2)))
+}
+
+private func expectLines(_ text: Search.Text, _ lines: [SearchLine]) {
+    #expect(text.joined.utf8.elementsEqual(lines.map(\.text).joined(separator: "\n").utf8))
+    #expect(text.runs.flatMap { Array(repeating: $0.field, count: $0.count) } == lines.map(\.field))
 }
 
 // spec: search R1. Match Rust str::lines in both text fields, including interior blank lines.
@@ -59,7 +79,7 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     note.body.myNotes = "alpha\u{2028}beta\n\ngamma\r\ndelta\r"
     let pieces = ["alpha\u{2028}beta", "", "gamma", "delta\r"]
     let expected = [SearchLine("title", "Plan")] + pieces.map { SearchLine("myNotes", $0) } + pieces.map { SearchLine("summary", $0) }
-    #expect(Search.fields(note, summary: note.body.myNotes) == expected)
+    expectLines(Search.Text(note: note, summary: note.body.myNotes), expected)
 }
 
 // spec: search R1: characters are Unicode scalars, as Rust's `char`, so a combining accent and each part of a joined emoji

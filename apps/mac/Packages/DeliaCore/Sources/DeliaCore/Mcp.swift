@@ -186,10 +186,11 @@ public struct McpServer {
         do { calls = try library.calls() } catch { return unreadable(error) }
         let words = Search.words(query)
         var found: [[String: Any]] = []
-        for header in calls where found.count < Int(limit) {
+        for header in calls {
+            if found.count == Int(limit) { break }
             // A call whose file cannot be read now is left out, as the notes list leaves it (note R6).
             guard let note = try? library.call(header.id),
-                  let snippets = Search.found(Search.Text(Search.fields(note, summary: library.summary(header.id))), words: words,
+                  let snippets = Search.found(Search.Text(note: note, summary: library.summary(header.id)), words: words,
                                               maxChars: config.limits.snippetChars, perCall: config.limits.snippetsPerCall) else { continue }
             found.append(["id": note.header.id, "title": note.header.title, "start": note.header.startLocal,
                           "snippets": snippets.map { ["in": $0.field, "text": $0.text] }])

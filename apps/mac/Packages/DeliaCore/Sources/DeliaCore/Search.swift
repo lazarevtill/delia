@@ -27,13 +27,16 @@ private func isASCII(_ text: String) -> Bool {
     return source.withUTF8 { $0.reduce(UInt8(0), |) < 128 }
 }
 
-private func lowercasedUnicode(_ text: String) -> String {
+private func hasByte(_ byte: Int32, in text: String) -> Bool {
     var source = text
-    let hasNUL = source.withUTF8 { bytes in
+    return source.withUTF8 { bytes in
         guard let base = bytes.baseAddress else { return false }
-        return memchr(base, 0, bytes.count) != nil
+        return memchr(base, byte, bytes.count) != nil
     }
-    return hasNUL ? (text as NSString).lowercased : text.lowercased(with: nil)
+}
+
+private func lowercasedUnicode(_ text: String) -> String {
+    hasByte(0, in: text) ? (text as NSString).lowercased : text.lowercased(with: nil)
 }
 
 public enum Search {
@@ -45,16 +48,40 @@ public enum Search {
         fileprivate let ascii: Bool
         let runs: [(field: String, count: Int)]
         public init(_ lines: [SearchLine]) {
+            self.init(lines, transcript: [], speakers: [])
+        }
+
+        /// Append the saved transcript directly so even a long call needs no array of formatted lines.
+        public init(note: StoredNote, summary: String?) {
+            self.init(Search.head(note, summary: summary), transcript: note.body.lines, speakers: note.body.speakers)
+        }
+
+        private init(_ lines: [SearchLine], transcript: [NoteLine], speakers: [NoteSpeaker]) {
+            func oneLine(_ original: String) -> String {
+                // Only LF separates fields. Embedded LF is a space, even next to a combining mark.
+                guard hasByte(10, in: original) else { return original }
+                return String(decoding: original.utf8.map { $0 == 10 ? 32 : $0 }, as: UTF8.self)
+            }
+            func prefix(_ name: String) -> String { "\n" + oneLine(name) + ": " }
+            let names = Dictionary(speakers.map { ($0.id, prefix($0.name)) }, uniquingKeysWith: { first, _ in first })
+            let headSize = lines.reduce(0) { $0 + $1.text.utf8.count + 1 }
             var text = ""
-            text.reserveCapacity(lines.reduce(0) { $0 + $1.text.utf8.count + 1 })
+            // Include the speaker prefixes so the cache never needs to double a nearly full buffer.
+            text.reserveCapacity(transcript.reduce(headSize) { total, line in
+                total + (names[line.speaker]?.utf8.count ?? line.speaker.utf8.count + 3) + line.text.utf8.count
+            })
             var runs: [(field: String, count: Int)] = []
             for line in lines {
                 if !runs.isEmpty { text.append("\n") }
-                // One LF separates fields. Even next to a combining mark an embedded LF is just a space.
-                if line.text.utf8.contains(10) {
-                    text += String(decoding: line.text.utf8.map { $0 == 10 ? 32 : $0 }, as: UTF8.self)
-                } else { text += line.text }
+                text += oneLine(line.text)
                 if runs.last?.field == line.field { runs[runs.count - 1].count += 1 } else { runs.append((line.field, 1)) }
+            }
+            if !transcript.isEmpty {
+                for line in transcript {
+                    text += names[line.speaker] ?? prefix(line.speaker)
+                    text += oneLine(line.text)
+                }
+                runs.append(("transcript", transcript.count))
             }
             joined = text
             ascii = isASCII(text)
@@ -92,9 +119,8 @@ public enum Search {
         query.unicodeScalars.split { $0.properties.isWhitespace }.map { fold(String($0)) }
     }
 
-    /// R1: the lines a search reads: the title, the lines of My notes, of the note's saved `summary`, and the transcript lines
-    /// read as `<speaker's name>: <text>`.
-    public static func fields(_ note: StoredNote, summary: String?) -> [SearchLine] {
+    /// R1: the title, My notes and the saved summary always precede the transcript.
+    private static func head(_ note: StoredNote, summary: String?) -> [SearchLine] {
         var lines = [SearchLine("title", note.header.title)]
         // Rust str::lines separates at LF or CRLF. Keep interior empty lines and a final lone CR.
         func append(_ field: String, _ value: String) {
@@ -106,8 +132,6 @@ public enum Search {
         }
         append("myNotes", note.body.myNotes)
         if let summary { append("summary", summary) }
-        let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        lines += note.body.lines.map { SearchLine("transcript", "\(names[$0.speaker] ?? $0.speaker): \($0.text)") }
         return lines
     }
 
