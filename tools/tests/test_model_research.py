@@ -61,6 +61,32 @@ class ModelResearch(unittest.TestCase):
         self.assertNotIn("passed", report["trials"][1])
         self.assertEqual(report["trials"][2]["passed"], 20)
 
+    # spec: summary R28. Reversing the order helps expose file cache and heat effects in a comparison.
+    def test_alternating_trials_reverse_the_whole_grid_and_keep_every_round_distinct(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=[bench.shipped(), "ministral-3-3b"],
+                               profile=["shipped", "compact"], rounds=2, suite="notes", alternate=True)
+        grid = [(name, profile) for name in args.set for profile in args.profile]
+        expected = grid + grid[::-1]
+        calls = []
+
+        def fake(model, pin, program, run, profile, cpus, rounds, suite):
+            calls.append((pin["name"].split("/")[0], profile, rounds, suite))
+            if len(calls) == 3:
+                raise ValueError("no reply")
+            return {"passed": 5, "total": 6, "wallSeconds": 12, "answers": [{"round": 1}]}
+
+        with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
+                patch.object(bench, "threads", return_value=2), patch.object(bench, "trial", side_effect=fake), \
+                patch.object(bench.sys, "stderr"):
+            report = bench.run_trials(args)
+        self.assertEqual(calls, [(name, bench.STUDY["profiles"][p], 1, "notes") for name, p in expected])
+        self.assertEqual([t["round"] for t in report["trials"]], [1] * 4 + [2] * 4)
+        self.assertIn("failure", report["trials"][2])
+        self.assertTrue(report["alternate"])
+        self.assertEqual(report["trials"][5]["answers"][0]["round"], 2)
+        self.assertEqual(report["trials"][5]["passed"], 5)
+
     # spec: ask R1 R6 R8
     def test_questions_suite_distinguishes_the_two_calls_and_keeps_the_summary_only_call_private(self):
         cases = list(bench.requests({}, "questions"))

@@ -82,14 +82,17 @@ python3 tools/delia.py models gemma-4-e4b-it --dir "$models" --manifest shared/c
 python3 tools/delia.py models gemma-4-e2b-it --dir "$models" --manifest shared/config/models-research.json
 python3 -I tools/model-research.py --server-dir apps/mac/Vendor/llama --models "$models" \
   --set gemma-4-e4b-it --set gemma-4-e2b-it --profile shipped --profile compact \
-  --suite all --rounds 2 --output "$models/comparison.json"
+  --suite all --rounds 2 --alternate --output "$models/comparison.json"
 ```
 
 To include other candidates, fetch `gemma-4-12b-it`, `ministral-3-3b` or `qwen-3.5-4b` from the research manifest
 and add each set to the command. The 12B model exhausted the available memory budget in a 16 GB M1 test with
 the full context even with the compact cache. Run that trial on a host with more available memory.
 The tool verifies the size and SHA-256 of every selected weight and server file before starting. Each set and profile
-gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
+gets a fresh offline server on loopback. With `--alternate` each round also starts fresh, reverses the previous
+round's order of model and profile pairs and gets separate results marked with the round number. Use an even
+number of rounds to balance first and last place. Without that flag each pair runs all its rounds on one server.
+The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
 the two. `previous` replays the earlier task and question prompts against the same cases, including the same language
 choices. `grounded` tries an alternative prompt for questions across calls. `focused` changes the

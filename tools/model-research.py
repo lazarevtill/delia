@@ -464,19 +464,26 @@ def run_trials(args):
         verify(args.models / models[name]["name"], models[name])
     study = hashlib.sha256(Path(__file__).read_bytes())
     study.update(json.dumps([STUDY, SUMMARY, config("ask"), run], sort_keys=True).encode())
+    alternate = getattr(args, "alternate", False)
     result = {"date": datetime.datetime.now(datetime.timezone.utc).isoformat(), "platform": sys.platform,
               "architecture": platform.machine(), "threads": cpus, "serverSha256": digest, "rounds": args.rounds,
-              "suite": args.suite, "studySha256": study.hexdigest(),
+              "suite": args.suite, "alternate": alternate, "studySha256": study.hexdigest(),
               "trials": []}
-    for name in sets:
-        pin = models[name]
-        for profile in args.profile or ["shipped"]:
+    grid = [(name, profile) for name in sets for profile in args.profile or ["shipped"]]
+    for index in range(args.rounds if alternate else 1):
+        order = grid if index % 2 == 0 else reversed(grid)
+        for name, profile in order:
+            pin = models[name]
             print(f"Testing {name} ({profile})", file=sys.stderr, flush=True)
             try:
                 measured = trial((args.models / pin["name"]).resolve(), pin, program, run,
-                                 STUDY["profiles"][profile], cpus, args.rounds, args.suite)
+                                 STUDY["profiles"][profile], cpus, 1 if alternate else args.rounds, args.suite)
             except TRIAL_ERRORS as error:
                 measured = {"model": pin["name"], "sha256": pin["sha256"], "failure": failure_reason(error)}
+            if alternate:
+                measured["round"] = index + 1
+                for answer in measured.get("answers", []):
+                    answer["round"] = index + 1
             measured["profile"] = profile
             result["trials"].append(measured)
             if output:
@@ -495,6 +502,7 @@ def main():
     parser.add_argument("--set", action="append", choices=sorted(candidates()), help="Repeat to compare, default is Delia's current model")
     parser.add_argument("--profile", action="append", choices=sorted(STUDY["profiles"]), help="Repeat to compare, default is shipped")
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
+    parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
                                             "languages", "notes", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
