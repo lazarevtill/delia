@@ -62,6 +62,7 @@
   let refreshAfter = false;
   // With the question it answers, as the box may hold another by now.
   let answer = $state<(AskAnswer & { question: string }) | null>(null);
+  let justAnswered = $state(false);
   let answered = $state<HTMLElement>();
 
   // R3, R6: leaving the preview in place keeps the next send explicit. Move only on a navigation click.
@@ -210,6 +211,7 @@
     const run = newQuestion();
     pending = run;
     refreshAfter = false;
+    justAnswered = false;
     sendError = null;
     // What the click names is what goes, and only there, whichever call, plan or engine there is once the saves end.
     const asked = { question, calls: plan.calls.map((c) => c.id), only, endpoint, withoutTranscript: plan.withoutTranscript };
@@ -220,6 +222,7 @@
       // The previous answer stays through a Cancel or a failure.
       if (got && pending === run) {
         answer = { ...got, question: asked.question.trim() };
+        justAnswered = true;
         copied = false;
       }
     } catch (e) {
@@ -337,7 +340,7 @@
       <p class="detail" role="status">{S.askPlanning()}</p>
     {/if}
     <!-- The start and the end are said, never the whole answer. -->
-    <span class="unseen" role="status">{asking ? S.askAsking() : answer !== null && sendError === null ? S.askAnswered() : ""}</span>
+    <span class="unseen" role="status">{asking ? S.askAsking() : justAnswered && sendError === null ? S.askAnswered() : ""}</span>
     {#if answer !== null && !asking}
       <button type="button" class="link show-answer" onclick={() => jump(answered)}>{S.askShowAnswer()}</button>
     {/if}

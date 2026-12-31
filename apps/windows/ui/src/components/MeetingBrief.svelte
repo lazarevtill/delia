@@ -36,6 +36,8 @@
 
   let open = true;
   let plan = $state<AskPlan | null>(null);
+  let plannedRead = $state<number | null>(null);
+  let planning = $state(false);
   let host = $state<string | null>(null);
   // Summary R29, R30: On this PC named as staying on this PC, its download's progress while it runs for it, and why its
   // file is not there while none runs.
@@ -59,8 +61,9 @@
 
   /** Applies the latest read of the engine and the download; false when a newer read overtook this one. */
   async function readEngineAndDownload(): Promise<boolean> {
+    if (!open || sending || answer !== null) return false;
     const got = await readEngine();
-    if (got === null) {
+    if (got === null || !open || sending || answer !== null) {
       return false;
     }
     const [engines, download] = got;
@@ -74,12 +77,14 @@
   // overtaken by a later read, is dropped.
   let reads = 0;
   async function planBrief() {
+    if (!open || sending || answer !== null) return;
     const turn = ++reads;
+    const pageRead = read;
+    planning = true;
     try {
       // The engine and On this PC's download first: while it downloads or its file is not there, that shows instead,
       // and the plan, which needs an engine, is not read.
-      await readEngineAndDownload();
-      if (!open || turn !== reads) {
+      if (!(await readEngineAndDownload()) || !open || turn !== reads || pageRead !== read) {
         return;
       }
       const where = whereLine(engine, local);
@@ -88,15 +93,19 @@
         planError = null;
         return;
       }
-      const next = await invoke<AskPlan>("brief_plan", { event: id, page: read });
-      if (open && turn === reads) {
+      const next = await invoke<AskPlan>("brief_plan", { event: id, page: pageRead });
+      if (open && turn === reads && pageRead === read) {
         plan = next;
+        plannedRead = pageRead;
         planError = null;
       }
     } catch (e) {
       if (open && turn === reads) {
+        plan = null;
         planError = String(e);
       }
+    } finally {
+      if (turn === reads) planning = false;
     }
   }
 
@@ -105,7 +114,7 @@
   // they read nothing again (ask R3, R5).
   let timer: ReturnType<typeof setTimeout> | undefined;
   function replan() {
-    if (answer !== null) {
+    if (sending || answer !== null) {
       return;
     }
     clearTimeout(timer);
@@ -131,12 +140,13 @@
   // come faster than `planDelayMs`, so the progress and engine follow without reading the plan again.
   async function readWhere() {
     try {
+      const before = engine?.endpoint;
       if (!(await readEngineAndDownload()) || !open) {
         return;
       }
       // The download ended or the file came: the plan, not read meanwhile, is read now.
       const where = whereLine(engine, local);
-      if (plan === null && answer === null && where !== "progress" && where !== "missing") {
+      if ((plan === null || engine?.endpoint !== before) && answer === null && where !== "progress" && where !== "missing") {
         void planBrief();
       }
     } catch {
@@ -164,19 +174,22 @@
   // Send carries only the calls the page named; when they changed meanwhile the shell sends nothing, and the page
   // names them again (ask R3).
   async function sendBrief() {
-    if (sending || plan === null || plan.taken === 0) {
+    if (sending || planning || plan === null || plan.taken === 0 || plannedRead !== read) {
       return;
     }
     const run = newQuestion();
+    // R5: keep the preview the click approved while asking, including during a calendar or engine refresh.
+    clearTimeout(timer);
     pending = run;
     briefError = null;
-    const asked = { event: id, page: read, calls: plan.calls.map((c) => c.id), endpoint: engine?.endpoint ?? null };
+    const asked = { event: id, page: plannedRead, calls: plan.calls.map((c) => c.id), endpoint: engine?.endpoint ?? null };
     try {
       const got = await run.send(null, (turn) => invoke<AskAnswer>("brief_send", { ...asked, turn }));
       if (got && pending === run) answer = got;
     } catch (e) {
       if (pending === run) {
         briefError = String(e);
+        pending = null;
         void planBrief();
       }
     } finally {
@@ -253,7 +266,7 @@
     <p class="detail">{S.askLeft(String(plan.left))}</p>
   {/if}
   {#if plan.taken > 0 && (line === "here" || line === "host")}
-    <button bind:this={sendButton} type="button" onclick={sendBrief} aria-disabled={sending}>
+    <button bind:this={sendButton} type="button" onclick={sendBrief} aria-disabled={sending || planning || plannedRead !== read}>
       {S.briefSend()}
     </button>
   {/if}
