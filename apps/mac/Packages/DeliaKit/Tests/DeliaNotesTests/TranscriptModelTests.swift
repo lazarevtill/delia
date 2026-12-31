@@ -101,6 +101,57 @@ private let live=liveSpeakers(me:"Me",others:"Others")
         #expect(model.display(fillers: hidden, paragraphChars: 6).lines.isEmpty)
     }
 
+    // spec: recording R34, fillers R1 R2, note R28. A saved line retains its original
+    // spelling. Visibility, paragraph starts and visible text belong to the latest view.
+    @Test func liveFilteringKeepsHiddenAndCorrectedLinesInStep() {
+        var saved = note("1")
+        saved.body.speakers = live
+        saved.body.lines = [line("live-microphone-0", "me", 0, "Um, hello."),
+                            line("live-system-0", "others", 500, "uh"),
+                            line("live-microphone-1", "me", 900, "World.")]
+        let model = TranscriptModel()
+        model.select(saved)
+        let hidden = ["um", "uh"]
+        #expect(model.display(fillers: hidden, paragraphChars: 6).words == ["Hello.", "World."])
+        saved.body.lines[2].speaker = "others"
+        saved.body.lines.append(line("live-system-1", "others", 1100, "Uh, yes."))
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        let rows = model.display(fillers: hidden, paragraphChars: 6)
+        #expect(rows.words == ["Hello.", "World.", "Yes."])
+        #expect(rows.starts == [.turn, .turn, .paragraph])
+        #expect(rows.lines.last?.text == "Uh, yes.")
+        saved.body.lines[0].text = "Um, changed."
+        saved.body.lines.remove(at: 1)
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.display(fillers: hidden, paragraphChars: 6).words == ["Changed.", "World.", "Yes."])
+        saved.body.lines.removeLast()
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.display(fillers: ["uh"], paragraphChars: 6).words == ["Um, changed.", "World."])
+        #expect(model.display(fillers: nil, paragraphChars: 6).lines == saved.body.lines)
+    }
+
+    // spec: recording R34, fillers R2. Both sources can publish before the next layout.
+    @Test func twoLivePublicationsShareAtMostTheLastFilteredLayout() {
+        let model = TranscriptModel(), hidden = ["um", "uh"]
+        var saved = note("1")
+        saved.body.lines = [line("live-microphone-0", "me", 0, "Um, hello.")]
+        model.select(saved)
+        weak var previous = model.display(fillers: hidden, paragraphChars: 6)
+        for row in [line("live-system-0", "others", 100, "uh"), line("live-microphone-1", "me", 500, "World.")] {
+            saved.body.lines.append(row)
+            #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        }
+        #expect(previous != nil)
+        #expect(model.display(fillers: hidden, paragraphChars: 6).words == ["Hello.", "World."])
+        #expect(previous == nil)
+        previous = model.display(fillers: hidden, paragraphChars: 6)
+        saved.body.lines.removeLast()
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(previous != nil)
+        model.select(note("2"))
+        #expect(previous == nil)
+    }
+
     // spec: recording R34
     @Test func followOnlyIfPreviouslyAtBottom() {
         let model=TranscriptModel(),epoch=model.select(note("1"))

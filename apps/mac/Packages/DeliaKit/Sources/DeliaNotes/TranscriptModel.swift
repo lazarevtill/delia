@@ -21,17 +21,25 @@ public final class TranscriptDisplay: Sendable {
     fileprivate let fillers: [String]?
     fileprivate let paragraphChars: Int
 
-    fileprivate init(_ original: [NoteLine], fillers: [String]?, paragraphChars: Int) {
+    fileprivate init(_ original: [NoteLine], fillers: [String]?, paragraphChars: Int, previous: TranscriptDisplay?) {
         self.fillers = fillers
         self.paragraphChars = paragraphChars
         let shown: [NoteLine]
         if let fillers {
+            let prior = previous?.fillers == fillers ? previous : nil
             var kept: [NoteLine] = [], cleaned: [NoteLine] = []
             kept.reserveCapacity(original.count)
             cleaned.reserveCapacity(original.count)
             for line in original {
                 var visible = line
-                visible.text = withoutFillers(line.text, fillers: fillers)
+                // Live windows mostly extend the tail. Match the next visible row, so a hidden
+                // filler in the middle does not invalidate the rest. Only the text is reusable.
+                let index = kept.count
+                if let prior, index < prior.lines.count, prior.lines[index].text.utf8.elementsEqual(line.text.utf8) {
+                    visible.text = prior.words[index]
+                } else {
+                    visible.text = withoutFillers(line.text, fillers: fillers)
+                }
                 if visible.text.isEmpty { continue }
                 kept.append(line)
                 cleaned.append(visible)
@@ -51,16 +59,18 @@ public final class TranscriptDisplay: Sendable {
 @MainActor @Observable public final class TranscriptModel {
     public private(set) var noteID:String?
     public private(set) var epoch=UUID()
-    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil; onlyLive = false } }
+    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil; previousLiveRows = nil; onlyLive = false } }
     // True only after we have checked every row in this array. Any replacement resets it.
     @ObservationIgnored private var onlyLive = false
     @ObservationIgnored private var displayRows: TranscriptDisplay?
+    @ObservationIgnored private var previousLiveRows: TranscriptDisplay?
     /// Playhead, scrolling and pointer changes reuse the same rows. Read lines even on a hit so the view
     /// keeps observing edits, live lines, a final transcript and a change of selection.
     public func display(fillers: [String]?, paragraphChars: Int) -> TranscriptDisplay {
         let original = lines
         if let displayRows, displayRows.fillers == fillers, displayRows.paragraphChars == paragraphChars { return displayRows }
-        let rows = TranscriptDisplay(original, fillers: fillers, paragraphChars: paragraphChars)
+        let rows = TranscriptDisplay(original, fillers: fillers, paragraphChars: paragraphChars, previous: previousLiveRows)
+        previousLiveRows = nil
         displayRows = rows
         return rows
     }
@@ -128,7 +138,10 @@ public final class TranscriptDisplay: Sendable {
             // Equal Swift strings may have different code units. Preserve the saved
             // wording, including the original spelling of each accent.
             if lines != note.body.lines || !lines.elementsEqual(note.body.lines, by: { $0.text.utf8.elementsEqual($1.text.utf8) }) {
+                // Both sources may publish before the view next asks for the rows.
+                let previous = displayRows ?? previousLiveRows
                 lines = note.body.lines
+                if previous?.fillers != nil { previousLiveRows = previous }
             }
             onlyLive = true
             speakers = note.body.speakers
