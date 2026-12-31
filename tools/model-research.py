@@ -413,6 +413,33 @@ def breakdown(answers, field):
     return result
 
 
+def totals(answers):
+    return {"passed": sum(not a["misses"] for a in answers), "total": len(answers),
+            "tokens": sum(a["tokens"] for a in answers),
+            "languages": breakdown(answers, "language"), "tasks": breakdown(answers, "task"),
+            "affectedAnswers": {kind: sum(any(m.startswith(kind + ":") for m in a["misses"]) for a in answers)
+                                for kind in ("content", "format", "citation")},
+            "medianSeconds": statistics.median(a["seconds"] for a in answers) if answers else None,
+            "wallSeconds": sum(a["seconds"] for a in answers),
+            "sampledRssBytes": max((a["rssBytes"] for a in answers if a["rssBytes"] is not None), default=None)}
+
+
+def comparison(trials):
+    """Pool both running orders. A failed start or interrupted round disqualifies the whole pair."""
+    groups = {}
+    for trial in trials:
+        groups.setdefault((trial["set"], trial["profile"]), []).append(trial)
+    rows = []
+    for (model, profile), group in groups.items():
+        failures = sum("failure" in t for t in group)
+        row = {"set": model, "profile": profile, "trials": len(group), "failedTrials": failures}
+        if not failures:
+            row["medianStartupSeconds"] = statistics.median(t["startupSeconds"] for t in group)
+            row.update(totals([a for t in group for a in t["answers"]]))
+        rows.append(row)
+    return rows
+
+
 def trial(model, pin, program, run, profile, cpus, rounds, suite):
     answers = []
     failure = {}
@@ -437,14 +464,7 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
             failure["failure"] = failure_reason(error)
     return {**failure, "model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
             "temperature": profile.get("temperature", "server default"), "seed": "server default",
-            "passed": sum(not a["misses"] for a in answers), "total": len(answers),
-            "languages": breakdown(answers, "language"), "tasks": breakdown(answers, "task"),
-            "affectedAnswers": {kind: sum(any(m.startswith(kind + ":") for m in a["misses"]) for a in answers)
-                                for kind in ("content", "format", "citation")},
-            "medianSeconds": statistics.median(a["seconds"] for a in answers) if answers else None,
-            "wallSeconds": sum(a["seconds"] for a in answers),
-            "sampledRssBytes": max((a["rssBytes"] for a in answers if a["rssBytes"] is not None), default=None),
-            "answers": answers}
+            **totals(answers), "answers": answers}
 
 
 def encoded(result):
@@ -484,7 +504,8 @@ def run_trials(args):
               "suite": args.suite, "alternate": alternate, "studySha256": study.hexdigest(),
               "trials": []}
     grid = [(name, profile) for name in sets for profile in args.profile or ["shipped"]]
-    for index in range(args.rounds if alternate else 1):
+    starts = args.rounds if alternate else 1
+    for index in range(starts):
         order = grid if index % 2 == 0 else reversed(grid)
         for name, profile in order:
             pin = models[name]
@@ -498,8 +519,11 @@ def run_trials(args):
                 measured["round"] = index + 1
                 for answer in measured.get("answers", []):
                     answer["round"] = index + 1
+            measured["set"] = name
             measured["profile"] = profile
             result["trials"].append(measured)
+            if len(result["trials"]) == len(grid) * starts:
+                result["comparison"] = comparison(result["trials"])
             if output:
                 checkpoint(output, result)
             if "failure" in measured:

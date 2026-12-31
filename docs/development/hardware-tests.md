@@ -125,7 +125,13 @@ one report to standard output at the end. Each report includes artifact and stud
 check, counts by language and task, token use, server startup and request times. A task can fail for several
 reasons, counted separately under content, format and citation. RSS sampled after replies on Mac and Linux can
 miss peaks and device allocations. A failed trial retains completed answers and records a failure. The tool
-continues with the remaining combinations, then exits nonzero. Exclude incomplete trials from comparisons.
+continues with the remaining combinations, then exits nonzero.
+
+The final report adds `comparison` once every scheduled trial has been attempted. It groups replies by model set
+and profile across both running orders. Medians use all individual timings. Startup is measured separately from
+requests and `wallSeconds` sums request times. If any trial fails, that combination lists its count of failures
+without a score. Intermediate reports keep the individual trials for inspection.
+
 A missed content check is a measurement. Read the replies, including passing ones. The checks look for particular
 facts and formatting and can miss errors or reject good paraphrases. Before changing a shipping model, compare
 repeated runs on the same hardware, reverse the trial order, check long calls and supported languages, and review memory use, download

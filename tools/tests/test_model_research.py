@@ -13,6 +13,12 @@ bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)
 
 
+def measured(passed, total, start=1):
+    answers = [{"round": 1, "language": "en", "task": "actions", "tokens": 3, "seconds": 2, "rssBytes": None,
+                "misses": [] if i < passed else ["content: absent"]} for i in range(total)]
+    return {"passed": passed, "total": total, "wallSeconds": total * 2, "startupSeconds": start, "answers": answers}
+
+
 class ModelResearch(unittest.TestCase):
     # spec: summary R2 R15, ask R8
     def test_previous_replays_the_old_instructions_on_exactly_the_same_content(self):
@@ -48,8 +54,7 @@ class ModelResearch(unittest.TestCase):
         from types import SimpleNamespace
         args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=1, suite="all",
                                profile=["shipped", "compact", "greedy"])
-        results = [{"passed": 19, "total": 24, "wallSeconds": 21}, ValueError("model did not load"),
-                   {"passed": 20, "total": 24, "wallSeconds": 25}]
+        results = [measured(19, 24), ValueError("model did not load"), measured(20, 24)]
         with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
                 patch.object(bench, "threads", return_value=2), patch.object(bench, "trial", side_effect=results), \
                 patch.object(bench.sys, "stderr"):
@@ -60,6 +65,8 @@ class ModelResearch(unittest.TestCase):
         self.assertIn("failure", report["trials"][1])
         self.assertNotIn("passed", report["trials"][1])
         self.assertEqual(report["trials"][2]["passed"], 20)
+        self.assertNotIn("passed", report["comparison"][1])
+        self.assertEqual(report["comparison"][2]["passed"], 20)
 
     # spec: summary R28. Reversing the order helps expose file cache and heat effects in a comparison.
     def test_alternating_trials_reverse_the_whole_grid_and_keep_every_round_distinct(self):
@@ -69,23 +76,50 @@ class ModelResearch(unittest.TestCase):
         grid = [(name, profile) for name in args.set for profile in args.profile]
         expected = grid + grid[::-1]
         calls = []
+        saved = []
+        args.output = ROOT / "_prive" / "unused.json"
 
         def fake(model, pin, program, run, profile, cpus, rounds, suite):
             calls.append((pin["name"].split("/")[0], profile, rounds, suite))
             if len(calls) == 3:
                 raise ValueError("no reply")
-            return {"passed": 5, "total": 6, "wallSeconds": 12, "answers": [{"round": 1}]}
+            return measured(5, 6, start=len(calls))
 
         with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
                 patch.object(bench, "threads", return_value=2), patch.object(bench, "trial", side_effect=fake), \
+                patch.object(bench, "checkpoint", side_effect=lambda _, r: saved.append("comparison" in r)), \
                 patch.object(bench.sys, "stderr"):
             report = bench.run_trials(args)
+        self.assertEqual(saved, [False] * (len(expected) - 1) + [True])
         self.assertEqual(calls, [(name, bench.STUDY["profiles"][p], 1, "notes") for name, p in expected])
         self.assertEqual([t["round"] for t in report["trials"]], [1] * 4 + [2] * 4)
         self.assertIn("failure", report["trials"][2])
         self.assertTrue(report["alternate"])
         self.assertEqual(report["trials"][5]["answers"][0]["round"], 2)
         self.assertEqual(report["trials"][5]["passed"], 5)
+        comparison = report["comparison"]
+        self.assertEqual([(row["set"], row["profile"]) for row in comparison], grid)
+        self.assertEqual(comparison[0]["medianStartupSeconds"], 4.5)
+        self.assertEqual((comparison[0]["passed"], comparison[0]["total"]), (10, 12))
+        self.assertEqual(comparison[0]["tasks"]["actions"]["tokens"], 36)
+        self.assertEqual(comparison[0]["affectedAnswers"]["content"], 2)
+        self.assertEqual(comparison[2]["failedTrials"], 1)
+        self.assertNotIn("passed", comparison[2])
+
+    # spec: summary R28. Pool replies, including slow ones, and never score a combination missing a round.
+    def test_comparison_counts_each_answer_once_and_excludes_a_partial_run(self):
+        one, two = measured(3, 3), measured(2, 3)
+        for t in (one, two):
+            t.update(set="first", profile="shipped")
+        two["answers"][0].update(seconds=40, rssBytes=625)
+        two["answers"][1].update(language="ru", rssBytes=124)
+        row, = bench.comparison([one, two])
+        self.assertEqual((row["passed"], row["total"], row["tokens"]), (5, 6, 18))
+        self.assertEqual((row["medianSeconds"], row["wallSeconds"], row["sampledRssBytes"]), (2, 50, 625))
+        self.assertEqual(row["languages"]["ru"]["total"], 1)
+        self.assertNotIn("answers", row)
+        two["failure"] = "stopped"
+        self.assertNotIn("passed", bench.comparison([one, two])[0])
 
     # spec: ask R1 R6 R8
     def test_questions_suite_distinguishes_the_two_calls_and_keeps_the_summary_only_call_private(self):
