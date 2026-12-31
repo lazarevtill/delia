@@ -137,7 +137,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         on = detect; admissionChanged()
         guard detect else { return }
         let token = generation
-        let started = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
+        let started = watch { [weak self] told in Task { @MainActor [weak self] in self?.watched(told, token) } }
         stopWatch = started.stop; recheck = started.recheck
         followRecording(token)
     }
@@ -225,7 +225,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
         guard let recheck else { return stop(id, then: call) }
         asked = (id, call, Set(holding.filter { $0 != next }), waited)
         let token = generation
-        recheck { answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
+        recheck { [weak self] answer in Task { @MainActor [weak self] in self?.answered(answer, id: id, token) } }
     }
     /// The quiet at this step (R5, recording R34): a stop waiting for the computer's sound to go quiet goes on to its fresh read
     /// once quiet, or ends as a stop ends, at a listed app on the microphone or the recording paused or no longer that one; the
@@ -315,7 +315,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// Steps at each change of the recording, while this start of detection lasts.
     private func followRecording(_ token: Int) {
-        withObservationTracking { _ = running() } onChange: {
+        withObservationTracking { _ = running() } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, on, token == generation else { return }
                 followRecording(token); step()

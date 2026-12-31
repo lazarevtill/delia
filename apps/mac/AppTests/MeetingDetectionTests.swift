@@ -145,6 +145,43 @@ final class TestSleeper: @unchecked Sendable {
     func settled() async throws { for _ in 0..<20 { await Task.yield() } }
 }
 
+// spec: detection R6. Stopping leaves no owner behind in a recorder awaiting its next change,
+// or a stopped watch that can still deliver one report.
+@MainActor @Test func stoppedDetectionReleasesItsObservers() async {
+    let watch = FakeWatch(), recorder = FakeRecorder()
+    weak var observed: MeetingDetection?
+    do {
+        let detection = MeetingDetection(rules: meetings, snapshotMs: 1000, watch: { watch.start($0) })
+        observed = detection
+        recorder.connect(detection)
+        detection.follow(true)
+        detection.follow(false)
+    }
+    #expect(watch.stops == 1)
+    #expect(observed == nil)
+    watch.tell?(["us.zoom.xos"])
+    recorder.now = RunningRecording(id: "manual", paused: false)
+    await Task.yield()
+    #expect(recorder.starts.isEmpty && recorder.stops == 0)
+}
+
+// spec: detection R5 R6. The reply may outlive the watch and the recording that asked for it.
+@MainActor @Test func stoppedDetectionReleasesAnOutstandingRead() async throws {
+    weak var observed: MeetingDetection?
+    let watch: FakeWatch
+    do {
+        let rig = try await freshReadRig()
+        observed = rig.detection
+        watch = rig.watch
+        try await rig.holding([], at: 6000)
+        try await rig.timer(at: 26000)
+        #expect(watch.asked.count == 1)
+        rig.detection.follow(false)
+    }
+    #expect(observed == nil)
+    watch.answer(.holding([]))
+}
+
 // spec: detection R3 R4 R5 R7
 @MainActor @Test func aPromptedRecordingStopsWithItsAppsEpisodeAndOneTimerWaitsAtATime() async throws {
     let rig = Rig(), detection = rig.detection
