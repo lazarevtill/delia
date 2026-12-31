@@ -25,18 +25,30 @@
     "mcp-detail", "mcp-provider", "mcp-revoke",
     state.error && "mcp-error",
     state.known && state.restartRequired && "mcp-restart",
+    state.known && !state.restartRequired && !state.helperReady && "mcp-missing",
   ].filter(Boolean).join(" "));
 
   // A message can appear just below the window. Reveal it without stealing focus or
   // pulling someone who scrolled away or moved to another action back to this row.
-  async function showResult(event: MouseEvent, work: Promise<void>) {
-    const button = event.currentTarget as HTMLButtonElement;
+  async function showResult(event: Event, work: Promise<unknown>) {
+    const control = event.currentTarget as HTMLElement;
     const before = document.activeElement;
-    const row = button.closest("li");
+    const row = control.closest("li");
+    const page = document.getElementById("mcp-detail");
     await work;
     await tick();
-    if (!row?.isConnected) return;
-    const lostFocus = before === button && !button.isConnected && document.activeElement === document.body;
+    if (!page?.isConnected) return;
+    const lostFocus = before === control && document.activeElement === document.body &&
+      (!control.isConnected || control.matches(":disabled"));
+    if (!row?.isConnected) {
+      // A failed read can replace the whole list. Retry and Off also go away on success.
+      if (lostFocus) {
+        const next = document.getElementById("mcp-retry") ?? document.querySelector<HTMLElement>("#mcp-access:enabled") ??
+          document.getElementById("mcp-restart") ?? document.getElementById("mcp-missing");
+        next?.focus();
+      }
+      return;
+    }
     if (!lostFocus && document.activeElement !== before) return;
     if (lostFocus) row.querySelector<HTMLButtonElement>(".row button")?.focus({ preventScroll: true });
     const bounds = row.getBoundingClientRect();
@@ -50,12 +62,13 @@
 {#if state.known || state.on === true || !state.error}
   <label>
     <input
+      id="mcp-access"
       type="checkbox"
       role="switch"
       aria-describedby={switchDetails}
       checked={state.on === true}
       disabled={state.restartRequired || state.on === null || (!state.on && !state.helperReady)}
-      onchange={(event) => actions.change(event.currentTarget.checked)}
+      onchange={(event) => showResult(event, actions.change(event.currentTarget.checked))}
     />
     <span>
       {S.mcpSwitch()}
@@ -73,16 +86,16 @@
 {#if state.error}
   <p class="error" role="alert" id="mcp-error">{state.error}</p>
   {#if !state.known}
-    <button type="button" onclick={() => actions.refresh()}>{S.setupActionRetry()}</button>
+    <button type="button" id="mcp-retry" onclick={(event) => showResult(event, actions.refresh())}>{S.setupActionRetry()}</button>
     {#if !state.restartRequired && state.on !== true}
-      <button type="button" id="mcp-revoke-access" onclick={() => actions.change(false)}>{S.mcpRevoke()}</button>
+      <button type="button" id="mcp-revoke-access" onclick={(event) => showResult(event, actions.change(false))}>{S.mcpRevoke()}</button>
     {/if}
   {/if}
 {/if}
 {#if state.known && state.restartRequired}
-  <p class="error" role="alert" id="mcp-restart">{S.mcpSettingsRestart()}</p>
+  <p class="error" role="alert" tabindex="-1" id="mcp-restart">{S.mcpSettingsRestart()}</p>
 {:else if state.known && !state.helperReady}
-  <p class="error" role="alert">{S.mcpHelperMissing()}</p>
+  <p class="error" role="alert" tabindex="-1" id="mcp-missing">{S.mcpHelperMissing()}</p>
 {:else if state.helperReady}
   <div class="heading">
     <h2 id="mcp-apps">{S.mcpHeading()}</h2>
