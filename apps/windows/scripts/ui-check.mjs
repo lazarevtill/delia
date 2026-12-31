@@ -146,6 +146,13 @@ if (assistants) {
   await until('location.hash === "#settings" && !document.querySelector("main .apps")', "Settings still has a second AI apps setup");
   await click(settingsLink);
   await until(preserved, "Settings' link did not preserve saved call access");
+  await click("#assistant-summary-settings");
+  await until(
+    'location.hash === "#settings" && document.activeElement?.id === "settings-summaries" && document.querySelector("#summary-engine") !== null',
+    "Summary settings did not focus the Summaries section",
+  );
+  await click(nav);
+  await until(preserved, "Viewing Summary settings changed call access");
   await click('[data-page="home"]');
   await click(nav);
   await until(preserved, "The sidebar route did not preserve saved call access");

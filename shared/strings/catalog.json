@@ -2334,11 +2334,34 @@
       ]
     },
     "mcp.separate-summary-engine": {
-      "en": "Your summary engine stays the same.",
-      "ru": "Настройки резюме не изменятся.",
-      "es": "El motor de resúmenes seguirá siendo el mismo.",
+      "en": "Summaries work without this access.",
+      "ru": "Для резюме встреч этот доступ не нужен.",
+      "es": "Los resúmenes no necesitan este acceso.",
       "platforms": [
-        "windows",
+        "windows"
+      ]
+    },
+    "mcp.separate-summary-engine-mac": {
+      "en": "Summaries work without this access.",
+      "ru": "Для итогов встреч этот доступ не нужен.",
+      "es": "Los resúmenes no necesitan este acceso.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.summary-settings": {
+      "en": "Summary settings",
+      "ru": "Настройки резюме",
+      "es": "Configuración de resúmenes",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.summary-settings-mac": {
+      "en": "Summary settings",
+      "ru": "Настройки итогов",
+      "es": "Configuración de resúmenes",
+      "platforms": [
         "mac"
       ]
     },
@@ -4437,9 +4460,9 @@
       ]
     },
     "settings.sections": {
-      "en": "Sections",
-      "ru": "Разделы",
-      "es": "Secciones",
+      "en": "Settings sections",
+      "ru": "Разделы настроек",
+      "es": "Secciones de configuración",
       "platforms": [
         "windows"
       ]

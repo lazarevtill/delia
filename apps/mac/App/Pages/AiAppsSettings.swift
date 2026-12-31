@@ -5,19 +5,25 @@
 import SwiftUI
 
 struct AiAppsSection: View {
-    static let id = "ai-apps"
     let apps: AiApps
     let work: SettingsWork
+    let ui: UIState
     var scroller: ScrollViewProxy?
+    var focus: SettingsFocus?
     var body: some View {
         Section(S.mcpHeading()) {
             VStack(alignment: .leading, spacing: 5) {
                 Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
                     .disabled(!apps.canChange || apps.switchingOff || (!apps.on && !apps.helperReady))
+                    .settingsTarget(.aiApps, focus)
                 Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff()).font(.callout).fontWeight(.medium)
                 if apps.notSaved { Text(S.mcpNotSaved()) }
                 Text(S.mcpAssistantsIntro())
-                Text(S.mcpSeparateSummaryEngine()).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(S.mcpSeparateSummaryEngineMac()).foregroundStyle(.secondary)
+                    Button(S.mcpSummarySettingsMac()) { ui.settingsRequest = .init(section: .summaries) }
+                        .buttonStyle(.link).fixedSize().accessibilityIdentifier("assistant-summary-settings")
+                }
                 Text(S.mcpReadOnlyScope())
                 Text(S.mcpProvider())
                 Text(S.mcpRevokeDetail()).foregroundStyle(.secondary)

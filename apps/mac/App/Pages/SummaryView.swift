@@ -149,7 +149,10 @@ struct SummaryView: View {
             let writer = runtime.summaries.writers[id] ?? RunWriter(engine: engine.id, onThisMac: engine.onThisMac)
             let words = problemCard(problem, engine: writer.engine, onThisMac: writer.onThisMac)
             card(words.text, icon: "exclamationmark.circle", button: words.button.map { button in
-                (button.label, { if button.fix == .appleSettings { appleButton.action() } else { openSettings() } })
+                (button.label, {
+                    if button.fix == .appleSettings { appleButton.action() }
+                    else { runtime.ui.openSettings(.summaries, using: openSettings) }
+                })
             })
         }
     }

@@ -30,6 +30,7 @@ struct SummariesSection: View {
     /// Claude and ChatGPT. Never saved.
     @State private var advanced: Bool?
     @FocusState private var editingModel: Bool
+    var focus: SettingsFocus?
     /// Test runs, from its click until its answer or why not.
     @State private var testing = false
     /// The service's own message, folded until opened, and folded again for the next one.
@@ -52,6 +53,7 @@ struct SummariesSection: View {
                     }
                 }
                 .disabled(engines.busy)
+                .settingsTarget(.summaries, focus)
             }
             if chosen.id == SummaryEngines.delia {
                 // R29, R30: On this Mac: that nothing is sent, then its file's line.

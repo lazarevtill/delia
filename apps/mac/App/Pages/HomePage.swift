@@ -16,7 +16,7 @@ struct HomePage: View {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
                 VStack(spacing: 4) {
-                    Button { runtime.ui.openAiAppsSettings(openSettings) } label: {
+                    Button { runtime.ui.openSettings(.aiApps, using: openSettings) } label: {
                         Label(S.mcpOpenAssistants(), systemImage: "link")
                     }
                     .buttonStyle(.borderless)

@@ -63,10 +63,15 @@ import SwiftUI
     /// Search R3: the sidebar's field while the window shows it, and ⌘K asked for its cursor before it was there (shortcuts R7).
     @ObservationIgnored weak var sidebarField: NSSearchField?
     @ObservationIgnored var sidebarSearchAsked = false
-    /// One-shot request to reveal the existing AI apps settings section, without changing access.
-    var aiAppsSettingsRequested = false
-    func openAiAppsSettings(_ open: OpenSettingsAction) {
-        aiAppsSettingsRequested = true
+    /// Reveal the requested section once, without changing the chosen engine or access to calls.
+    enum SettingsSection: Hashable { case aiApps, summaries, troubleshooting }
+    struct SettingsRequest: Equatable {
+        let section: SettingsSection
+        let id = UUID() // The same link can be used again before the previous request settles.
+    }
+    var settingsRequest: SettingsRequest?
+    func openSettings(_ section: SettingsSection, using open: OpenSettingsAction) {
+        settingsRequest = SettingsRequest(section: section)
         open()
     }
     /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.

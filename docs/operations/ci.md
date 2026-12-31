@@ -50,8 +50,8 @@ marks login registration complete and sets the removal marker for the local writ
 
 The Windows check reads the WebView2 accessibility tree with UI Automation in `apps/windows/scripts/check-assistants.ps1`.
 The Linux check uses an isolated Xvfb display and D-Bus session. It reads the WebKitGTK accessibility tree through
-AT-SPI. Both checks activate only navigation links and require the invitation, access off, a working Other apps option and the
-same result through Settings. Both check the saved setting, too. Neither sends keyboard or mouse input, connects an
+AT-SPI. Both checks activate only navigation links. They check the invitation, access off, the Other apps option,
+the route through Settings and a round trip to the summary engine. Both check the saved setting, too. Neither sends keyboard or mouse input, connects an
 assistant or uploads a screenshot. These checks leave real devices, screen readers and installed packages to the
 platform checks.
 

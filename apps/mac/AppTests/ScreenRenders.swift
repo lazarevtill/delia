@@ -640,7 +640,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     let rest = try await runtime(root, "ai-apps"), apps = rest.aiApps
     func aiApps() -> some View {
-        Form { AiAppsSection(apps: apps, work: rest.settingsWork) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        Form { AiAppsSection(apps: apps, work: rest.settingsWork, ui: rest.ui) }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
     }
     try await shoot(aiApps(), "12j-settings-ai-apps-new", to: folder, settings: true)
     apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }

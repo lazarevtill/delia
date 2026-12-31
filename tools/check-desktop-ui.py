@@ -116,7 +116,11 @@ def webkitgtk(app):
     navigate("page.settings")
     navigate("mcp.open-assistants", last=True)
     wait(app, lambda: page(ready), "unchanged access from Settings")
-    print("WebKitGTK exposed the invitation, both links, the off switch and the JSON action")
+    navigate("mcp.summary-settings")
+    wait(app, lambda: page(lambda items: any(name == label("summary.engine") for _, name in items)), "summary engine")
+    navigate("mcp.open-assistants")
+    wait(app, lambda: page(ready), "unchanged access after opening Summaries")
+    print("WebKitGTK exposed the invitation, setup links, summary engine, off switch and JSON action")
 
 
 def main():

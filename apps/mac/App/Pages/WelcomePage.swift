@@ -73,7 +73,7 @@ extension AppRuntime {
         await getStarted(ui, ask: { [permissions, synthetic] source in if !synthetic { await permissions.ask(source) } })
     }
     func finishWelcome(open: OpenSettingsAction? = nil) {
-        let show: (() -> Void)? = open.map { action in { self.ui.openAiAppsSettings(action) } }
+        let show: (() -> Void)? = open.map { action in { self.ui.openSettings(.aiApps, using: action) } }
         finishWelcomeChoice(ui, finish: { appSettings.keep { $0.welcomed = true } }, open: show)
     }
 }

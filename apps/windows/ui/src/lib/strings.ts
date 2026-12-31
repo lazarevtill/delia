@@ -1443,9 +1443,15 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpSeparateSummaryEngine(): string {
-    const en = "Your summary engine stays the same.";
-    const ru = "Настройки резюме не изменятся.";
-    const es = "El motor de resúmenes seguirá siendo el mismo.";
+    const en = "Summaries work without this access.";
+    const ru = "Для резюме встреч этот доступ не нужен.";
+    const es = "Los resúmenes no necesitan este acceso.";
+    return pick(en, ru, es);
+  },
+  mcpSummarySettings(): string {
+    const en = "Summary settings";
+    const ru = "Настройки резюме";
+    const es = "Configuración de resúmenes";
     return pick(en, ru, es);
   },
   mcpHeading(): string {
@@ -2331,9 +2337,9 @@ export const S = {
     return pick(en, ru, es);
   },
   settingsSections(): string {
-    const en = "Sections";
-    const ru = "Разделы";
-    const es = "Secciones";
+    const en = "Settings sections";
+    const ru = "Разделы настроек";
+    const es = "Secciones de configuración";
     return pick(en, ru, es);
   },
   settingsWords(): string {

@@ -1201,10 +1201,17 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func mcpSeparateSummaryEngine() -> String {
-        let en = "Your summary engine stays the same."
-        let ru = "Настройки резюме не изменятся."
-        let es = "El motor de resúmenes seguirá siendo el mismo."
+    static func mcpSeparateSummaryEngineMac() -> String {
+        let en = "Summaries work without this access."
+        let ru = "Для итогов встреч этот доступ не нужен."
+        let es = "Los resúmenes no necesitan este acceso."
+        return pick(en, ru, es)
+    }
+
+    static func mcpSummarySettingsMac() -> String {
+        let en = "Summary settings"
+        let ru = "Настройки итогов"
+        let es = "Configuración de resúmenes"
         return pick(en, ru, es)
     }
 

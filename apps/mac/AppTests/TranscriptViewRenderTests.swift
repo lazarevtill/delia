@@ -46,6 +46,49 @@ import Testing
     return window
 }
 
+// spec: mcp R1 summary R12. Opening Settings directly or following its link never asks for a key or grants access.
+@MainActor @Test(.timeLimit(.minutes(1))) func assistantSetupRevealsTheSummaryPickerWithoutChangingEitherSetting() async throws {
+    for first in [UIState.SettingsSection.aiApps, .summaries] {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false), apps = runtime.aiApps
+        apps.helperAvailable = { _ in first == .aiApps }; apps.onReadOnlyVolume = { _ in false }
+        apps.appURL = { _ in nil }; apps.isProgram = { _ in false }
+        let engine = runtime.engines.chosen.id
+        runtime.ui.settingsRequest = .init(section: first)
+        let window = show(SettingsPage(runtime: runtime), width: 480, height: 420)
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        func visible(_ text: String) -> Bool {
+            accessibilityFrames(window) { $0.label == text || $0.value == text }.contains { !$0.isEmpty && window.frame.contains($0) }
+        }
+        func revealed(_ label: String) async throws {
+            try await until { runtime.ui.settingsRequest == nil }
+            try await settle()
+            #expect(visible(label))
+        }
+        if first == .summaries {
+            try await revealed(S.summaryEngineMac())
+            runtime.ui.settingsRequest = .init(section: .aiApps)
+        }
+        try await revealed(S.mcpSwitch())
+        let button = try #require(accessibilityNodes(window).first { $0.identifier == "assistant-summary-settings" })
+        #expect(button.label == S.mcpSummarySettingsMac() && visible(button.label))
+        #expect(pressAccessibilityElement(window, label: button.label))
+        try await revealed(S.summaryEngineMac())
+
+        // Changing the height of another section after scrolling away must not pull the picker back.
+        #expect(scrollToAccessibilityElement(window, label: S.settingsTroubleshooting()))
+        try await until { visible(S.settingsTroubleshooting()) }
+        #expect(pressAccessibilityElement(window, label: S.settingsTroubleshooting()))
+        try await settle()
+        #expect(!visible(S.summaryEngineMac()))
+        runtime.ui.settingsRequest = .init(section: .summaries)
+        try await revealed(S.summaryEngineMac())
+        #expect(runtime.engines.chosen.id == engine)
+        #expect(!apps.on && !runtime.appSettings.value.mcpServer && apps.outcomes.isEmpty)
+    }
+}
+
 // spec: mcp R1. Starting with the last Copy button at the foot of a short window must still show
 // its next step. The pasteboard and installed-app checks are stand-ins.
 @MainActor @Test(.timeLimit(.minutes(1))) func otherAppsShowsWhereToPasteInAShortWindow() async throws {
@@ -56,7 +99,7 @@ import Testing
     apps.copy = { _ in true }; apps.announce = { _ in }
     let window = show(ScrollViewReader { proxy in
         Form {
-            AiAppsSection(apps: apps, work: runtime.settingsWork, scroller: proxy)
+            AiAppsSection(apps: apps, work: runtime.settingsWork, ui: runtime.ui, scroller: proxy)
             Color.clear.frame(height: 240)
         }.formStyle(.grouped)
     }, width: 480, height: 420)

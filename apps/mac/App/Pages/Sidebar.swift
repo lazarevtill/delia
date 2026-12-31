@@ -58,7 +58,7 @@ struct Sidebar: View {
                 Divider()
                 ActivityLine(library: library, transcription: transcription)
                 if let updates { SidebarUpdate(updates: updates) }
-                Button { ui.openAiAppsSettings(openSettings) } label: { Label(S.mcpOpenAssistants(), systemImage: "link") }
+                Button { ui.openSettings(.aiApps, using: openSettings) } label: { Label(S.mcpOpenAssistants(), systemImage: "link") }
                     .buttonStyle(.borderless).padding(.horizontal, 18).padding(.top, 12)
                     .accessibilityIdentifier("assistant-entry-sidebar")
                     .help(S.mcpAssistantsIntro())

@@ -166,7 +166,7 @@ struct UICheckConfig: Decodable {
         let welcomeSettings = try await settingsOpened()
         try await until("welcome-assistants-settings") {
             let all = read(accessibilityNodes(welcomeSettings))
-            return !runtime.ui.aiAppsSettingsRequested && [S.mcpAccessOff(), S.mcpSetupEnablesAccess(),
+            return runtime.ui.settingsRequest == nil && [S.mcpAccessOff(), S.mcpSetupEnablesAccess(),
                     S.mcpAppClaudeCode(), S.mcpAppCodex()].allSatisfy { UIRunCheckRules.shows(all, $0) }
         }
         try require(!runtime.aiApps.on && !runtime.aiApps.helperReads() && runtime.aiApps.outcomes.isEmpty,
@@ -213,8 +213,8 @@ struct UICheckConfig: Decodable {
                 let texts = read(accessibilityNodes(assistantSettings))
                 let visible = [S.mcpHeading(), S.mcpConnectLabel(S.mcpAppClaudeCode()),
                                S.mcpConnectLabel(S.mcpAppCodex())].allSatisfy { onscreen(assistantSettings, label: $0) }
-                return !runtime.ui.aiAppsSettingsRequested && visible &&
-                    [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngine(), S.mcpReadOnlyScope(),
+                return runtime.ui.settingsRequest == nil && visible &&
+                    [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngineMac(), S.mcpReadOnlyScope(),
                      S.mcpRevokeDetail(), S.mcpProvider(), accessBefore ? S.mcpAccessOn() : S.mcpAccessOff()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
             }
             try await until(identifier + "-revealed", revealed)
@@ -224,6 +224,13 @@ struct UICheckConfig: Decodable {
             try require(runtime.aiApps.on == accessBefore && runtime.appSettings.value.mcpServer == savedBefore
                         && runtime.aiApps.outcomes.isEmpty, identifier + "-no-change")
             try windowImage(assistantSettings).write(to: report.appending(path: image))
+            let chosen = runtime.engines.chosen.id
+            try require(pressAccessibilityElement(assistantSettings, label: S.mcpSummarySettingsMac()), identifier + "-summaries")
+            try await until(identifier + "-summary-picker") {
+                runtime.ui.settingsRequest == nil && onscreen(assistantSettings, label: S.summaryEngineMac())
+            }
+            try require(runtime.engines.chosen.id == chosen && runtime.aiApps.on == accessBefore
+                        && runtime.appSettings.value.mcpServer == savedBefore, identifier + "-summary-no-change")
             // Leave Settings scrolled away from AI apps; reopening from the other route must reveal it again.
             try require(scrollToAccessibilityElement(assistantSettings, label: S.settingsShortcut()), identifier + "-scroll-away")
             await frame(assistantSettings)

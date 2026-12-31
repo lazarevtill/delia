@@ -64,4 +64,8 @@ Confirm-DeliaAccessOff
 Open-DeliaPage $catalog.'page.settings'.en
 Open-DeliaPage $assistant -Second
 Confirm-DeliaAccessOff
-Write-Output 'WebView2 exposed the invitation, both links, the off switch and the JSON action'
+Open-DeliaPage $catalog.'mcp.summary-settings'.en
+$null = Wait-DeliaControl $catalog.'summary.engine'.en
+Open-DeliaPage $assistant
+Confirm-DeliaAccessOff
+Write-Output 'WebView2 exposed the invitation, setup links, summary engine, off switch and JSON action'

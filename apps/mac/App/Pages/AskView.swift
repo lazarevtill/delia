@@ -185,7 +185,7 @@ struct AskView: View {
         switch fix {
         case .appleSettings?:
             (S.summaryAppleOpenSettings(), { if let url = URL(string: runtime.engines.appleSettingsURL) { runtime.noteSummary.openLink(url) } })
-        case .settings?: (S.summaryOpenSettingsMac(), { openSettings() })
+        case .settings?: (S.summaryOpenSettingsMac(), { runtime.ui.openSettings(.summaries, using: openSettings) })
         case nil: nil
         }
     }

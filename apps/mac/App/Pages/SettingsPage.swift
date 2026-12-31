@@ -2,6 +2,19 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+/// One destination for keyboard and VoiceOver navigation. Standalone section previews have no host window.
+struct SettingsFocus {
+    let keyboard: FocusState<UIState.SettingsSection?>.Binding
+    let spoken: AccessibilityFocusState<UIState.SettingsSection?>.Binding
+}
+extension View {
+    @ViewBuilder func settingsTarget(_ section: UIState.SettingsSection, _ focus: SettingsFocus?) -> some View {
+        if let focus {
+            self.focused(focus.keyboard, equals: section).accessibilityFocused(focus.spoken, equals: section)
+        } else { self }
+    }
+}
+
 /// Settings, the standard macOS Settings window (⌘, and the app menu): the version (setup R25) with Delia's own updates in a build
 /// that has them (updates R1, R4, R5); Recording, the microphone and the call's sound
 /// (recording R41) and meeting detection's switches (detection R6); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
@@ -16,22 +29,37 @@ struct SettingsPage: View {
     @State private var problem: String?
     /// Summaries' address, AI and key as typed and not saved, for as long as Settings shows.
     @State private var summaryDrafts = SummaryDrafts()
+    @State private var contentSize: CGSize = .zero
+    @FocusState private var keyboard: UIState.SettingsSection?
+    @AccessibilityFocusState private var spoken: UIState.SettingsSection?
+    private struct Destination: Equatable {
+        let request: UIState.SettingsRequest?
+        let size: CGSize
+    }
     var body: some View {
         ScrollViewReader { scroller in
+            let target = Destination(request: runtime.ui.settingsRequest, size: contentSize)
             form(scroller)
-                .onChange(of: runtime.ui.aiAppsSettingsRequested, initial: true) { _, requested in
-                    guard requested else { return }
-                    Task {
-                        await Task.yield()
-                        guard runtime.ui.aiAppsSettingsRequested else { return }
-                        scroller.scrollTo(AiAppsSection.id, anchor: .top)
-                        runtime.ui.aiAppsSettingsRequested = false
-                    }
+                .onScrollGeometryChange(for: CGSize.self) { $0.contentSize } action: { _, size in contentSize = size }
+                .onScrollPhaseChange { _, phase in
+                    if phase == .interacting { runtime.ui.settingsRequest = nil }
+                }
+                .onDisappear { runtime.ui.settingsRequest = nil }
+                .task(id: target) {
+                    guard let requested = target.request, target.size.height > 0 else { return }
+                    // A grouped form can lose a scroll as its rows grow. Each new size restarts this one-shot wait.
+                    do { try await Task.sleep(for: .milliseconds(windowSizes.settingsLayoutMs)) } catch { return }
+                    guard !Task.isCancelled, runtime.ui.settingsRequest == requested else { return }
+                    scroller.scrollTo(requested.section, anchor: .top)
+                    keyboard = requested.section
+                    spoken = requested.section
+                    runtime.ui.settingsRequest = nil
                 }
         }
     }
     private func form(_ scroller: ScrollViewProxy) -> some View {
-        Form {
+        let focus = SettingsFocus(keyboard: $keyboard, spoken: $spoken)
+        return Form {
             if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                 Text(S.appName() + " " + version).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -60,9 +88,11 @@ struct SettingsPage: View {
             CalendarSection(runtime: runtime)
             AudioRetentionSection(runtime: runtime)
             WebhookSection(runtime: runtime)
-            SummariesSection(runtime: runtime, drafts: summaryDrafts)
+            SummariesSection(runtime: runtime, drafts: summaryDrafts, focus: focus)
+                .id(UIState.SettingsSection.summaries)
             TemplatesSection(runtime: runtime)
-            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork, scroller: scroller).id(AiAppsSection.id)
+            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork, ui: runtime.ui, scroller: scroller, focus: focus)
+                .id(UIState.SettingsSection.aiApps)
             FillersSection(runtime: runtime)
             VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
             CollectionsSection(collections: runtime.collections, templates: runtime.templates)
@@ -79,9 +109,9 @@ struct SettingsPage: View {
             }
             LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork, ready: ReadyNotificationRows(runtime: runtime))
             // Opened by itself for a failed step, it is scrolled into view, as Settings is taller than a laptop's screen.
-            Troubleshooting(setup: runtime.setup) {
-                guard !runtime.ui.aiAppsSettingsRequested else { return }
-                Task { await Task.yield(); if !runtime.ui.aiAppsSettingsRequested { scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
+            Troubleshooting(setup: runtime.setup, focus: focus) {
+                guard runtime.ui.settingsRequest == nil else { return }
+                runtime.ui.settingsRequest = .init(section: .troubleshooting)
             }
         }
         .formStyle(.grouped)
@@ -149,8 +179,8 @@ private struct FillersSection: View {
 /// The setup steps with Run again, Retry and Skip (setup R14), closed by default; a failed step opens it, and a line
 /// says the step below tells what to do.
 private struct Troubleshooting: View {
-    static let id = "troubleshooting"
     let setup: SetupController
+    let focus: SettingsFocus
     /// Brings the section into view.
     let reveal: () -> Void
     @State private var open = false
@@ -158,13 +188,14 @@ private struct Troubleshooting: View {
         let failed = setup.states.contains { if case .failed = $0.1 { true } else { false } }
         Section {
             Unfold(title: S.settingsTroubleshooting(), open: open) { open.toggle() }
+                .settingsTarget(.troubleshooting, focus)
             if open {
                 // Once the opened section is there to scroll to.
                 if failed { Text(S.settingsTroubleshootingFailed()).font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4).onAppear(perform: reveal) }
                 StepList(setup: setup)
             }
         }
-        .id(Self.id)
+        .id(UIState.SettingsSection.troubleshooting)
         .onChange(of: failed, initial: true) { if failed { open = true } }
     }
 }

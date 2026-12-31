@@ -1701,9 +1701,16 @@ pub mod s {
     }
 
     pub fn mcp_separate_summary_engine() -> String {
-        let en = "Your summary engine stays the same.";
-        let ru = "Настройки резюме не изменятся.";
-        let es = "El motor de resúmenes seguirá siendo el mismo.";
+        let en = "Summaries work without this access.";
+        let ru = "Для резюме встреч этот доступ не нужен.";
+        let es = "Los resúmenes no necesitan este acceso.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_summary_settings() -> String {
+        let en = "Summary settings";
+        let ru = "Настройки резюме";
+        let es = "Configuración de resúmenes";
         pick(en, ru, es).to_string()
     }
 
@@ -2737,9 +2744,9 @@ pub mod s {
     }
 
     pub fn settings_sections() -> String {
-        let en = "Sections";
-        let ru = "Разделы";
-        let es = "Secciones";
+        let en = "Settings sections";
+        let ru = "Разделы настроек";
+        let es = "Secciones de configuración";
         pick(en, ru, es).to_string()
     }
 

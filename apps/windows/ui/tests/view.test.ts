@@ -4,6 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { asCalendar, followingShown, noteOf, pageOf, sidebar, withCalendar, withList, withNote } from "../src/lib/view.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
+import { S, each } from "../src/lib/strings.ts";
+
+// spec: mcp R1. Opening Summary settings adds a second navigation landmark to the window.
+test("assistive technology can distinguish the sidebar from Settings navigation in every language", () => {
+  for (const [pages, sections] of each(() => [S.navLabel(), S.settingsSections()])) {
+    assert.notEqual(pages, sections);
+  }
+});
 
 function step(id: string, state: StepState): StepView {
   return { id, state, reason: null, needsUser: false, progress: null };

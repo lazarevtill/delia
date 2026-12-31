@@ -6,5 +6,6 @@
   "sidebarMax": 260,
   "pageMinWidth": 538,
   "pageMinHeight": 508,
-  "meetingsMaxWidth": 800
+  "meetingsMaxWidth": 800,
+  "settingsLayoutMs": 80
 }
