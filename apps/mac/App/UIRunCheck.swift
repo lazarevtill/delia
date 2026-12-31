@@ -706,7 +706,7 @@ struct UICheckConfig: Decodable {
         try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(claude)), "ai-apps-claude")
         try await until("ai-apps-claude-draft") { apps.outcomes["claude-desktop"] == .finishIn && shows([S.mcpSendIn(claude)]) }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyLabel(claude)), "ai-apps-claude-copy")
-        try await until("ai-apps-claude-chat") { apps.outcomes["claude-desktop"] == .copied && shows([S.mcpPasteChat(claude)]) }
+        try await until("ai-apps-claude-chat") { apps.outcomes["claude-desktop"] == .copied && shows([S.mcpCopied() + ". " + S.mcpPasteChat(claude), S.mcpCopyLabel(claude)]) }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(claude)), "ai-apps-claude-entry")
         try await until("ai-apps-claude-manual") { apps.outcomes["claude-desktop"] == .copiedEntry && shows([S.mcpManual()]) }
         try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)

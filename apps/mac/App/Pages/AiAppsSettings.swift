@@ -59,6 +59,7 @@ private struct AiAppRow: View {
     @State private var reveal: String?
     private var name: String { aiAppName(client.id) }
     private var outcome: AiAppOutcome? { apps.outcomes[client.id] }
+    private var removed: Bool { apps.removedEntries.contains(client.id) }
     private var running: Bool { apps.running.contains(client.id) }
     private var paste: String {
         if client.kind == .copy { return S.mcpPasteOther() }
@@ -78,7 +79,7 @@ private struct AiAppRow: View {
         case .removed: return S.mcpRemoved(name)
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
-        case .copied: return paste
+        case .copied: return S.mcpCopied() + ". " + paste
         case .copiedEntry: return S.mcpManual()
         case .copyFailed: return S.mcpCopyFailed(name)
         case nil: return nil
@@ -92,6 +93,7 @@ private struct AiAppRow: View {
             }
             if client.kind == .copy { line(S.mcpOtherHint()) }
             if let message { line(message) }
+            if removed && (outcome != .removed || running) { line(S.mcpRemoved(name)) }
             if !running {
                 if apps.saveFailure == .setup(client.id), outcome?.offersRecovery == true, let result {
                     line(result)
@@ -102,11 +104,11 @@ private struct AiAppRow: View {
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     line(entry ? S.mcpManual() : paste)
                 }
-                if client.kind == .command && outcome?.offersRecovery == true {
+                if client.kind == .command && (outcome?.offersRecovery == true || removed) {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
                         .accessibilityLabel(S.mcpChooseLabel(name))
                 }
-                if outcome == .failed && client.before != nil {
+                if outcome == .failed && !removed && client.before != nil {
                     line(S.mcpReplaceWarning())
                     Button(S.mcpReplace(), role: .destructive) { apps.connect(client.id, replace: true) }
                         .accessibilityLabel(S.mcpReplaceLabel(name))
@@ -156,7 +158,7 @@ private struct AiAppRow: View {
                     .accessibilityLabel(S.mcpConnectLabel(name))
                     .help(apps.on ? S.mcpConnectLabel(name) : S.mcpSetupEnablesAccess())
                     .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
-                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
+                Button(S.mcpCopy()) { apps.copySetup(client.id) }
                     .accessibilityLabel(S.mcpCopyLabel(name))
                     .help(apps.on ? S.mcpCopyLabel(name) : S.mcpSetupEnablesAccess())
                     .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)

@@ -144,7 +144,7 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
     try await settle()
     #expect(copied == !saveFails && apps.on == !saveFails)
     #expect(visible(copy))
-    #expect(visible(saveFails ? S.mcpNotSaved() : S.mcpPasteOther()))
+    #expect(visible(saveFails ? S.mcpNotSaved() : S.mcpCopied() + ". " + S.mcpPasteOther()))
     if !saveFails {
         apps.copy = { _ in false }
         #expect(pressAccessibilityElement(window, label: copy))

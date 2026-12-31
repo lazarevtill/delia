@@ -89,6 +89,8 @@ interface SetupState {
   saving: number;
   running: Record<string, Action | undefined>;
   outcomes: Record<string, Outcome | undefined>;
+  // Copying a command or retrying an add does not confirm the old entry was replaced.
+  removed: Record<string, boolean | undefined>;
   error: string | null;
 }
 
@@ -101,7 +103,7 @@ interface SetupIO {
 }
 
 export function setupState(): SetupState {
-  return { on: null, known: false, helperReady: false, restartRequired: false, rows: [], saving: 0, running: {}, outcomes: {}, error: null };
+  return { on: null, known: false, helperReady: false, restartRequired: false, rows: [], saving: 0, running: {}, outcomes: {}, removed: {}, error: null };
 }
 
 /** Keep one queue per window across page and language changes. A new Off invalidates requests
@@ -135,9 +137,8 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
       confirmed = on;
       if (!on) {
         // Revocation stops access. It cannot undo a removal the client has already confirmed.
-        for (const id of Object.keys(state.outcomes)) {
-          if (state.outcomes[id] !== "removed") delete state.outcomes[id];
-        }
+        state.outcomes = {};
+        for (const id of Object.keys(state.removed)) state.outcomes[id] = "removed";
         chosen.clear();
       }
     },
@@ -161,7 +162,7 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
   async function connect(row: AppRow, choose = false, replace = false) {
     const id = row.id;
     if (state.running[id] || !state.helperReady || row.kind === "terminal" || row.kind === "copy") return;
-    if (replace && (row.kind !== "command" || state.outcomes[id] !== "failed")) return;
+    if (replace && (row.kind !== "command" || state.removed[id] || state.outcomes[id] !== "failed")) return;
     const token = revocation;
     const pick = choose || (replace && chosen.has(id));
     const previous = state.outcomes[id];
@@ -172,8 +173,13 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
       if (!(await change(true)) || token !== revocation || !state.helperReady || !state.on) return;
       const result = await io.connect(id, pick, replace);
       if (result === "removed") {
+        state.removed[id] = true;
         state.outcomes[id] = result;
         return;
+      }
+      if (result === "added") {
+        delete state.removed[id];
+        if (state.outcomes[id] === "removed") delete state.outcomes[id];
       }
       if (token !== revocation || result === "cancelled") return;
       if (pick) chosen.add(id);

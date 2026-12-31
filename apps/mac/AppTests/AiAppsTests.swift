@@ -876,3 +876,47 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     await bench.apps.connect("cursor").value
     #expect(notices.last == S.mcpHelperMissing())
 }
+
+// spec: mcp R1. Only a confirmed add can retire the warning, even after another failure or a copy.
+@MainActor @Test(.timeLimit(.minutes(1))) func aCopyAfterAFailedRetryKeepsTheRemovalWarning() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, id = "codex"
+    let removals = Shared(0)
+    apps.isProgram = { _ in true }
+    apps.run = { _, words, _, _, _, _ in
+        if words.contains("remove") { removals.value += 1; return .ended(0) }
+        return .ended(1)
+    }
+    await apps.connect(id).value
+    await apps.connect(id, replace: true).value
+    await apps.connect(id).value
+    await apps.connect(id, replace: true).value
+    #expect(removals.value == 1)
+    await apps.copySetup(id).value
+    #expect(apps.outcomes[id] == .copied)
+    await apps.setSwitch(false)
+    #expect(apps.outcomes[id] == .removed)
+    apps.run = { _, _, _, _, _, _ in .ended(0) }
+    await apps.connect(id).value
+    #expect(apps.outcomes[id] == .added)
+    await apps.setSwitch(false)
+    #expect(apps.outcomes[id] == nil)
+}
+
+// spec: mcp R1 R2. The settings file was readable at launch, then changed under a setup page.
+@MainActor @Test(.timeLimit(.minutes(1))) func aStaleSetupCannotOverwriteUnreadableSettingsWithOn() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps
+    let file = bench.root.appending(path: "data/settings.json")
+    try Data("{".utf8).write(to: file)
+    await apps.copySetup("other-mcp").value
+    await apps.connect("cursor").value
+    await apps.setSwitch(true)
+    #expect(!apps.on && bench.copied.isEmpty && bench.opened.isEmpty)
+    #expect(try Data(contentsOf: file) == Data("{".utf8))
+    await apps.setSwitch(false)
+    #expect(!apps.on && !apps.helperReads())
+    #expect(try JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: file)).mcpServer == false)
+    await apps.copySetup("other-mcp").value
+    #expect(bench.copied.count == 1 && apps.on && apps.helperReads())
+}

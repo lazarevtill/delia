@@ -181,6 +181,8 @@ func aiAppName(_ id: String) -> String {
     /// Choose…'s program choosers open now, each a window of its own: macOS's calendar dialog waits for them (calendar R9).
     private(set) var choosing = 0
     private(set) var outcomes: [String: AiAppOutcome] = [:]
+    /// A copy, picker or another failed add cannot confirm the client replaced its old entry.
+    private(set) var removedEntries = Set<String>()
     /// The rows a click is connecting; a second click on one does nothing.
     private(set) var running: Set<String> = []
     private(set) var copying: Set<String> = []
@@ -249,10 +251,10 @@ func aiAppName(_ id: String) -> String {
         // An earlier On can finish while Off is waiting for its turn on the settings worker.
         defer { if !on { switchingOff = false } }
         do {
-            try await settings.update { $0.mcpServer = on }
+            try await settings.update(forceSave: !on) { $0.mcpServer = on }
             saveFailure = nil
             if !on {
-                outcomes = outcomes.filter { $0.value == .removed }
+                outcomes = Dictionary(uniqueKeysWithValues: removedEntries.map { ($0, .removed) })
                 chosen.removeAll(); failedProgram.removeAll()
             }
         } catch { saveFailed(.toggle) }
@@ -262,7 +264,8 @@ func aiAppName(_ id: String) -> String {
     // An ordinary Connect never removes a working entry. Only an explicit Replace after an add failed may do that.
     @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
         guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy,
-              !replace || (client.kind == .command && client.before != nil && outcomes[id] == .failed && failedProgram[id] != nil) else { return Task {} }
+              !replace || (client.kind == .command && client.before != nil && !removedEntries.contains(id)
+                           && outcomes[id] == .failed && failedProgram[id] != nil) else { return Task {} }
         running.insert(id)
         let saving = quitWaits(), token = revocation
         return Task {
@@ -377,6 +380,7 @@ func aiAppName(_ id: String) -> String {
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
         if replace, let before = client.before {
             let removal = await run(program, filled(before), path, home, config.commandSeconds, limit)
+            if removal == .ended(0) { removedEntries.insert(client.id) }
             guard token == revocation else {
                 if removal == .ended(0) { outcomes[client.id] = .removed }
                 return
@@ -388,6 +392,10 @@ func aiAppName(_ id: String) -> String {
             guard checkHelper() else { outcomes[client.id] = .removed; return }
         }
         let result = await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds, limit)
+        if result == .ended(0) {
+            removedEntries.remove(client.id)
+            if outcomes[client.id] == .removed { outcomes[client.id] = nil }
+        }
         guard token == revocation else {
             if replace && result != .ended(0) { outcomes[client.id] = .removed }
             return

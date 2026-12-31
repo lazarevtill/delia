@@ -289,12 +289,12 @@ struct EngineSetting: Codable, Equatable, Sendable {
     private func done() { if turns.isEmpty { saving = false } else { turns.removeFirst().resume() } }
     /// Saved before it is taken, in its turn, on the settings worker: the caller awaits it, and a failed save leaves the
     /// setting as it was.
-    func update(_ change: (inout MacSettings) -> Void) async throws {
+    func update(forceSave: Bool = false, _ change: (inout MacSettings) -> Void) async throws {
         await turn(); defer { done() }
         var next = value; change(&next)
-        guard next != value else { return }
+        guard next != value || forceSave else { return }
         guard writable else { throw CocoaError(.fileWriteNoPermission) }
-        try await disk.write(next, to: file)
+        try await disk.write(next, to: file, enablingAccess: next.mcpServer && !value.mcpServer)
         let changedInput = value.microphone?.uid != next.microphone?.uid
         value = next
         if changedInput { microphoneChanged?() }
@@ -323,7 +323,15 @@ struct EngineSetting: Codable, Equatable, Sendable {
 private actor SettingsDisk {
     private let write: @Sendable (Data, URL) throws -> Void
     init(write: @escaping @Sendable (Data, URL) throws -> Void) { self.write = write }
-    func write(_ settings: MacSettings, to file: URL) throws {
+    func write(_ settings: MacSettings, to file: URL, enablingAccess: Bool = false) throws {
+        // Mcp R1. Do not enable access over settings that became unreadable after the page opened.
+        // No previous file means Off. An explicit revocation can still save the last loaded settings.
+        if enablingAccess {
+            do {
+                let saved = try JSONDecoder().decode(MacSettings.self, from: Data(contentsOf: file))
+                guard saved.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {}
+        }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         try write(try encoder.encode(settings) + Data("\n".utf8), file)
     }

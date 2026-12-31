@@ -95,6 +95,7 @@
       {@const name = appName(row.id)}
       {@const action = state.running[row.id]}
       {@const outcome = state.outcomes[row.id]}
+      {@const removed = state.removed[row.id]}
       {@const message = setupMessage(row, action, outcome)}
       {@const detail = state.on === true ? undefined : "mcp-enables"}
       {@const fallback = !action && state.on && state.known ? manualSetup(row, outcome) : undefined}
@@ -126,6 +127,9 @@
         {#if other}<p class="line" id="mcp-other">{S.mcpOtherHint()}</p>{/if}
         <div role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
+          {#if removed && (outcome !== "removed" || action)}
+            <p class="line">{S.mcpRemoved(name)}</p>
+          {/if}
         </div>
         {#if fallback}
           <textarea
@@ -138,7 +142,7 @@
           ></textarea>
           <p class="line">{fallback.hint}</p>
         {/if}
-        {#if outcome === "failed" && row.kind === "command"}
+        {#if outcome === "failed" && !removed && row.kind === "command"}
           <p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>
           <button
             type="button"
@@ -148,7 +152,7 @@
             onclick={(event) => showResult(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
           >
         {/if}
-        {#if row.kind === "command" && (outcome === "notFound" || outcome === "failed" || outcome === "slow" || outcome === "removed")}
+        {#if row.kind === "command" && (outcome === "notFound" || outcome === "failed" || outcome === "slow" || removed)}
           <button
             type="button"
             aria-label={S.mcpChooseLabel(name)}

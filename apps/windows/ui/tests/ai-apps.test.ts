@@ -354,3 +354,28 @@ test("a repeat action leaves the confirmed access status in place", async () => 
   await pending;
   assert.equal(state.on, true);
 });
+
+// spec: mcp R1. A failed retry and a copied command do not confirm a new entry.
+test("remember a removed entry until the client confirms a successful add", async () => {
+  const { row, actions, state, io, calls } = assistants();
+  let result: Connected = "failed";
+  io.connect = async (_id, _pick, replace) => {
+    calls.push(replace ? "replace" : "add");
+    return replace ? "removed" : result;
+  };
+  await actions.refresh();
+  await actions.connect(row);
+  await actions.connect(row, false, true);
+  await actions.connect(row);
+  await actions.connect(row, false, true);
+  assert.deepEqual(calls, ["add", "replace", "add"]);
+  await actions.copy(row);
+  assert.equal(state.outcomes[row.id], "copied");
+  await actions.change(false);
+  assert.equal(state.outcomes[row.id], "removed");
+  result = "added";
+  await actions.connect(row);
+  assert.equal(state.outcomes[row.id], "added");
+  await actions.change(false);
+  assert.equal(state.outcomes[row.id], undefined);
+});
