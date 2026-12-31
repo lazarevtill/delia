@@ -55,7 +55,7 @@ struct AccessibilityNode: Equatable {
         if stop(found, node) { done = true; return }
         guard descend(found) else { return }
         let children = attribute(node, "accessibilityChildren") as? [Any] ?? []
-        if found.role == "AXOutline", let take = outlineEnds, children.count > 2 * take {
+        if found.role == "AXOutline" || found.role == "AXTable", let take = outlineEnds, children.count > 2 * take {
             for child in children.prefix(take) { walk(child, depth: depth + 1) }
             for child in children.suffix(take) { walk(child, depth: depth + 1) }
         } else {

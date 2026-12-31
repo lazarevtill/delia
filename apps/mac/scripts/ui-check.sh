@@ -16,7 +16,12 @@ if [ "${1:-}" = "scale" ]; then
         OTHER_SWIFT_FLAGS='$(inherited) -DDELIA_UI_CHECK'
     app=apps/mac/DerivedData/UICheck/Build/Products/Release/Delia.app
 fi
-"$app/Contents/MacOS/Delia" -DeliaCheckData "$run/data" -DeliaUICheck "$run/reports" -DeliaUIScale "$scale" -DeliaRunCheck "$run/window.txt" && status=0 || status=$?
+"$app/Contents/MacOS/Delia" -DeliaCheckData "$run/data" -DeliaUICheck "$run/reports" -DeliaUIScale "$scale" -DeliaRunCheck "$run/window.txt" 2>"$run/app.log" && status=0 || status=$?
+cat "$run/app.log" >&2
+if grep -Fq 'reentrant operation in its NSTableView delegate' "$run/app.log"; then
+    echo "AppKit reentered the table while it was updating" >&2
+    status=1
+fi
 cat "$run"/reports/*/result.txt
 if [ -f "$run/reports/failed.txt" ]; then cat "$run/reports/failed.txt"; fi
 if [ -f "$run/reports/plain.txt" ]; then cat "$run/reports/plain.txt"; fi

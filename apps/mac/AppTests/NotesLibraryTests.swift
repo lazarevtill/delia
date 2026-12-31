@@ -25,7 +25,9 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     library.listShows(["3", "2", "1"]); library.chosen = ["3", "2"]
     let row = try #require(library.rows.first), invalid = Mutex(false)
     withObservationTracking {
-        _ = Text(row.header.title).noteActions(row, library: library)
+        _ = TableRow(row).contextMenu { NoteRowMenu(library: library, row: row) }
+        _ = Text(row.header.title).contextMenu { NoteRowMenu(library: library, row: row) }
+            .noteAccessibilityActions(row, library: library)
     } onChange: { invalid.withLock { $0 = true } }
     library.chosen = ["3", "1"]
     #expect(!invalid.withLock { $0 })

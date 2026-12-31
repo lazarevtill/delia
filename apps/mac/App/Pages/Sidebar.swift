@@ -330,28 +330,25 @@ struct NoteRow: View {
 }
 
 extension View {
-    /// A note's row in a list: right-click, or VoiceOver's actions, offer Rename, which opens the note with its title being
+    /// A note's row in a list: VoiceOver's actions offer Rename, which opens the note with its title being
     /// edited, and Move to Trash, which asks nothing, for the notes chosen when the row is one of them, else for its note (note
     /// R7, R17, R18).
-    func noteActions(_ row: ListedNote, library: NotesLibrary) -> some View {
-        contextMenu {
-            Button(S.noteRename(), systemImage: "pencil") { library.rename(row.id) }
-            RowTrashButton(library: library, row: row)
-        }
-        .accessibilityAction(named: S.noteRename()) { library.rename(row.id) }
-        .accessibilityAction(named: S.noteTrash()) {
-            let going = library.trashTargets(row).map(\.header)
-            if going.allSatisfy({ library.trashRefusal($0) == nil }) { library.trash(going.map(\.id)) }
-        }
+    func noteAccessibilityActions(_ row: ListedNote, library: NotesLibrary) -> some View {
+        accessibilityAction(named: S.noteRename()) { library.rename(row.id) }
+            .accessibilityAction(named: S.noteTrash()) {
+                let going = library.trashTargets(row).map(\.header)
+                if going.allSatisfy({ library.trashRefusal($0) == nil }) { library.trash(going.map(\.id)) }
+            }
     }
 }
 
 /// Resolve the selection when the menu opens. A closed row menu never needs every chosen note's header.
-private struct RowTrashButton: View {
+struct NoteRowMenu: View {
     let library: NotesLibrary
     let row: ListedNote
 
     var body: some View {
+        Button(S.noteRename(), systemImage: "pencil") { library.rename(row.id) }
         TrashButton(library: library, headers: library.trashTargets(row).map(\.header))
     }
 }

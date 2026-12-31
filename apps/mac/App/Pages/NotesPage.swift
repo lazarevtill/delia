@@ -26,80 +26,57 @@ struct NotesPage: View {
     /// The clock as the list last read it: when it shows and at each change of the system's day, never on a timer (note R21).
     @State private var now: Date?
     var body: some View {
-        // One lookup per list change, so each row is found in constant time and each id gives exactly one row.
-        let rows = Dictionary(library.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matches = search.matches
-        // A filter whose collection was deleted shows every note again.
         let filter = search.collection.flatMap { id in collections.list.contains { $0.id == id } ? id : nil }
-        // Only the notes shown, grouped again while some are hidden, so a section is there or not by its own identity, never as
-        // empty content, and a day's two runs that a hidden note parted are one again (note R7).
-        let days = matches == nil && filter == nil ? library.groups : groupByDay(library.rows.filter {
+        let all = matches == nil && filter == nil
+        let rows = all ? library.rows : library.rows.filter {
             (matches?.contains($0.id) ?? true) && (filter == nil || collections.of($0.id)?.id == filter)
-        }.map { ($0.id, $0.header.startLocal) })
-        let today = now ?? clock()
-        let shownIDs = days.flatMap(\.ids)
-        List(selection: Binding<Set<String>>(get: { library.chosen }, set: { picked in
-            switch listPick(picked, modifiers: NSEvent.modifierFlags) {
-            case .open(let id): library.selection = .note(id)
-            case .choose(let ids): library.chosen = ids
-            }
-        })) {
+        }
+        // A search can join two runs of a day. In either case the groups partition exactly these rows.
+        let days = all ? library.groups : groupByDay(rows.map { ($0.id, $0.header.startLocal) })
+        let shownIDs = rows.map(\.id)
+        VStack(alignment: .leading, spacing: 0) {
             if let importing = importer.importing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(S.notesImporting(importing))
                     if importer.waiting > 0 { Text(S.notesImportWaiting(String(importer.waiting))).foregroundStyle(.secondary) }
-                }
+                }.padding(12)
             }
-            if let error = importer.error { Text(error).foregroundStyle(.secondary) }
-            // A failed listing is not an empty library.
+            if let error = importer.error { Text(error).foregroundStyle(.secondary).padding(12) }
             if library.listFailed {
-                Text(S.notesErrorList()).foregroundStyle(.secondary)
-                Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
-            } else if library.rows.isEmpty {
-                // No note at all: the page over the list says so once it is listed (note R7), never a search's No notes match.
-            } else if search.tooLong {
-                Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary)
-            } else if days.isEmpty, matches != nil || filter != nil {
+                VStack(alignment: .leading) {
+                    Text(S.notesErrorList()).foregroundStyle(.secondary)
+                    Button(S.notesActionRetry()) { Task { await library.reload() } }.accessibilityHint(S.notesErrorList())
+                }.padding(12)
+            } else if !library.rows.isEmpty && search.tooLong {
+                Text(S.notesSearchLong(String(search.limits.queryMaxChars))).foregroundStyle(.secondary).padding(12)
+            }
+            if !days.isEmpty {
+                table(dayRows(rows, days: days), today: now ?? clock())
+            } else if !library.rows.isEmpty && !library.listFailed && !search.tooLong && !all {
                 VStack(spacing: 12) {
                     Text(S.notesSearchNone()).foregroundStyle(.secondary)
                     Button(S.notesSearchClear()) { search.clear() }
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 48).listRowSeparator(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // Create the native table populated. Inserting all rows into a visible empty table
+                // also makes AppKit ask for the height of a row while it is already measuring one.
+                Color.clear
+                    .overlay { if library.listed && !library.listFailed && library.rows.isEmpty { EmptyNotes(runtime: runtime, library: library) } }
             }
-            // Each run of a day is a section of its own, told apart by how many times its day has come (note R7).
-            ForEach(days) { group in
-                Section(dayShown(group.day, now: today)) {
-                    ForEach(group.ids.compactMap { rows[$0] }) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            NoteRow(row: row, recording: recording, transcription: transcription)
-                            if let snippet = search.snippets[row.id] {
-                                Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
-                        .padding(.vertical, 3).tag(row.id).noteActions(row, library: library)
-                        // VoiceOver chooses several through the row's own action (note R7).
-                        .accessibilityAction(named: library.chosen.contains(row.id) ? S.notesRowUnchooseMac() : S.notesRowChooseMac()) {
-                            if library.chosen.remove(row.id) == nil { library.chosen.insert(row.id) }
-                        }
-                    }
-                }
-            }
-            if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary) }
+            if library.unreadable > 0 { Text(S.noteUnreadable(String(library.unreadable))).foregroundStyle(.secondary).padding(12) }
         }
-        .listStyle(.inset)
         .onExitCommand { library.chosen = [] }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !library.chosen.isEmpty { ChoiceBar(library: library, collections: collections) }
         }
-        .overlay { if library.listed && !library.listFailed && library.rows.isEmpty { EmptyNotes(runtime: runtime, library: library) } }
         .task {
             now = clock()
             for await _ in notices(.NSCalendarDayChanged) { now = clock() }
         }
-        // A new set of matches is a new list, never rows inserted around the ones kept, which AppKit's table refuses
-        // to take from SwiftUI while it is updating (a reentrant operation in its delegate).
+        // Start a new search or collection at its first row.
         .id(Shown(matches: matches, filter: filter))
         // A note the list no longer shows leaves the choice at once (note R7): outside the list's identity, which a search or a
         // filter makes anew, so the change is heard whatever the list became.
@@ -125,6 +102,78 @@ struct NotesPage: View {
             }
         }
     }
+    /// Share each day's slice of the array instead of making a dictionary of every header on each update.
+    private struct DayRows: Identifiable {
+        let group: DayGroup
+        let rows: ArraySlice<ListedNote>
+        var id: [String] { group.id }
+    }
+    private func dayRows(_ rows: [ListedNote], days: [DayGroup]) -> [DayRows] {
+        var start = rows.startIndex
+        return days.map { group in
+            let end = start + group.ids.count
+            defer { start = end }
+            return DayRows(group: group, rows: rows[start..<end])
+        }
+    }
+
+    /// A table section asks AppKit for another row height inside its own height delegate when two
+    /// headers are visible. Keep headings in the row order, outside the selection and named for VoiceOver.
+    private enum Item: Identifiable {
+        case day(DayGroup)
+        case note(ListedNote)
+        var id: String {
+            switch self {
+            case .day(let group): return ":\(group.times):\(group.day)" // a note id never contains a colon
+            case .note(let row): return row.id
+            }
+        }
+    }
+
+    private func table(_ days: [DayRows], today: Date) -> some View {
+        Table(of: Item.self, selection: Binding<Set<String>>(get: { library.chosen }, set: { picked in
+            switch listPick(picked, modifiers: NSEvent.modifierFlags) {
+            case .open(let id): library.selection = .note(id)
+            case .choose(let ids): library.chosen = ids
+            }
+        })) {
+            TableColumn(S.pageNotes()) { item in
+                switch item {
+                case .day(let group):
+                    Text(dayShown(group.day, now: today))
+                        .font(.headline).foregroundStyle(.secondary)
+                        .padding(.top, 6).lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                case .note(let row):
+                    VStack(alignment: .leading, spacing: 2) {
+                        NoteRow(row: row, recording: recording, transcription: transcription)
+                        if let snippet = search.snippets[row.id] {
+                            Text(snippet).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 3).contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                    .noteAccessibilityActions(row, library: library)
+                    .accessibilityAction(named: library.chosen.contains(row.id) ? S.notesRowUnchooseMac() : S.notesRowChooseMac()) {
+                        if library.chosen.remove(row.id) == nil { library.chosen.insert(row.id) }
+                    }
+                }
+            }
+        } rows: {
+            ForEach(days) { day in
+                TableRow(Item.day(day.group)).selectionDisabled()
+                ForEach(day.rows) { row in
+                    TableRow(Item.note(row)).contextMenu { NoteRowMenu(library: library, row: row) }
+                }
+            }
+        }
+        .tableColumnHeaders(.hidden)
+        .tableStyle(.inset)
+        .alternatingRowBackgrounds(.disabled)
+        .accessibilityLabel(S.pageNotes())
+    }
+
     /// What the list shows: a new one is a new list.
     private struct Shown: Hashable { let matches: Set<String>?; let filter: String? }
 }

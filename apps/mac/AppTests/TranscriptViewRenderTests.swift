@@ -1,5 +1,6 @@
 import AppKit
 import DeliaCore
+import DeliaNotes
 import DeliaStore
 import Foundation
 import SwiftUI
@@ -296,8 +297,14 @@ import Testing
     askOwnAccessibility()
     func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
     try await until { shows("Beta") }
-    runtime.library.chosen = [shown.header.id, hidden.header.id] // as a ⌘-click on each
+    #expect(accessibilityNodes(window).contains { ($0.role == "AXOutline" || $0.role == "AXTable") && $0.label == S.pageNotes() })
+    func tables(_ view: NSView) -> [NSTableView] { ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+    let table = try #require(window.contentView.flatMap { tables($0).first })
+    #expect(table.allowsMultipleSelection && table.numberOfRows == 3)
+    // One day, then the two notes. Ask the view for its own selection, without posting input.
+    table.selectAll(nil)
     try await until { shows(S.notesSelectionCount("2")) }
+    #expect(runtime.library.chosen == [shown.header.id, hidden.header.id])
     runtime.search.collection = work // the toolbar's Collection filter
     try await until { !shows("Beta") && shows(S.notesSelectionCount("1")) }
     #expect(runtime.library.chosen == [shown.header.id] && shows(S.notesSelectionCount("1")))
@@ -307,6 +314,45 @@ import Testing
     let bin = dir.root.appending(path: "check-trash", directoryHint: .isDirectory)
     #expect(FileManager.default.fileExists(atPath: bin.appending(path: "\(shown.header.id)/note.json").path))
     #expect(runtime.library.rows.map(\.id) == [hidden.header.id] && !FileManager.default.fileExists(atPath: bin.appending(path: hidden.header.id).path))
+}
+
+// spec: note R7 R17 R24: an update of the populated table can insert a day, resize a row or remove a chosen
+// note. A surviving choice stays on Notes, and VoiceOver can change the choice and move the note.
+@MainActor @Test(.timeLimit(.minutes(1))) func theTableKeepsTheChoiceAsRowsAndDaysChange() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store, library = runtime.library
+    let old = try await store.create(startMs: 1, title: "Alpha", startLocal: "2026-11-07 08:00", status: .ready)
+    await library.reload()
+    library.selection = .page(.notes)
+    let window = show(NotesPage(runtime: runtime, library: library, search: runtime.search, collections: runtime.collections, recording: nil,
+                                importer: runtime.importer, transcription: runtime.transcription), width: 480, height: 480)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    func shows(_ text: String) -> Bool { UIRunCheckRules.shows(accessibilityNodes(window), text) }
+    try await until { shows("Alpha") }
+    var new = try await store.create(startMs: 2, title: "Beta", startLocal: "2026-11-08 08:00", status: .ready)
+    library.noteChanged(new)
+    try await until { shows("Beta") && shows("Alpha") }
+    #expect(performAccessibilityAction(window, label: "Beta", action: S.noteTrash()))
+    try await until { !shows("Beta") }
+    #expect(library.undoTrash() == 1)
+    try await until { shows("Beta") }
+    new.header.status = .processing
+    library.noteChanged(new)
+    let token = RunToken(id: new.header.id, generation: "test", languageRevision: 0)
+    runtime.transcription.progress.runStarted(token, selected: false)
+    runtime.transcription.progress.receive(RunProgress(token: token, sequence: 1, stage: .transcribing(0, 1), completed: 1, total: 4))
+    try await until { shows(S.notesStageMicrophoneShort()) }
+    #expect(performAccessibilityAction(window, label: "Alpha", action: S.notesRowChooseMac()))
+    #expect(performAccessibilityAction(window, label: "Beta", action: S.notesRowChooseMac()))
+    try await until { shows(S.notesSelectionCount("2")) }
+    library.noteRemoved(new.header.id)
+    try await until { !shows("Beta") && shows(S.notesSelectionCount("1")) }
+    #expect(library.chosen == [old.header.id] && library.selection == .page(.notes))
+    #expect(performAccessibilityAction(window, label: "Alpha", action: S.notesRowUnchooseMac()))
+    try await until { library.chosen.isEmpty }
+    #expect(performAccessibilityAction(window, label: "Alpha", action: S.noteRename()))
+    #expect(library.selection == .note(old.header.id) && library.focusTitle == old.header.id)
 }
 
 // spec: note R7: Notes with no note at all, once listed, shows the mascot, which VoiceOver skips, the line, Record and New note;

@@ -1352,7 +1352,12 @@ struct UICheckConfig: Decodable {
         if let w = window() { try windowImage(w).write(to: report.appending(path: "search.png")) }
         runtime.search.clear()
         try await until("search-clear") { runtime.search.matches == nil && UIRunCheckRules.shows(nodes(), other) }
-        if let w = window() { try await sized(w, "notes") }
+        if let w = window() {
+            // The accessibility read also laid out the last rows, far below the clip at scale.
+            // Finish that pass before asking AppKit for a different width.
+            await frame(w)
+            try await sized(w, "notes")
+        }
         // The person filter (search R2): the renamed note's person, in the list read as the filter opens and picked as the
         // picker's selection sets it, with no menu opened, narrows the list to that note.
         guard let id = runtime.library.rows.first(where: { $0.header.title == found })?.id else { throw UICheckFailure.step("search-person-note") }
