@@ -41,6 +41,28 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     #expect(changed.count == 8 && refreshes == 2)
 }
 
+// spec: note R7 R17, search R2. At scale, count refreshes independently of machine speed.
+@MainActor @Test func largeTrashAndUndoEachRefreshOnceAndRestoreEveryDay() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    var listing = try await store.list()
+    for index in (1...10_000).reversed() {
+        let day = index > 5000 ? "2026-11-12" : "2026-11-11"
+        var header = NoteHeader(id: String(index), title: "Call", startMs: Int64(index), startLocal: day + " 10:00")
+        header.status = .ready
+        listing.notes.append(ListedNote(header: header, audioKept: false))
+    }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) }, list: { listing })
+    await library.reload()
+    let ids = listing.notes.map(\.id), groups = library.groups
+    var refreshes = 0
+    library.changed = { _, listed in if listed { refreshes += 1 } }
+    library.trash(ids)
+    #expect(library.rows.isEmpty && library.groups.isEmpty && refreshes == 1)
+    #expect(library.undoTrash() == ids.count)
+    #expect(library.rows.map(\.id) == ids && library.groups == groups && refreshes == 2)
+}
+
 // spec: note R6 R7 R8
 @MainActor @Test(.timeLimit(.minutes(1))) func libraryListsHeadersGroupsByDayAndInvalidatesLoadsOnNavigation() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -760,4 +782,39 @@ private actor HeldWaits {
     await runtime.library.endNotice()
     #expect(runtime.library.rows.map(\.id) == [note.header.id] && runtime.library.pending.notes.isEmpty)
     #expect(FileManager.default.fileExists(atPath: try store.folder(note.header.id).appending(path: "note.json").path))
+}
+
+// spec: note R17: a move that failed earlier in the same batch can be the next note to show.
+@MainActor @Test func bulkFailureRestoresTheNearestSurvivingSelection() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, _) = try binStore(dir, refusing: ["2"])
+    for ms in 1...2 { _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready) }
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    library.trash(["2", "1"])
+    await library.select("1")
+    var refreshes = 0
+    library.changed = { _, listed in if listed { refreshes += 1 } }
+    await library.endNotice()
+    #expect(library.rows.map(\.id) == ["2"] && library.selection == .note("2"))
+    #expect(refreshes == 1)
+}
+
+// spec: note R17, search R2: a row removed outside Delia and published again can join the same notice.
+@MainActor @Test func reappearingRowStillInvalidatesSearchWhenTrashedAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let (store, _) = try binStore(dir)
+    let note = try await store.create(startMs: 1, title: "n1", startLocal: "2026-11-11 10:00", status: .ready)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    await library.reload()
+    library.trash(["1"])
+    library.noteRemoved("1")
+    library.noteChanged(note)
+    let before = library.versions["1"] ?? 0
+    var refreshes = 0
+    library.changed = { _, listed in if listed { refreshes += 1 } }
+    library.trash(["1"])
+    #expect(library.rows.isEmpty && library.pending.notes == ["1"])
+    #expect(library.versions["1"] == before + 1 && refreshes == 1)
+    #expect(library.undoTrash() == 1)
 }

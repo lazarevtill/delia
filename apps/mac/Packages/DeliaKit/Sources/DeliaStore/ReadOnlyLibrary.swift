@@ -82,7 +82,10 @@ func readNoteHeader(_ folder: URL, limit: Int) throws -> NoteHeader {
     defer { try? file.close() }
     var bytes = Data()
     while bytes.count <= limit {
-        guard let block = try file.read(upToCount: min(4096, limit + 1 - bytes.count)), !block.isEmpty else { throw NoteFileError.invalid }
+        guard let block = try file.read(upToCount: min(4096, limit + 1 - bytes.count)), !block.isEmpty else {
+            try NoteCodec.checkVersion(bytes) // a newer envelope may fit on one line with no final newline
+            throw NoteFileError.invalid
+        }
         if let newline = block.firstIndex(of: 10) {
             bytes += block[..<newline]
             let h = try NoteCodec.header(bytes)

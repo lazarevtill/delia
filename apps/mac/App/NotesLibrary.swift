@@ -273,13 +273,14 @@ import Observation
             let next = rows[index...].first { going[$0.id] == nil } ?? rows[..<index].last { going[$0.id] == nil }
             to = next.map { .note($0.id) } ?? .page(.notes)
         }
-        let moved = pending.add(ids.filter { going[$0] != nil }, from: to == nil ? nil : shown, to: to)
+        _ = pending.add(ids.filter { going[$0] != nil }, from: to == nil ? nil : shown, to: to)
         rows.removeAll { going[$0.id] != nil }
         waiting.merge(going) { _, row in row }
         chosen.subtract(going.keys)
         if let id = focusMyNotes, going[id] != nil { focusMyNotes = nil }
         if let id = focusTitle, going[id] != nil { focusTitle = nil }
-        batchChanged(moved)
+        // An id removed elsewhere and listed again can still be in the notice. Its row left again too.
+        batchChanged(Array(going.keys))
         if let to { selection = to }
         time()
     }
@@ -308,6 +309,7 @@ import Observation
     func endNotice() async {
         noticeTimer?.cancel(); noticeTimer = nil
         var refused: [String] = [], moved = 0
+        var removedSelection: ListedNote?
         for id in pending.take() {
             guard let row = waiting[id] else { continue } // gone meanwhile, as in Finder
             guard trashRefusal(row.header) == nil else { refused.append(id); continue }
@@ -317,18 +319,19 @@ import Observation
                 appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); continue
             }
             moved += 1; trashed.insert(id); didTrash(id)
-            let shown = selection == .note(id)
+            if selection == .note(id) { removedSelection = row }
             publish(.removed(id)) // a read of it still running is dropped, and a listing that began before the move leaves it out
-            if shown {
-                let next = rows.first { NoteStore.listedFirst(row.header, $0.header) } ?? rows.last
-                selection = next.map { .note($0.id) } ?? .page(.notes)
-            }
         }
         // Restore the latest version of every failed row in one sort and refresh, before naming them.
         let stayed = refused.compactMap { waiting[$0]?.header.title }
         if !stayed.isEmpty {
             putBack(refused)
             trashProblem = trashFailedText(stayed, othersWent: moved > 0, named: trashNamed)
+        }
+        // A failed move may be the closest survivor. Leave any navigation during the moves alone.
+        if let row = removedSelection, selection == .note(row.id) {
+            let next = rows.first { NoteStore.listedFirst(row.header, $0.header) } ?? rows.last
+            selection = next.map { .note($0.id) } ?? .page(.notes)
         }
     }
     /// The notice's time, while it runs and no failure alert covers it: its end moves the notes, unless it started again or

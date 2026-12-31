@@ -335,6 +335,7 @@ struct UICheckConfig: Decodable {
         recording.header.status = .recording
         runtime.feed.noteChanged(recording, starts: true)
         try require(viewport.contentHeight > viewport.visible.height + 100, "scroll-tall")
+        let displayed = runtime.transcriptDisplay
         // The reader scrolls to line 2 with a 15-point offset, through the app's own scroll controller.
         guard let row2 = viewport.frames["l2"] else { throw UICheckFailure.step("scroll-row") }
         viewport.requestedY = row2.minY + 15
@@ -342,11 +343,13 @@ struct UICheckConfig: Decodable {
         await frame()
         let before = viewport.anchor
         try require(UIRunCheckRules.anchorKept(before: ViewportAnchor(timeMs: ms(2), offset: 15), after: before), "scroll-offset")
+        try require(runtime.transcriptDisplay === displayed, "scroll-reuses-transcript")
         try await until("jump-shown") { UIRunCheckRules.shows(nodes(), S.notesJumpToLive()) }
         // A live line lands above the reader, so every row below it moves down; the reader's place stays.
         let live = NoteLine(id: "live-microphone-0", speaker: "me", startMs: ms(1) - ms(1) / 2, endMs: ms(1), text: "Synthetic live line")
         try apply(.live(.microphone, [live], model.speakers), last)
         try await settled("live-anchor")
+        try require(runtime.transcriptDisplay !== displayed && runtime.transcriptDisplay.ids.contains(live.id), "live-updates-transcript")
         try require(UIRunCheckRules.anchorKept(before: before, after: viewport.anchor) && placed("l2", before), "live-anchor")
         // The final transcript replaces every id; the reader stays on the line at the same time.
         let kept = model.lines.filter { !$0.id.hasPrefix("live-") }
@@ -939,7 +942,9 @@ struct UICheckConfig: Decodable {
         }
         try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "edit.png"))
-        try require(runtime.library.rows.count == count + 3 && runtime.library.trashProblem == nil, "trash-rows")
+        let remaining = runtime.library.rows.map(\.id)
+        try require(remaining.count == count + 3 && !remaining.contains(trashed) && runtime.library.trashProblem == nil
+                    && runtime.library.groups.flatMap(\.ids) == remaining, "trash-rows")
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
         let bin = folder.deletingLastPathComponent().deletingLastPathComponent().appending(path: "check-trash/\(trashed)/note.json")
         try require((try? NoteCodec.decode(Data(contentsOf: bin)))?.header.title == gone, "trash-folder")

@@ -28,7 +28,15 @@ import Observation
     /// yet, then the exact one once it measured), or the bottom edge. `requestedY` stays until `applied(at:)`, and
     /// `requestedBottom` until the reader scrolls up.
     var requestedY: CGFloat? { didSet { if let requestedY { scroll(requestedY) } } }
-    var requestedBottom = false { didSet { if requestedBottom { scroll(.greatestFiniteMagnitude) } } }
+    @ObservationIgnored private var followOrigin = CGRect.zero
+    var requestedBottom = false {
+        didSet {
+            if requestedBottom {
+                if !oldValue { followOrigin = visible }
+                scroll(.greatestFiniteMagnitude)
+            }
+        }
+    }
     /// The shown view's scroller, told of every requested y as it is asked, the same one again included, so a scroll
     /// the view never made is asked for again and no view update has to carry it; the bottom is the greatest y.
     @ObservationIgnored var scroll: (CGFloat) -> Void = { _ in }
@@ -173,10 +181,14 @@ import Observation
         // Following the bottom lasts until the reader scrolls up: content that grows below, as a long transcript's
         // rows replace their estimated heights or a line lands, is followed too.
         // When Jump to live disappears the clip grows up from the same bottom. Only moving both edges up
-        // away from the end is a reader leaving it.
-        if requestedBottom, rect.minY < visible.minY - 1, rect.maxY < visible.maxY - 1, rect.maxY + 4 < contentHeight {
-            requestedBottom = false
-            dropScrolls()
+        // away from the end is a reader leaving it. Count small steps from the furthest point reached.
+        if requestedBottom {
+            if rect.minY < followOrigin.minY - 1, rect.maxY < followOrigin.maxY - 1, rect.maxY + 4 < contentHeight {
+                requestedBottom = false
+                dropScrolls()
+            } else if rect.maxY >= followOrigin.maxY || rect.size != visible.size || contentHeight < self.contentHeight {
+                followOrigin = rect
+            }
         }
         if visible.width > 0, abs(rect.width - visible.width) > 0.5 { layout += 1 } // a new width lays every row out again
         if rect != visible { scrolledTo = nil }

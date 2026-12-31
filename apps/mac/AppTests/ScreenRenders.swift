@@ -190,23 +190,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     fresh.ui.welcomeStep = .microphone
     try await shoot(window(fresh), "02-welcome-asking", to: folder)
 
-    // The stand-in model's answers for the note's Summary, in the language rendered; one that refuses says why.
-    let refuse = Shared(false), ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-    let writer = FakeTextModel(reply: { system, _ in
-        if refuse.value { return .failure(.unsupportedLanguage) }
-        if system.contains("List every action item") {
-            return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
-                               : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
-        }
-        if system.contains("speaker label") { return .success(automaticSpeakerName("p2") + ": " + (ru ? "Анна" : "Anna")) }
-        if system.contains("follow-up email") {
-            return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
-                               : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
-        }
-        return .success(ru ? "Бета уходит в четверг первым сорока людям. Цены пока остаются простыми: один тариф.\n\n## Решения\n\n- Один тариф на старте (0:35)\n\n## Задачи\n\n- [x] Определить дату беты (0:07)\n- [ ] Анна пишет **приветственное письмо** (0:21)"
-                           : "The beta goes out on Thursday to the first forty people. Pricing stays simple, with one plan for now.\n\n## Decisions\n\n- One plan at launch (0:35)\n\n## Action items\n\n- [x] Set the beta date (0:07)\n- [ ] Anna drafts the **welcome email** (0:21)")
-    })
-    let rest = try await runtime(root, "rest", textModel: writer)
+    let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let rest = try await runtime(root, "rest")
     try await shoot(window(rest), "03-home", to: folder)
 
     let ready = try await runtime(root, "ready", setup: [("os-version", .done), ("disk-space", .done)])
@@ -302,6 +287,39 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.importer.add([notSound])
     for _ in 0..<500 where rest.importer.error == nil { try await Task.sleep(for: .milliseconds(10)) }
     try await shoot(window(rest), "10d-notes-import-failed", to: folder)
+}
+
+// Give the note, its editing flows and Settings their own runtime and time budget.
+@MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfNotesForAPersonToLookAt() async throws {
+    guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
+    // `DELIA_SCREENS_LANG=ru` renders the Russian strings.
+    // In the test process's own argument domain, which is never saved, so no later run inherits the language.
+    if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
+        UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain)
+    }
+    let folder = URL(filePath: out), root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    func window(_ runtime: AppRuntime) -> MainWindow { MainWindow(runtime: runtime, library: runtime.library) }
+
+    // The stand-in model's answers for the note's Summary, in the language rendered; one that refuses says why.
+    let refuse = Shared(false), ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+    let writer = FakeTextModel(reply: { system, _ in
+        if refuse.value { return .failure(.unsupportedLanguage) }
+        if system.contains("List every action item") {
+            return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
+                               : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
+        }
+        if system.contains("speaker label") { return .success(automaticSpeakerName("p2") + ": " + (ru ? "Анна" : "Anna")) }
+        if system.contains("follow-up email") {
+            return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
+                               : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
+        }
+        return .success(ru ? "Бета уходит в четверг первым сорока людям. Цены пока остаются простыми: один тариф.\n\n## Решения\n\n- Один тариф на старте (0:35)\n\n## Задачи\n\n- [x] Определить дату беты (0:07)\n- [ ] Анна пишет **приветственное письмо** (0:21)"
+                           : "The beta goes out on Thursday to the first forty people. Pricing stays simple, with one plan for now.\n\n## Decisions\n\n- One plan at launch (0:35)\n\n## Action items\n\n- [x] Set the beta date (0:07)\n- [ ] Anna drafts the **welcome email** (0:21)")
+    })
+    let rest = try await runtime(root, "rest", textModel: writer)
     await rest.library.select(try #require(rest.library.rows.first).id)
     try await settle(10)
     try await shoot(window(rest), "11-note", to: folder)
@@ -608,8 +626,8 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 
 // Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
 // held steps, so nothing runs, opens or is copied: as it starts, the switch on with the five apps; with Claude Code and Cursor found
-// first, Connect's line on each and Claude's steps after Copy; Codex not found, with its card and Choose…; and a Delia
-// opened from a disk image, with its one card.
+// first, Connect's line on each and Claude's draft and manual entry; Codex not found, with Choose…; retry after an add
+// fails; a missing helper; and a Delia opened from a disk image.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAiAppsForAPersonToLookAt() async throws {
     guard let out = ProcessInfo.processInfo.environment["DELIA_SCREENS"] else { return }
     if let language = ProcessInfo.processInfo.environment["DELIA_SCREENS_LANG"] {
@@ -628,12 +646,19 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     apps.isProgram = { $0.lastPathComponent == "claude" }
     apps.refresh()
     for id in ["claude-code", "cursor"] { await apps.connect(id).value }
-    await apps.copySetup("claude-desktop").value
+    await apps.connect("claude-desktop").value
     await rest.settingsWork.settle()
     try await shoot(aiApps(), "12k-settings-ai-apps-on", to: folder, settings: true)
+    await apps.copySetup("claude-desktop", entry: true).value
+    try await shoot(aiApps(), "12k2-settings-ai-apps-entry", to: folder, settings: true)
     await apps.connect("codex").value
     try await shoot(aiApps(), "12l-settings-ai-apps-not-found", to: folder, settings: true)
-    apps.onReadOnlyVolume = { _ in true }
+    apps.run = { _, _, _, _, _, _ in .ended(1) }
+    await apps.connect("claude-code").value
+    try await shoot(aiApps(), "12l2-settings-ai-apps-replace", to: folder, settings: true)
+    apps.helperAvailable = { _ in false }; apps.refresh()
+    try await shoot(aiApps(), "12l3-settings-ai-apps-missing", to: folder, settings: true)
+    apps.helperAvailable = { _ in true }; apps.onReadOnlyVolume = { _ in true }; apps.refresh()
     try await shoot(aiApps(), "12m-settings-ai-apps-move", to: folder, settings: true)
 }
 

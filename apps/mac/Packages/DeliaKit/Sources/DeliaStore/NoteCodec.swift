@@ -29,7 +29,7 @@ public enum NoteCodec {
     public static func header(_ data: Data) throws -> NoteHeader {
         struct Envelope: Decodable { let header: NoteHeader }
         return try autoreleasepool {
-            guard data.last == 44 else { throw NoteFileError.invalid }
+            guard data.last == 44 else { try checkVersion(data); throw NoteFileError.invalid }
             let h = try read(Envelope.self, data.dropLast() + Data("}".utf8)).header
             try validate(StoredNote(header: h))
             return h
@@ -49,9 +49,9 @@ public enum NoteCodec {
         guard ledger.allRead else { throw NoteFileError.invalid }
         return result
     }
-    private static func checkVersion(_ data: Data) throws {
+    static func checkVersion(_ data: Data) throws {
         parsed()
-        if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > newest {
             throw NoteFileError.newer
         }

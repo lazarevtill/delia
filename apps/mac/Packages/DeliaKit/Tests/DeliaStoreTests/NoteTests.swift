@@ -1423,3 +1423,21 @@ private let autoAnswer = SummaryAnswer(text: "Ship Friday.", template: "general"
     }
     #expect(!FileManager.default.fileExists(atPath: try store.folder(note.header.id).appending(path: "summary.json").path))
 }
+
+// spec: note R1 R6: a later version may change both its first line and the shape of its body.
+@Test func aDifferentEnvelopeStillBelongsToTheNewerReader() throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let file = dir.root.appending(path: "note.json")
+    for body in ["{}", "[[[[[[[1]]]]]]]", "1.5", "true"] {
+        let bytes = Data(#"{"header":{"schemaVersion":5},"body":\#(body)}"#.utf8)
+        #expect(throws: NoteFileError.newer) { try NoteCodec.decode(bytes) }
+        #expect(throws: NoteFileError.newer) { try NoteCodec.header(bytes) }
+        for data in [bytes, bytes + Data([10])] {
+            try data.write(to: file)
+            #expect(throws: NoteFileError.newer) { try readNoteHeader(dir.root, limit: 262144) }
+            #expect(try Data(contentsOf: file) == data)
+        }
+    }
+    #expect(throws: NoteFileError.invalid) { try NoteCodec.header(Data("broken".utf8)) }
+}

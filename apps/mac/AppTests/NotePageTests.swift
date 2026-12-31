@@ -1591,3 +1591,21 @@ private let nameLimits = MeetingLimits(maxAttendees: 30, maxNameChars: 80, maxAg
         #expect(runtime.copiedParts.map(\.plain) == ["Ana (1:15): We ship today."])
     }
 }
+
+// spec: recording R34: a slow trackpad gesture accumulates, even when individual moves are one point.
+@MainActor @Test func gentleScrollUpLeavesLiveFollowing() {
+    for positions in [[897, 896, 895], [899, 898, 897, 896, 895]] {
+        let v = TranscriptViewport()
+        let lines = [NoteLine(id: "last", speaker: "me", startMs: 0, endMs: 1, text: "last")]
+        v.open("n", lines: lines)
+        v.restore(.bottom, lines: lines)
+        v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1000)
+        v.rowFrame("last", CGRect(x: 0, y: 980, width: 300, height: 20))
+        var asked: [CGFloat] = []
+        v.scroll = { asked.append($0) }
+        for y in positions {
+            v.viewport(CGRect(x: 0, y: CGFloat(y), width: 300, height: 100), contentHeight: 1000)
+        }
+        #expect(!v.requestedBottom && !v.atBottom && asked.isEmpty)
+    }
+}
