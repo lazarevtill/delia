@@ -1765,22 +1765,22 @@ pub mod s {
 
     pub fn mcp_copying(a0: &str) -> String {
         let en = "Copying setup for {0}…";
-        let ru = "Копирование настроек для {0}…";
-        let es = "Copiando la configuración de {0}…";
+        let ru = "Копирование настроек для «{0}»…";
+        let es = "Copiando la configuración de «{0}»…";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_copy_failed(a0: &str) -> String {
-        let en = "Couldn’t copy the setup for {0}. Select the text below and copy it manually.";
-        let ru = "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную.";
-        let es = "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente.";
+        let en = "Copy failed — select and copy the text for {0} below.";
+        let ru = "Не удалось скопировать настройки для «{0}» — выделите текст ниже и скопируйте его.";
+        let es = "Como falló la copia para «{0}», selecciona y copia el texto de abajo.";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_setup_text(a0: &str) -> String {
         let en = "Setup text for {0}";
-        let ru = "Текст настройки для {0}";
-        let es = "Texto de configuración de {0}";
+        let ru = "Текст настройки для «{0}»";
+        let es = "Texto de configuración de «{0}»";
         fill(pick(en, ru, es), &[a0])
     }
 

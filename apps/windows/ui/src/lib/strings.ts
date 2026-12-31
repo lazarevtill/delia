@@ -1498,20 +1498,20 @@ export const S = {
   },
   mcpCopying(a0: string): string {
     const en = "Copying setup for {0}…";
-    const ru = "Копирование настроек для {0}…";
-    const es = "Copiando la configuración de {0}…";
+    const ru = "Копирование настроек для «{0}»…";
+    const es = "Copiando la configuración de «{0}»…";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpCopyFailed(a0: string): string {
-    const en = "Couldn’t copy the setup for {0}. Select the text below and copy it manually.";
-    const ru = "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную.";
-    const es = "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente.";
+    const en = "Copy failed — select and copy the text for {0} below.";
+    const ru = "Не удалось скопировать настройки для «{0}» — выделите текст ниже и скопируйте его.";
+    const es = "Como falló la copia para «{0}», selecciona y copia el texto de abajo.";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpSetupText(a0: string): string {
     const en = "Setup text for {0}";
-    const ru = "Текст настройки для {0}";
-    const es = "Texto de configuración de {0}";
+    const ru = "Текст настройки для «{0}»";
+    const es = "Texto de configuración de «{0}»";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpReplace(): string {

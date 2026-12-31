@@ -2430,17 +2430,17 @@
     },
     "mcp.copying": {
       "en": "Copying setup for {0}…",
-      "ru": "Копирование настроек для {0}…",
-      "es": "Copiando la configuración de {0}…",
+      "ru": "Копирование настроек для «{0}»…",
+      "es": "Copiando la configuración de «{0}»…",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.copy-failed": {
-      "en": "Couldn’t copy the setup for {0}. Select the text below and copy it manually.",
-      "ru": "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную.",
-      "es": "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente.",
+      "en": "Copy failed — select and copy the text for {0} below.",
+      "ru": "Не удалось скопировать настройки для «{0}» — выделите текст ниже и скопируйте его.",
+      "es": "Como falló la copia para «{0}», selecciona y copia el texto de abajo.",
       "platforms": [
         "windows",
         "mac"
@@ -2448,8 +2448,8 @@
     },
     "mcp.setup-text": {
       "en": "Setup text for {0}",
-      "ru": "Текст настройки для {0}",
-      "es": "Texto de configuración de {0}",
+      "ru": "Текст настройки для «{0}»",
+      "es": "Texto de configuración de «{0}»",
       "platforms": [
         "windows",
         "mac"
