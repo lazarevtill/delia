@@ -3037,6 +3037,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_key_reading() -> String {
+        let en = "Checking for a saved key…";
+        let ru = "Проверяем, сохранён ли ключ…";
+        let es = "Buscando una clave guardada…";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_key_unavailable() -> String {
         let en = if cfg!(target_os = "linux") { "Delia couldn’t check for a saved key. Make sure your desktop keyring is unlocked." } else { "Delia couldn’t check for a saved key in Windows Credential Manager." };
         let ru = if cfg!(target_os = "linux") { "Delia не удалось проверить, сохранён ли ключ. Убедитесь, что хранилище секретов разблокировано." } else { "Delia не удалось проверить, сохранён ли ключ в Диспетчере учётных данных Windows." };

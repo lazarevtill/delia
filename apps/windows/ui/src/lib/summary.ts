@@ -10,8 +10,8 @@ export interface EngineView {
   baseUrl: string;
   model: string;
   keyNeeded: boolean;
-  /** Only Settings requests the chosen engine's status. A failed lookup also leaves it unknown. */
-  keySaved: boolean | null;
+  /** Set only in Settings. Undefined while waiting, null when the OS could not answer. */
+  keySaved?: boolean | null;
   keyPageHost?: string | null;
   suggestedModel?: string | null;
   endpoint: string | null;
@@ -20,8 +20,22 @@ export interface EngineView {
   onThisPc: boolean;
 }
 
+/** R9 R12. Update only the engine object that started the lookup. A reload replaces
+ * the whole view, so even a delayed OS reply cannot change a newer view. */
+export async function readKeyStatus(
+  engine: EngineView,
+  read: (preset: string, baseUrl: string) => Promise<boolean | null>,
+): Promise<void> {
+  if (!engine.onThisPc) {
+    engine.keySaved = await read(engine.id, engine.baseUrl).catch(() => null);
+  }
+}
+
 /** R9 R12. A saved key is shown only beside the address it was saved for. */
-export function displayedKey(engine: EngineView, address: string): "saved" | "none" | "unavailable" {
+export function displayedKey(engine: EngineView, address: string): "saved" | "none" | "unavailable" | "reading" {
+  if (engine.keySaved === undefined) {
+    return "reading";
+  }
   if (engine.keySaved === null) {
     return "unavailable";
   }

@@ -6,6 +6,7 @@ import {
   type EnginesView,
   autoDestination,
   displayedKey,
+  readKeyStatus,
   offersKeyPage,
   saveEngineFields,
   keepsFields,
@@ -22,14 +23,39 @@ import templates from "../../../../shared/fixtures/summary/templates.json" with 
 import { each, S } from "../src/lib/strings.ts";
 
 // spec: summary R9 R12. An unavailable store must not suggest the user has no saved key.
-test("the key status distinguishes unavailable, saved for this host and missing", () => {
+test("the key status distinguishes a pending read, unavailable, saved for this host and missing", () => {
   const remote = engine("custom", "https://service.example/v1", false);
+  assert.equal(displayedKey(remote, remote.baseUrl), "reading");
   assert.equal(displayedKey({ ...remote, keySaved: null }, remote.baseUrl), "unavailable");
-  assert.equal(displayedKey(remote, remote.baseUrl), "none");
+  assert.equal(displayedKey({ ...remote, keySaved: false }, remote.baseUrl), "none");
   remote.keySaved = true;
   assert.equal(displayedKey(remote, "https://service.example/another"), "saved");
   assert.equal(displayedKey(remote, "https://elsewhere.example/v1"), "none");
   assert.equal(displayedKey(remote, ""), "none");
+});
+
+// spec: summary R9 R12. The picker and each new view have their own lifetime while the OS waits.
+test("a pending key lookup never blocks the picker or replaces a newer status", async () => {
+  const earlier = engine("openai", "https://service.example/v1", false);
+  const newer = { ...earlier };
+  let release!: (saved: boolean) => void;
+  const pending = readKeyStatus(earlier, (preset, address) => {
+    assert.deepEqual([preset, address], [earlier.id, earlier.baseUrl]);
+    return new Promise<boolean>((resolve) => { release = resolve; });
+  });
+  assert.equal(displayedKey(earlier, earlier.baseUrl), "reading");
+  await readKeyStatus(newer, async () => false);
+  release(true);
+  await pending;
+  assert.equal(displayedKey(newer, newer.baseUrl), "none");
+  assert.equal(displayedKey(earlier, earlier.baseUrl), "saved");
+  await readKeyStatus(newer, async () => { throw new Error(); });
+  assert.equal(displayedKey(newer, newer.baseUrl), "unavailable");
+  await readKeyStatus(newer, async () => null);
+  assert.equal(displayedKey(newer, newer.baseUrl), "unavailable");
+  let reads = 0;
+  await readKeyStatus({ ...newer, onThisPc: true }, async () => { reads++; return false; });
+  assert.equal(reads, 0);
 });
 
 // spec: summary R12 R13
@@ -161,7 +187,6 @@ function engine(id: string, baseUrl: string, auto: boolean): EngineView {
     baseUrl,
     model: "m",
     keyNeeded: false,
-    keySaved: false,
     endpoint: `${baseUrl}/chat/completions`,
     auto,
     onThisPc: false,

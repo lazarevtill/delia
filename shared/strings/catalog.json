@@ -5003,6 +5003,14 @@
         "windows"
       ]
     },
+    "summary.key.reading": {
+      "en": "Checking for a saved key…",
+      "ru": "Проверяем, сохранён ли ключ…",
+      "es": "Buscando una clave guardada…",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.key.unavailable": {
       "en": "Delia couldn’t check for a saved key in Windows Credential Manager.",
       "ru": "Delia не удалось проверить, сохранён ли ключ в Диспетчере учётных данных Windows.",

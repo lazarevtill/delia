@@ -246,8 +246,6 @@ pub struct EngineView {
     base_url: String,
     model: String,
     key_needed: bool,
-    /// Only Settings asks about the chosen engine. None means unknown, never "no key".
-    key_saved: Option<bool>,
     key_page_host: Option<String>,
     suggested_model: Option<&'static str>,
     endpoint: Option<String>,
@@ -269,24 +267,44 @@ pub(crate) fn read_key(preset: &str) -> std::io::Result<Option<credentials::Save
     credentials::read(&credentials::target(preset))
 }
 
-/// R12: a locked store must not hide the picker or prevent choosing a different engine.
-fn engine_views(
+/// R9, R12: this lookup can wait for an OS unlock prompt. It runs separately from
+/// listing the engines and never holds the settings lock or returns the saved value.
+#[tauri::command(async)]
+pub fn summary_key_status(
+    state: State<NotesState>,
+    preset: String,
+    base_url: String,
+) -> Option<bool> {
+    let settings = state.settings.lock().unwrap().clone();
+    key_status(&settings, &preset, &base_url, read_key)
+}
+
+fn key_status(
     settings: &Settings,
-    with_key_status: bool,
-    mut read: impl FnMut(&str) -> std::io::Result<Option<credentials::Saved>>,
-) -> Result<Vec<EngineView>, String> {
+    preset: &str,
+    base_url: &str,
+    read: impl FnOnce(&str) -> std::io::Result<Option<credentials::Saved>>,
+) -> Option<bool> {
+    if settings.summary_engine.as_deref() != Some(preset) {
+        return None;
+    }
+    let chosen = engine(settings, preset).ok()?;
+    if chosen.on_this_pc() || chosen.base() != base_url {
+        return None;
+    }
+    // A failed read is unknown. A key for another host is no key for this address.
+    Some(
+        chosen
+            .key_using(read)
+            .ok()?
+            .is_some_and(|saved| Some(saved.host) == host(base_url)),
+    )
+}
+
+fn engine_views(settings: &Settings) -> Result<Vec<EngineView>, String> {
     presets()
         .map(|p| {
             let engine = engine(settings, &p.id)?;
-            // A key saved for another host is no key for this engine (R12).
-            let key_saved = if with_key_status && settings.summary_engine.as_ref() == Some(&p.id) {
-                engine
-                    .key_using(&mut read)
-                    .ok()
-                    .map(|key| key.is_some_and(|saved| Some(saved.host) == host(&engine.base)))
-            } else {
-                None
-            };
             let chosen = settings
                 .summary_auto
                 .get(&p.id)
@@ -299,7 +317,6 @@ fn engine_views(
                 base_url: engine.base,
                 model: engine.model,
                 key_needed: p.key == "required",
-                key_saved,
                 key_page_host: p.key_page.as_ref().and_then(|_| host(&p.base_url)),
                 suggested_model: p
                     .key_page
@@ -311,14 +328,11 @@ fn engine_views(
         .collect()
 }
 
-/// R12: every engine, with the one chosen. Only Settings requests a saved key status, never the key.
+/// R12: every engine, with the one chosen. Listing engines never opens the keyring.
 #[tauri::command(async)]
-pub fn summary_engines(
-    state: State<NotesState>,
-    with_key_status: Option<bool>,
-) -> Result<EnginesView, String> {
+pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> {
     let settings = state.settings.lock().unwrap().clone();
-    let engines = engine_views(&settings, with_key_status.unwrap_or(false), read_key)?;
+    let engines = engine_views(&settings)?;
     Ok(EnginesView {
         chosen: settings.summary_engine,
         engines,
@@ -904,44 +918,50 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 
-    // spec: summary R9 R12 R29. Listing engines without Settings, or choosing the bundled program, needs no keyring.
+    // spec: summary R9 R12 R29. Listing engines and changing to local AI never wait for the keyring.
     #[test]
     fn a_missing_keyring_does_not_hide_the_engine_picker() {
         let mut settings = Settings::default();
         let unused =
             |_: &str| -> std::io::Result<Option<Saved>> { panic!("no key lookup expected") };
-        let views = super::engine_views(&settings, true, unused).unwrap();
+        let views = super::engine_views(&settings).unwrap();
         assert!(views.first().unwrap().on_this_pc);
         assert_eq!(views.len(), CONFIG.presets.len() + 1);
         settings.summary_engine = Some("delia".into());
-        super::engine_views(&settings, true, unused).unwrap();
-        assert!(
-            engine(&settings, "delia")
-                .unwrap()
-                .key_using(unused)
-                .unwrap()
-                .is_none()
+        let local = engine(&settings, "delia").unwrap();
+        assert!(local.key_using(unused).unwrap().is_none());
+        assert_eq!(
+            super::key_status(&settings, "delia", local.base(), unused),
+            None
         );
 
         settings.summary_engine = Some("openai".into());
-        super::engine_views(&settings, false, unused).unwrap();
-        let mut reads = Vec::new();
-        let views = super::engine_views(&settings, true, |id| {
-            reads.push(id.to_owned());
+        assert_eq!(super::engine_views(&settings).unwrap().len(), views.len());
+        let cloud = engine(&settings, "openai").unwrap();
+        let base = cloud.base();
+        assert_eq!(super::key_status(&settings, "custom", base, unused), None);
+        assert_eq!(super::key_status(&settings, "openai", "", unused), None);
+        let failed = super::key_status(&settings, "openai", base, |id| {
+            assert_eq!(id, "openai");
             Err(std::io::ErrorKind::PermissionDenied.into())
-        })
-        .unwrap();
-        assert_eq!(reads, ["openai"]);
-        assert_eq!(views.len(), CONFIG.presets.len() + 1);
+        });
+        assert_eq!(failed, None);
         assert_eq!(
-            views.iter().find(|v| v.id == "openai").unwrap().key_saved,
-            None
-        );
-        let views = super::engine_views(&settings, true, |_| Ok(None)).unwrap();
-        assert_eq!(
-            views.iter().find(|v| v.id == "openai").unwrap().key_saved,
+            super::key_status(&settings, "openai", base, |_| Ok(None)),
             Some(false)
         );
+        for (host, expected) in [
+            (super::host(base).unwrap(), true),
+            ("other.example".into(), false),
+        ] {
+            let found = super::key_status(&settings, "openai", base, |_| {
+                Ok(Some(Saved {
+                    host,
+                    key: String::new(),
+                }))
+            });
+            assert_eq!(found, Some(expected));
+        }
     }
 
     // spec: summary R8 R9. No request to an external engine may treat a failed key lookup as an empty store.

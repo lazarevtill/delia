@@ -2590,6 +2590,12 @@ export const S = {
     const es = "No hay ninguna clave guardada.";
     return pick(en, ru, es);
   },
+  summaryKeyReading(): string {
+    const en = "Checking for a saved key…";
+    const ru = "Проверяем, сохранён ли ключ…";
+    const es = "Buscando una clave guardada…";
+    return pick(en, ru, es);
+  },
   summaryKeyUnavailable(): string {
     const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
     const en = linux ? "Delia couldn’t check for a saved key. Make sure your desktop keyring is unlocked." : "Delia couldn’t check for a saved key in Windows Credential Manager.";

@@ -23,6 +23,7 @@
     type EnginesView,
     autoDestination,
     displayedKey,
+    readKeyStatus,
     engineName,
     keepsFields,
     latestRead,
@@ -38,6 +39,7 @@
   let modelField = $state<HTMLInputElement>();
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let retrying = $state.raw<EngineView>();
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
   const hasKeyDraft = $derived(!!chosen && !chosen.onThisPc && key.trim() !== "");
@@ -62,7 +64,8 @@
   });
 
   // The first read and each action's read can overlap; only the latest one is shown.
-  const read = latestRead(() => invoke<EnginesView>("summary_engines", { withKeyStatus: true }));
+  const read = latestRead(() => invoke<EnginesView>("summary_engines"));
+  const status = (preset: string, baseUrl: string) => invoke<boolean | null>("summary_key_status", { preset, baseUrl });
 
   // `keepFields` after a refused action: the address and model typed stay, so they can be corrected.
   async function load(keepFields = false) {
@@ -75,9 +78,12 @@
       // fill them whatever asked for the read, a pause heard meanwhile included.
       const keep = keepsFields(view, answer, keepFields);
       if (view?.chosen !== answer.chosen) {
+        // A refused choice keeps all drafts. A successful change must never carry the key across.
         key = "";
       }
       view = answer;
+      // An unlock prompt may take as long as the user needs. Keep the picker usable.
+      if (chosen) void readKeyStatus(chosen, status);
       if (keep) {
         return;
       }
@@ -90,7 +96,7 @@
   }
 
   // One action at a time; each shows its own result and reads the engines again, so the page shows what is saved.
-  async function act(action: (() => Promise<void>) | null, keepFields = false) {
+  async function act(action: () => Promise<void>, keepFields = false) {
     if (busy) {
       return;
     }
@@ -100,7 +106,7 @@
     check.error = null;
     let refused = false;
     try {
-      await action?.(); // Retry a key status with just the read below, never a save or an engine request.
+      await action();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       refused = true;
@@ -111,12 +117,16 @@
   }
 
   async function retryKey(button: HTMLButtonElement) {
+    const engine = chosen;
+    if (!engine || busy || retrying === engine) return;
     const focused = document.activeElement === button;
     const field = keyField;
-    await act(null, true);
+    retrying = engine;
+    await readKeyStatus(engine, status);
+    if (retrying === engine) retrying = undefined;
     await tick();
     // When Retry disappears, keep keyboard focus by the updated status unless the user moved on.
-    if (focused && !button.isConnected && document.activeElement === document.body && field?.isConnected) {
+    if (focused && chosen === engine && !button.isConnected && document.activeElement === document.body && field?.isConnected) {
       field.focus();
     }
   }
@@ -129,8 +139,10 @@
       return;
     }
     const engine = select.value === "" ? null : select.value;
-    key = ""; // a key typed for one engine is never saved for, or sent to, another
-    void act(() => invoke("summary_engine_choose", { engine })).then(showSaved);
+    void act(async () => {
+      await invoke("summary_engine_choose", { engine });
+      key = ""; // Clear even if reading back the accepted choice fails.
+    }).then(showSaved);
   }
 
   // Saving succeeded even if the check afterwards fails. Never put a saved key back into the field.
@@ -297,11 +309,15 @@
           aria-describedby="summary-key-status"
         />
         <div class="detail key-status">
-          <span id="summary-key-status" role="status" class:error={keyStatus === "unavailable"}>
-            {keyStatus === "unavailable" ? S.summaryKeyUnavailable() : keyStatus === "saved" ? S.summaryKeySaved() : S.summaryKeyNone()}
+          <span id="summary-key-status" role="status" class:error={keyStatus === "unavailable" && retrying !== engine}>
+            {#if keyStatus === "reading" || retrying === engine}
+              {S.summaryKeyReading()}
+            {:else}
+              {keyStatus === "unavailable" ? S.summaryKeyUnavailable() : keyStatus === "saved" ? S.summaryKeySaved() : S.summaryKeyNone()}
+            {/if}
           </span>
           {#if keyStatus === "unavailable"}
-            <button type="button" aria-describedby="summary-key-status" onclick={(e) => retryKey(e.currentTarget)} aria-disabled={busy}>
+            <button type="button" aria-describedby="summary-key-status" onclick={(e) => retryKey(e.currentTarget)} aria-disabled={busy || retrying === engine}>
               {S.setupActionRetry()}
             </button>
           {/if}
