@@ -58,7 +58,7 @@ struct TranscriptView: View {
     private var model: TranscriptModel { runtime.transcription.transcript }
     /// A transcript that disappeared, or whose note is no longer the selection, is being taken down: its geometry is not
     /// the reader's place.
-    private var current: Bool { shown && runtime.library.selection == .note(noteID) }
+    private var current: Bool { shown && scroller.noteID == noteID && scroller.shows(runtime) }
     private var viewport: TranscriptViewport { runtime.viewport }
     var body: some View {
         let names = Dictionary(model.speakers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -71,6 +71,7 @@ struct TranscriptView: View {
                                   play: { [player = runtime.player] in player.playFrom($0) }, choose: { [player = runtime.player] in player.toggleClip($0) },
                                   mark: { [marks = runtime.marks, noteID] in marks.toggle(noteID, $0) },
                                   words: { [viewport = runtime.viewport, revealing] id, frame in
+                                      guard current else { return }
                                       viewport.wordsFrame(id, frame)
                                       // The words of the line being revealed, as laid out now: the match is placed in them (note R26).
                                       if revealing.line == id { revealing.measured = true; DispatchQueue.main.async { placeMatch() } }
@@ -107,7 +108,7 @@ struct TranscriptView: View {
                         .equatable()
                         .id(line.id)
                         .onGeometryChange(for: RowMeasure.self) { RowMeasure(frame: $0.frame(in: .named("transcript")), generation: generation, opened: openGeneration) } action: {
-                            viewport.rowFrame(line.id, $0.frame)
+                            if current { viewport.rowFrame(line.id, $0.frame) }
                         }
                         // Outside the measured frame, so the reader's place in a line stays when it comes to start a paragraph.
                         .padding(.top, index == 0 ? 0 : start == .turn ? 14 : start == .paragraph ? 8 : 2)
@@ -118,45 +119,47 @@ struct TranscriptView: View {
             .background(ScrollViewProbe(scroller: scroller))
             .coordinateSpace(name: "transcript")
             .onGeometryChange(for: ContentMeasure.self) { ContentMeasure(height: $0.size.height, opened: openGeneration) } action: {
-                if current { viewport.viewport(viewport.visible, contentHeight: $0.height) }
+                if current { viewport.viewport(viewport.visible, contentHeight: $0.height); publishAnchor() }
             }
         }
-        .onScrollGeometryChange(for: CGRect.self) { unobscured($0.visibleRect, top: $0.contentInsets.top) } action: { _, rect in
-            scroller.seen(rect.minY)
+        .onScrollGeometryChange(for: ScrollMeasure.self) {
+            ScrollMeasure(rect: unobscured($0.visibleRect, top: $0.contentInsets.top), height: $0.containerSize.height)
+        } action: { _, measure in
             guard current else { return }
-            wire() // the view reporting geometry is the one on screen
+            let rect = measure.rect
+            scroller.seen(rect.minY)
+            // Open Speaker insights take at most half the transcript's height (insights R2).
+            if runtime.ui.transcriptHeight != measure.height { runtime.ui.transcriptHeight = measure.height }
             if let target = scroller.target, abs(rect.minY - target) <= 1 { viewport.applied(at: rect.minY); scroller.target = nil }
             viewport.viewport(rect, contentHeight: viewport.contentHeight); publishAnchor()
         }
-        // The transcript's height, which open Speaker insights over it take at most half of (insights R2).
-        .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { [ui = runtime.ui] _, height in
-            if current { ui.transcriptHeight = height }
-        }
         // A new transcript, as Transcribe Again's, whose ids can stand for other times, forgets the place kept for the switch.
         .onChange(of: model.followRevision) {
+            guard current else { return }
             held.place = nil; revealing.line = nil // a reveal still open gives way to this restore (note R26)
             if runtime.ui.merged?.note == noteID { runtime.ui.merged = nil } // its speakers are gone (note R19)
             if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
             viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
         }
-        .onChange(of: rows.ids) {
-            viewport.lines(lines)
-            // A line chosen for a clip that leaves the transcript, as one edited down to a filler, is no longer chosen (playback R4).
-            if runtime.player.noteID == noteID { runtime.player.keepClip(Set(rows.ids)) }
-        }
-        // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
-        // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
-        // stack moves the reader's row only then. Every frame, from the layout before, is dropped now too, so the rows the new
-        // layout measures before the restore, the reader's own among them, are the restore's, and it never goes by the lazy
-        // stack's own estimate of the content to where no row is drawn. With no row shown now, the place from before stays.
-        .onChange(of: runtime.appSettings.value.hideFillers) {
-            if let first = viewport.firstVisibleID {
-                // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
-                held.place = (viewport.followsLive, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
+        .onChange(of: DisplayChange(ids: rows.ids, hide: runtime.appSettings.value.hideFillers)) { old, new in
+            guard current else { return }
+            // Read the place before pruning. A row that goes gives the next one its top, and comes
+            // back at its own top if the switch hid every row (fillers R2).
+            if old.hide != new.hide, let first = viewport.firstVisibleID {
+                let frame = new.ids.contains(first) ? viewport.frames[first] : nil
+                held.place = (viewport.followsLive, first, frame.map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
-            guard let place = held.place else { return }
-            if current { viewport.relaidOut() }
-            DispatchQueue.main.async { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaid: true) }
+            if old.ids != new.ids {
+                viewport.lines(lines)
+                // A line chosen for a clip that leaves the transcript is no longer chosen (playback R4).
+                if runtime.player.noteID == noteID { runtime.player.keepClip(Set(new.ids)) }
+            }
+            guard old.hide != new.hide else { return }
+            viewport.relaidOut()
+            // The lazy stack moves the row after layout. An intervening edit or replacement forgets this place.
+            DispatchQueue.main.async {
+                if let place = held.place { restorePlace(atBottom: place.atBottom, first: place.first, offset: place.offset, relaid: true) }
+            }
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
@@ -175,8 +178,12 @@ struct TranscriptView: View {
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
         .onChange(of: find.revealRequests) { DispatchQueue.main.async { revealMatch() } }
-        .onDisappear { shown = false; scroller.noteID = nil; scroller.landed = { _, _ in }; runtime.ui.openEdits["line " + noteID] = nil }
+        .onDisappear {
+            if viewport.owner === scroller { runtime.ui.openEdits["line " + noteID] = nil }
+            shown = false; scroller.cancel(); scroller.noteID = nil; scroller.landed = { _, _ in }
+        }
         .onChange(of: noteID) { old, _ in
+            guard viewport.owner === scroller else { return }
             runtime.ui.openEdits["line " + old] = nil; naming = nil; editingLine = nil; held.place = nil; scroller.noteID = noteID
             viewport.open(noteID, lines: lines)
         }
@@ -323,7 +330,10 @@ struct TranscriptView: View {
         /// The note of the view this scroller belongs to, while that view shows; nil once it goes.
         var noteID: String?
         /// That view is the one shown: it shows and its note is the selection.
-        func shows(_ runtime: AppRuntime) -> Bool { noteID.map { runtime.library.selection == .note($0) } ?? false }
+        func shows(_ runtime: AppRuntime) -> Bool {
+            guard let noteID, runtime.viewport.owner === self, runtime.viewport.noteID == noteID else { return false }
+            return runtime.library.selection == .note(noteID)
+        }
         #if DEBUG
         init() { transcriptScrollerMade?(self) }
         #endif
@@ -378,6 +388,8 @@ struct TranscriptView: View {
     }
     /// A row's frame plus the restore and open generations, so a restore or an open re-measures unchanged rows too.
     private struct RowMeasure: Equatable { var frame: CGRect; var generation: Int; var opened: Int }
+    private struct ScrollMeasure: Equatable { var rect: CGRect; var height: CGFloat }
+    private struct DisplayChange: Equatable { var ids: [String]; var hide: Bool }
     /// The content's height plus the open generation, so an open measures it again.
     private struct ContentMeasure: Equatable { var height: CGFloat; var opened: Int }
     /// The viewport asks this view's scroller and hears where its scrolls stop, and the place a restore settles at is published,
@@ -385,6 +397,8 @@ struct TranscriptView: View {
     /// from the scroller when called, so none keeps the view, its scroller or the runtime, or answers for a note it left.
     private func wire() {
         let viewport = viewport, scroller = scroller
+        viewport.dropScrolls()
+        viewport.owner = scroller
         viewport.scroll = { [weak scroller] in scroller?.request($0) }; viewport.dropScrolls = { [weak scroller] in scroller?.cancel() }
         scroller.landed = { [weak scroller, weak runtime = runtime] asked, y in
             if let scroller, let runtime, scroller.shows(runtime) { runtime.viewport.landed(asked: asked, at: y) }

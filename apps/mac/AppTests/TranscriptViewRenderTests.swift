@@ -82,7 +82,7 @@ import Testing
     note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
     note.body.lines = (0..<40).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: "Line \($0)") }
     try await store.save(note)
-    runtime.transcription.select(note)
+    await runtime.library.select(note.header.id)
     let model = runtime.transcription.transcript, viewport = runtime.viewport
     let window = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 320, height: 240)
     defer { window.close() }
@@ -141,6 +141,29 @@ import Testing
     viewport.open("other", lines: []); viewport.open(note.header.id, lines: model.lines)
     try await until { viewport.frames["l0"] != nil && viewport.contentHeight > 240 }
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
+}
+
+// spec: recording R34. The inspector and its replacement can briefly show the same note. The outgoing
+// view still lays out during the transition and must never write its measurements to the new one.
+@MainActor @Test(.timeLimit(.minutes(1))) func theNewTranscriptOwnsTheRowsWhenBothViewsShowTheSameNote() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), store = runtime.recording.store
+    var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+    note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+    note.body.lines = (0..<40).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: "Line \($0)") }
+    try await store.save(note)
+    await runtime.library.select(note.header.id)
+    let v = runtime.viewport
+    let old = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 320, height: 240)
+    defer { old.close() }
+    try await until { v.frames["l0"] != nil }
+    let incoming = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 680, height: 400)
+    defer { incoming.close() }
+    try await until { (v.frames["l0"]?.width ?? 0) > 500 }
+    try await settle()
+    old.setContentSize(NSSize(width: 285, height: 350))
+    try await settle()
+    #expect((v.frames["l0"]?.width ?? 0) > 500)
 }
 
 // spec: insights R2: a click on the whole title opens and folds it; a ready note with lines has Speaker insights over its transcript, folded until opened; opened, each speaker
@@ -1211,6 +1234,19 @@ private func noon(_ day: Int) -> Date {
         let added = NoteLine(id: "live-1", speaker: "me", startMs: 200_000, endMs: 200_400, text: "a live line")
         model.apply(.append([added], model.speakers), stamp: stamp, wasAtBottom: runtime.transcription.atBottom, anchor: runtime.transcription.anchor)
         #expect(model.follow == followAction(wasAtBottom: false, anchor: settled, lines: model.lines), "the live line keeps the settled place")
+    }
+
+    // spec: recording R34. The last row can measure after the final scroll event. The next live line must
+    // see the same bottom state as Jump to live, even if there is no further change to the visible rect.
+    @Test(.timeLimit(.minutes(1))) func measuringTheLastRowPublishesTheBottomToLiveFollow() async throws {
+        let (runtime, window, _, dir) = try await page(300, at: 150)
+        defer { window.close(); try? FileManager.default.removeItem(at: dir.root) }
+        let viewport = runtime.viewport, rect = viewport.visible
+        try #require(!viewport.followsLive && !runtime.transcription.atBottom)
+        viewport.rowFrame("l299", CGRect(x: 0, y: rect.maxY - 40, width: rect.width, height: 40))
+        #expect(viewport.followsLive && runtime.transcription.atBottom)
+        viewport.rowFrame("l299", CGRect(x: 0, y: rect.maxY + 10, width: rect.width, height: 40))
+        #expect(!viewport.followsLive && !runtime.transcription.atBottom)
     }
 
     // spec: fillers R2 recording R34: hiding filler words with the reader far down a very long line of them near the end keeps,

@@ -263,6 +263,65 @@ import Testing
     #expect(sent == [true, false, true, false, true, false])
 }
 
+// spec: recording R34 fillers R2. Lazy rows arrive out of order and can disappear without a scroll.
+@MainActor @Test func measuredRowsFollowTheVisibleTranscriptThroughReplacement() {
+    let v = TranscriptViewport()
+    let lines = (0..<12).map { NoteLine(id: "r\($0)", speaker: "me", startMs: Int64(1000 * $0), endMs: Int64(1000 * $0 + 700), text: "x") }
+    func frame(_ y: Int, height: Int = 30) -> CGRect { CGRect(x: 0, y: y, width: 200, height: height) }
+    v.open("n", lines: lines)
+    v.viewport(frame(204, height: 120), contentHeight: 480)
+    for i in [9, 5, 1, 10, 6, 0, 3] { v.rowFrame(lines[i].id, frame(i * 40)) }
+    #expect(v.firstVisibleID == "r5")
+    #expect(v.estimatedY("r2") == 80 && v.estimatedY("r11") == 440)
+    // A tall earlier measurement can overlap several rows until the next layout settles.
+    v.rowFrame("r1", frame(40, height: 400))
+    #expect(v.firstVisibleID == "r5")
+    v.rowFrame("r1", frame(40))
+    v.lines(lines.filter { $0.id != "r5" })
+    #expect(v.frames["r5"] == nil && v.firstVisibleID == "r6")
+    v.lines([])
+    #expect(v.frames.isEmpty && v.firstVisibleID == nil)
+    v.lines(Array(lines.reversed()))
+    v.rowFrame("r11", frame(0))
+    v.rowFrame("r1", frame(300))
+    #expect(v.estimatedY("r6") == 150)
+    v.relaidOut()
+    #expect(v.frames.isEmpty && v.estimatedY("r6") == 200)
+}
+
+// spec: recording R34. A narrower column wraps earlier lines. An old row can cover the new top edge
+// even though the lazy stack no longer draws it.
+@MainActor @Test func resizingTheTranscriptLeavesOnlyTheNewColumnsRows() {
+    let v = TranscriptViewport()
+    let lines = (0..<200).map { NoteLine(id: "r\($0)", speaker: "me", startMs: Int64($0 * 1000), endMs: Int64($0 * 1000 + 900), text: "x") }
+    v.open("n", lines: lines)
+    for i in 100..<160 { v.rowFrame(lines[i].id, CGRect(x: 0, y: i * 40, width: 400, height: 36)) }
+    v.viewport(CGRect(x: 0, y: 6010, width: 400, height: 400), contentHeight: 8000)
+    #expect(v.firstVisibleID == "r150")
+    let narrow = CGRect(x: 0, y: 6010, width: 200, height: 400)
+    v.viewport(narrow, contentHeight: 12000)
+    v.rowFrame("r100", CGRect(x: 0, y: 5980, width: 200, height: 78))
+    v.rowFrame("r101", CGRect(x: 0, y: 6060, width: 200, height: 78))
+    #expect(v.firstVisibleID == "r100")
+    #expect(v.anchor == ViewportAnchor(timeMs: 100_000, offset: 30))
+    v.viewport(narrow, contentHeight: 12000)
+    #expect(v.anchor == ViewportAnchor(timeMs: 100_000, offset: 30))
+}
+
+// spec: recording R34. A note switch can precede a queued scroll's turn on the main queue.
+@MainActor @Test func switchingNotesCancelsTheLastScrollEvenWithoutANewAnchor() {
+    let v = TranscriptViewport(), line = NoteLine(id: "l", speaker: "me", startMs: 0, endMs: 1000, text: "x")
+    var queued: CGFloat?
+    v.scroll = { queued = $0 }
+    v.dropScrolls = { queued = nil }
+    v.open("a", lines: [line])
+    v.restore(.bottom, lines: [line])
+    #expect(queued != nil)
+    v.open("b", lines: [line])
+    #expect(queued == nil)
+    #expect(v.pending == nil && !v.requestedBottom)
+}
+
 // spec: recording R34: the viewport keeps the first visible line's time and pixel offset across a replacement
 @MainActor @Test func viewportAnchorsByTimeAndOffsetAndFollowsOnlyFromTheBottom() {
     let v = TranscriptViewport()
