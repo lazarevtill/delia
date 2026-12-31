@@ -104,13 +104,13 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 72)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 87)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: summary R1 R2 R15
     def test_a_written_commitment_has_no_transcript_time(self):
         notes = list(bench.requests({}, "notes"))
-        self.assertEqual(len(notes), 6)
+        self.assertEqual(len(notes), 21)
         case, _, _, user = next(r for r in notes if r[0]["scenario"] == "typed" and r[0]["language"] == "en")
         self.assertEqual(user, "Title: Materials\n\nMy notes:\n  Ana will send the budget on Friday.")
         answer = "- [ ] Ana will send the budget on Friday"
@@ -126,6 +126,27 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(bench.misses(mixed, "actions", answer + "\n" + second.replace(" (1:28)", ""), "stop"))
         candidate = next(bench.requests({"actions": "Trial instructions"}, "notes"))
         self.assertTrue(candidate[2].startswith(bench.SUMMARY["prompt"]["followUps"][0]["system"]))
+
+    # spec: summary R1 R15. An observation isn't a task, with or without a transcript.
+    def test_notes_with_no_commitment_do_not_create_an_assignment(self):
+        for language, reply in (("en", "No tasks were agreed."), ("ru", "Задач нет."), ("es", "No hay tareas.")):
+            cases = {case["scenario"]: (case, text) for case, _, _, text in bench.requests({}, "notes")
+                     if case["language"] == language}
+            idle, text = cases["observation"]
+            self.assertNotIn("Transcript:", text)
+            self.assertIn("My notes:", text)
+            self.assertFalse(bench.misses(idle, "actions", reply, "stop"))
+            self.assertTrue(bench.misses(idle, "actions", "- [ ] " + idle["myNotes"], "stop"))
+            for name in ("declined", "reassigned", "undated", "single"):
+                case, user = cases["aside-" + name]
+                self.assertIn("Transcript:", user)
+                self.assertIn(idle["myNotes"], user)
+                self.assertEqual(len(case["tasks"]), {"declined": 0, "single": 2}.get(name, 1))
+        reassigned = next(c for c, *_ in bench.requests({}, "notes")
+                          if c["language"] == "en" and c["scenario"] == "aside-reassigned")
+        right = "- [ ] Kit checks the map by Tuesday (1:03:09)"
+        self.assertFalse(bench.misses(reassigned, "actions", right, "stop"))
+        self.assertTrue(bench.misses(reassigned, "actions", right + "\n- [ ] Check final costs", "stop"))
 
     # spec: summary R15
     def test_owners_are_whole_names_in_the_input_and_answer(self):

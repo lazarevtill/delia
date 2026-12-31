@@ -77,6 +77,11 @@
       "reject": {"unknown": ["\\d+\\s*(euros|€)"]}
     }
   ],
+  "observations": {
+    "en": "Costs are provisional.",
+    "ru": "Суммы предварительные.",
+    "es": "Precios provisionales."
+  },
   "notes": [
     {
       "language": "en", "scenario": "typed", "title": "Materials",

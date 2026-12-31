@@ -113,11 +113,12 @@ general summary and action list instructions. Scoring rejects unsupported transc
   Tasks without dates should stay undated. The report names each scenario.
 - `languages` asks for an action list from the declines and reassignments in each of the two other languages,
   12 requests per round. Checks include the translated weekday and the absence of the old owner and deadline.
-- `notes` checks six task lists, with commitments in typed notes alone or beside a separate spoken task. A time
-  from the transcript belongs only to the spoken task.
+- `notes` checks 21 task lists. Six have commitments in typed notes alone or beside a separate spoken task.
+  A time from the transcript belongs only to the spoken task. The other 15 add a background fact such as
+  “Costs are provisional.” on its own or alongside a call. It must never create a new task.
 - `combined` asks two questions in one message, over the same pairs in both orders, 12 requests per round.
   One needs a time and two sources. Another has just one answer and should say which information is missing.
-- `all` runs the union, 72 requests per round.
+- `all` runs the union, 87 requests per round.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed

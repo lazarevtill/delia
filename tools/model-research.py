@@ -155,6 +155,18 @@ def different_languages():
             yield translated
 
 
+def written_cases():
+    yield from STUDY["notes"]
+    # Keep the same owners, deadlines and cancellations when an unrelated fact is written down.
+    for case in STUDY["followups"] + STUDY["scenarios"]:
+        note = STUDY["observations"][case["language"]]
+        scenario = case.get("scenario", "single")
+        yield dict(case, myNotes=note, scenario="aside-" + scenario)
+        if scenario == "declined":
+            # Keep the same no-task checks with only the title and the observation.
+            yield dict(case, myNotes=note, people=[], lines=[], summary="", scenario="observation")
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
@@ -180,10 +192,12 @@ def requests(profile=None, suite="standard"):
                 for task, question in questions.items():
                     yield (dict(case, transcriptCall=position, expect=expect), task, system,
                            names["question"] + ": " + question + "\n\n" + blocks)
-    for group in ("followups", "notes"):
-        if suite in (group, "all"):
-            for case in STUDY[group]:
-                yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+    if suite in ("followups", "all"):
+        for case in STUDY["followups"]:
+            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+    if suite in ("notes", "all"):
+        for case in written_cases():
+            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
     if suite in ("languages", "all"):
         for case in different_languages():
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
@@ -265,7 +279,7 @@ def writing_problems(case, task, text):
                 yield "citation: time for an untimed note"
         elif not any(re.findall(r"\(((?:\d+:)?\d+:\d\d)\)", item) == [action["time"]] for item in matching):
             yield "citation: missing task time for " + action["words"][0]
-    if case.get("scenario") == "undated" and re.search(r"\d", re.sub(r"\((?:\d+:)?\d+:\d\d\)", "", text)):
+    if case.get("scenario") in ("undated", "aside-undated") and re.search(r"\d", re.sub(r"\((?:\d+:)?\d+:\d\d\)", "", text)):
         yield "content: date without support"
     if unsupported_time(case, text):
         yield "citation: unsupported time"
