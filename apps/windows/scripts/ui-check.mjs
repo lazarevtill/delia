@@ -112,7 +112,8 @@ if (assistants) {
     && document.querySelector('${nav}')?.getAttribute("aria-current") === "page"
     && document.querySelector("main h1") === document.activeElement
     && document.querySelector("main .access-status") !== null
-    && document.querySelectorAll("main .apps > li").length === 5
+    && document.querySelectorAll("main .apps > li").length === 6
+    && document.querySelector("#mcp-other")?.closest("li")?.querySelectorAll("button").length === 1
     && document.querySelector("main input[role=switch]")?.disabled === false`;
   if (firstRun) {
     await until(

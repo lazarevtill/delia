@@ -8,6 +8,7 @@ struct AiAppsSection: View {
     static let id = "ai-apps"
     let apps: AiApps
     let work: SettingsWork
+    var scroller: ScrollViewProxy?
     var body: some View {
         Section(S.mcpHeading()) {
             VStack(alignment: .leading, spacing: 5) {
@@ -31,7 +32,9 @@ struct AiAppsSection: View {
             } else if !apps.helperReady {
                 Text(S.mcpHelperMissing()).fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(apps.rows, id: \.id) { AiAppRow(apps: apps, client: $0) }
+                ForEach(apps.rows, id: \.id) { client in
+                    AiAppRow(apps: apps, client: client, scroller: scroller).id(client.id)
+                }
             }
         }
         .onAppear { apps.refresh() }
@@ -41,6 +44,8 @@ struct AiAppsSection: View {
 private struct AiAppRow: View {
     let apps: AiApps
     let client: AiClient
+    let scroller: ScrollViewProxy?
+    @State private var visible = false
     private var name: String { aiAppName(client.id) }
     private var outcome: AiAppOutcome? { apps.outcomes[client.id] }
     private var running: Bool { apps.running.contains(client.id) }
@@ -54,6 +59,7 @@ private struct AiAppRow: View {
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
         case .copied:
+            if client.kind == .copy { return S.mcpPasteOther() }
             if client.kind == .prompt { return S.mcpPasteChat(name) }
             return client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal()
         case .copiedEntry: return S.mcpManual()
@@ -67,6 +73,7 @@ private struct AiAppRow: View {
                 HStack { title; Spacer(); actions }
                 VStack(alignment: .leading, spacing: 6) { title; actions }
             }
+            if client.kind == .copy { line(S.mcpOtherHint()) }
             if let message { line(message) }
             if !running {
                 if client.kind == .command && (outcome == .notFound || outcome == .failed || outcome == .slow || outcome == .removed) {
@@ -86,8 +93,16 @@ private struct AiAppRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(apps.switchingOff)
+        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
         .onChange(of: message) { _, text in
-            if let text { apps.announce(text) }
+            guard let text else { return }
+            apps.announce(text)
+            // Reveal the next step after the row grows, unless the user already scrolled away.
+            guard !running, visible, let scroller else { return }
+            Task {
+                await Task.yield()
+                if visible, message == text { scroller.scrollTo(client.id) }
+            }
         }
     }
     private var title: some View {
@@ -99,10 +114,18 @@ private struct AiAppRow: View {
     private var actions: some View {
         HStack {
             if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
-            Button(S.mcpConnect()) { apps.connect(client.id) }
-                .accessibilityLabel(S.mcpConnectLabel(name))
-            Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
-                .accessibilityLabel(S.mcpCopyLabel(name))
+            if client.kind == .copy {
+                Button(S.mcpCopyEntry()) { apps.copySetup(client.id) }
+                    .accessibilityLabel(S.mcpCopyEntryLabel(name))
+                    .accessibilityHint(apps.on ? S.mcpOtherHint() : S.mcpSetupEnablesAccess())
+            } else {
+                Button(S.mcpConnect()) { apps.connect(client.id) }
+                    .accessibilityLabel(S.mcpConnectLabel(name))
+                    .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
+                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
+                    .accessibilityLabel(S.mcpCopyLabel(name))
+                    .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
+            }
         }
         .disabled(running)
     }

@@ -62,7 +62,7 @@ struct SettingsPage: View {
             WebhookSection(runtime: runtime)
             SummariesSection(runtime: runtime, drafts: summaryDrafts)
             TemplatesSection(runtime: runtime)
-            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork).id(AiAppsSection.id)
+            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork, scroller: scroller).id(AiAppsSection.id)
             FillersSection(runtime: runtime)
             VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
             CollectionsSection(collections: runtime.collections, templates: runtime.templates)

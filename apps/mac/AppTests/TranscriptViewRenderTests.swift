@@ -46,6 +46,34 @@ import Testing
     return window
 }
 
+// spec: mcp R1. Starting with the last Copy button at the foot of a short window must still show
+// its next step. The pasteboard and installed-app checks are stand-ins.
+@MainActor @Test(.timeLimit(.minutes(1))) func otherAppsShowsWhereToPasteInAShortWindow() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir), apps = runtime.aiApps
+    apps.helperAvailable = { _ in true }; apps.onReadOnlyVolume = { _ in false }
+    apps.appURL = { _ in nil }; apps.isProgram = { _ in false }
+    apps.copy = { _ in true }; apps.announce = { _ in }
+    let window = show(ScrollViewReader { proxy in
+        Form {
+            AiAppsSection(apps: apps, work: runtime.settingsWork, scroller: proxy)
+            Color.clear.frame(height: 240)
+        }.formStyle(.grouped)
+    }, width: 480, height: 420)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    let copy = S.mcpCopyEntryLabel(S.mcpAppOther())
+    func visible(_ text: String) -> Bool {
+        accessibilityFrames(window) { $0.label == text || $0.value == text }.contains { !$0.isEmpty && window.frame.contains($0) }
+    }
+    try await until { scrollToAccessibilityElement(window, label: copy) }
+    try await until { visible(copy) }
+    #expect(pressAccessibilityElement(window, label: copy))
+    try await until { apps.outcomes["other-mcp"] == .copied }
+    try await settle()
+    #expect(visible(copy) && visible(S.mcpPasteOther()))
+}
+
 // spec: recording R34: a rendered transcript measures its lazy rows and re-measures them for a restore
 @MainActor @Test(.timeLimit(.minutes(1))) func renderedTranscriptMeasuresItsLazyRows() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

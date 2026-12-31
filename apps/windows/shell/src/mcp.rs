@@ -74,7 +74,7 @@ struct Client {
     before: Vec<String>,
     #[serde(default)]
     arguments: Vec<String>,
-    /// The URL scheme a link or copy app registers, by which it is found.
+    /// The URL scheme a named app registers, by which it is found.
     #[serde(default)]
     scheme: Option<String>,
     #[serde(default)]
@@ -449,6 +449,7 @@ fn app_name(id: &str) -> String {
         "claude-desktop" => s::mcp_app_claude_desktop(),
         "cursor" => s::mcp_app_cursor(),
         "vscode" => s::mcp_app_vscode(),
+        "other-mcp" => s::mcp_app_other(),
         other => other.to_string(),
     }
 }
@@ -990,7 +991,11 @@ mod tests {
                     assert!(client.scheme.is_some() && client.encoding.is_some());
                     assert!(client.link.as_deref().is_some_and(|l| l.contains("{0}")));
                 }
-                Kind::Copy => assert!(client.scheme.is_some(), "{}", client.id),
+                Kind::Copy => {
+                    assert_eq!(client.id, "other-mcp");
+                    assert!(client.scheme.is_none() && client.program.is_none());
+                    assert!(client.link.is_none() && client.arguments.is_empty());
+                }
             }
         }
     }

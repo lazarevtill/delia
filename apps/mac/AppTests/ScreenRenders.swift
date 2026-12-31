@@ -625,7 +625,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
 }
 
 // Settings › AI apps for a person to look at (mcp R1), opt-in with `DELIA_SCREENS` as above, on its own runtime and on the
-// held steps, so nothing runs, opens or is copied: as it starts, the switch on with the five apps; with Claude Code and Cursor found
+// held steps, so nothing runs, opens or is copied: as it starts, the switch on with the five named apps and Other apps; with Claude Code and Cursor found
 // first, Connect's line on each and Claude's draft and manual entry; Codex not found, with Choose…; retry after an add
 // fails; a missing helper; and a Delia opened from a disk image.
 @MainActor @Test(.timeLimit(.minutes(3))) func renderTheScreensOfAiAppsForAPersonToLookAt() async throws {

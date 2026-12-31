@@ -35,7 +35,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 // spec: mcp R1
 @Test func aPathWithSpacesQuotesAndCyrillicSurvivesEverySetupText() throws {
     let config = try aiAppsConfig(), helper = #"/Applications/My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#
-    #expect(config.clients.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode"])
+    #expect(config.clients.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "other-mcp"])
     for id in ["claude-code", "codex"] {
         let row = try client(config, id), text = setupText(row, helper: helper)
         #expect(shellWords(text) == row.copy.split(separator: " ").map { $0 == "{0}" ? helper : String($0) }, "\(id)")
@@ -159,6 +159,23 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 }
 
 // MARK: The flows
+
+// spec: mcp R1. Other apps accepts a settings entry only. It cannot launch an app or enable access through Connect.
+@MainActor @Test func otherAppsGetsTheHelperInJSONWithoutOpeningAClient() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, id = "other-mcp"
+    apps.refresh()
+    let row = try client(apps.config, id)
+    #expect(row.kind == .copy && !apps.found.contains(id))
+    #expect(installLink(row, helper: bench.helper) == nil)
+    await apps.connect(id).value
+    #expect(!apps.on && bench.opened.isEmpty && bench.copied.isEmpty)
+    await apps.copySetup(id).value
+    #expect(apps.on && apps.outcomes[id] == .copied && bench.opened.isEmpty)
+    #expect(bench.copied.count == 1)
+    let text = try #require(bench.copied.first)
+    #expect(try command(text, ["mcpServers", "delia"]) == bench.helper)
+}
 
 /// A temporary folder with fake programs in it, and Settings › AI apps over a data folder there, every outside step a
 /// fake: no app installed, no shell, links, Finder, the pasteboard and the open panel held, and `folders` only the bench's
@@ -717,9 +734,9 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.lib, "codex", bench.records("codex.log"))
     bench.apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
-    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode"])
+    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "other-mcp"])
     bench.apps.refresh()
-    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode"])
+    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode", "other-mcp"])
     #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
 }
 

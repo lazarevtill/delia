@@ -104,6 +104,11 @@
         "payload": "{\"name\": \"delia\", \"type\": \"stdio\", \"command\": {0}}",
         "encoding": "percent",
         "copy": "{\"servers\": {\"delia\": {\"type\": \"stdio\", \"command\": {0}}}}"
+      },
+      {
+        "id": "other-mcp",
+        "kind": "copy",
+        "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
       }
     ]
   }

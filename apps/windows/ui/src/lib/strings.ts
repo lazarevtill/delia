@@ -1539,9 +1539,9 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpCopyEntryLabel(a0: string): string {
-    const en = "Copy the settings entry for {0}";
-    const ru = "Скопировать запись для настроек {0}";
-    const es = "Copiar la entrada de configuración para {0}";
+    const en = "Copy JSON for {0}";
+    const ru = "Скопировать JSON · {0}";
+    const es = "Copiar JSON para {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpManual(): string {
@@ -1674,6 +1674,24 @@ export const S = {
     const en = "VS Code";
     const ru = "VS Code";
     const es = "VS Code";
+    return pick(en, ru, es);
+  },
+  mcpAppOther(): string {
+    const en = "Other apps";
+    const ru = "Другие приложения";
+    const es = "Otras aplicaciones";
+    return pick(en, ru, es);
+  },
+  mcpOtherHint(): string {
+    const en = "For apps that accept mcpServers JSON.";
+    const ru = "Для приложений, которые принимают JSON с разделом mcpServers.";
+    const es = "Para aplicaciones que aceptan JSON con la sección mcpServers.";
+    return pick(en, ru, es);
+  },
+  mcpPasteOther(): string {
+    const en = "Add Delia to the app’s MCP settings alongside any existing servers.";
+    const ru = "Добавьте Delia в настройки MCP приложения, сохранив остальные серверы.";
+    const es = "Añade Delia a la configuración de MCP de la aplicación y conserva los demás servidores.";
     return pick(en, ru, es);
   },
   peopleHeading(): string {

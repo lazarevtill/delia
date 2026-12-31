@@ -23,9 +23,9 @@ struct AiAppsConfig: Decodable, Sendable {
     var clients: [AiClient]
 }
 
-/// One AI app: a `command` Delia runs, a `link` it opens, or a draft prompt the user reviews. `{0}` in each text is the helper.
+/// A command, an install link, a draft the user reviews or a settings entry to copy. `{0}` in each text is the helper.
 struct AiClient: Decodable, Sendable {
-    enum Kind: String, Decodable, Sendable { case command, prompt, link }
+    enum Kind: String, Decodable, Sendable { case command, prompt, link, copy }
     enum Encoding: String, Decodable, Sendable { case base64, percent }
     let id: String
     let kind: Kind
@@ -110,6 +110,7 @@ func aiAppName(_ id: String) -> String {
     case "claude-desktop": S.mcpAppClaudeDesktop()
     case "cursor": S.mcpAppCursor()
     case "vscode": S.mcpAppVscode()
+    case "other-mcp": S.mcpAppOther()
     default: id
     }
 }
@@ -242,7 +243,7 @@ func aiAppName(_ id: String) -> String {
     // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
     // An ordinary Connect never removes a working entry. Only an explicit Replace after an add failed may do that.
     @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
-        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
+        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy,
               !replace || (client.kind == .command && client.before != nil && outcomes[id] == .failed && failedProgram[id] != nil) else { return Task {} }
         running.insert(id)
         let saving = quitWaits(), token = revocation

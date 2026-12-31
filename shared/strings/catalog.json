@@ -2478,9 +2478,9 @@
       ]
     },
     "mcp.copy-entry-label": {
-      "en": "Copy the settings entry for {0}",
-      "ru": "Скопировать запись для настроек {0}",
-      "es": "Copiar la entrada de configuración para {0}",
+      "en": "Copy JSON for {0}",
+      "ru": "Скопировать JSON · {0}",
+      "es": "Copiar JSON para {0}",
       "platforms": [
         "windows",
         "mac"
@@ -2758,6 +2758,33 @@
       "platforms": [
         "mac",
         "windows"
+      ]
+    },
+    "mcp.app.other": {
+      "en": "Other apps",
+      "ru": "Другие приложения",
+      "es": "Otras aplicaciones",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.other-hint": {
+      "en": "For apps that accept mcpServers JSON.",
+      "ru": "Для приложений, которые принимают JSON с разделом mcpServers.",
+      "es": "Para aplicaciones que aceptan JSON con la sección mcpServers.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.paste-other": {
+      "en": "Add Delia to the app’s MCP settings alongside any existing servers.",
+      "ru": "Добавьте Delia в настройки MCP приложения, сохранив остальные серверы.",
+      "es": "Añade Delia a la configuración de MCP de la aplicación y conserva los demás servidores.",
+      "platforms": [
+        "windows",
+        "mac"
       ]
     },
     "people.heading": {

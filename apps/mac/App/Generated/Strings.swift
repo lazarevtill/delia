@@ -1314,9 +1314,9 @@ enum S {
     }
 
     static func mcpCopyEntryLabel(_ a0: String) -> String {
-        let en = "Copy the settings entry for {0}"
-        let ru = "Скопировать запись для настроек {0}"
-        let es = "Copiar la entrada de configuración para {0}"
+        let en = "Copy JSON for {0}"
+        let ru = "Скопировать JSON · {0}"
+        let es = "Copiar JSON para {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -1513,6 +1513,27 @@ enum S {
         let en = "VS Code"
         let ru = "VS Code"
         let es = "VS Code"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppOther() -> String {
+        let en = "Other apps"
+        let ru = "Другие приложения"
+        let es = "Otras aplicaciones"
+        return pick(en, ru, es)
+    }
+
+    static func mcpOtherHint() -> String {
+        let en = "For apps that accept mcpServers JSON."
+        let ru = "Для приложений, которые принимают JSON с разделом mcpServers."
+        let es = "Para aplicaciones que aceptan JSON con la sección mcpServers."
+        return pick(en, ru, es)
+    }
+
+    static func mcpPasteOther() -> String {
+        let en = "Add Delia to the app’s MCP settings alongside any existing servers."
+        let ru = "Добавьте Delia в настройки MCP приложения, сохранив остальные серверы."
+        let es = "Añade Delia a la configuración de MCP de la aplicación y conserva los demás servidores."
         return pick(en, ru, es)
     }
 

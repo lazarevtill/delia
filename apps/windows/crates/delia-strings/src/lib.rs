@@ -1813,9 +1813,9 @@ pub mod s {
     }
 
     pub fn mcp_copy_entry_label(a0: &str) -> String {
-        let en = "Copy the settings entry for {0}";
-        let ru = "Скопировать запись для настроек {0}";
-        let es = "Copiar la entrada de configuración para {0}";
+        let en = "Copy JSON for {0}";
+        let ru = "Скопировать JSON · {0}";
+        let es = "Copiar JSON para {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1970,6 +1970,27 @@ pub mod s {
         let en = "VS Code";
         let ru = "VS Code";
         let es = "VS Code";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_other() -> String {
+        let en = "Other apps";
+        let ru = "Другие приложения";
+        let es = "Otras aplicaciones";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_other_hint() -> String {
+        let en = "For apps that accept mcpServers JSON.";
+        let ru = "Для приложений, которые принимают JSON с разделом mcpServers.";
+        let es = "Para aplicaciones que aceptan JSON con la sección mcpServers.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_paste_other() -> String {
+        let en = "Add Delia to the app’s MCP settings alongside any existing servers.";
+        let ru = "Добавьте Delia в настройки MCP приложения, сохранив остальные серверы.";
+        let es = "Añade Delia a la configuración de MCP de la aplicación y conserva los demás servidores.";
         pick(en, ru, es).to_string()
     }
 

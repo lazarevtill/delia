@@ -33,6 +33,7 @@ export function appName(id: string): string {
     "claude-desktop": S.mcpAppClaudeDesktop,
     cursor: S.mcpAppCursor,
     vscode: S.mcpAppVscode,
+    "other-mcp": S.mcpAppOther,
   };
   return names[id]?.() ?? id;
 }
@@ -61,6 +62,7 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
 
 /** Where a copied text goes: a terminal for a command, a chat for a request, the app's own settings for an entry. */
 export function pasteLine(row: AppRow): string {
+  if (row.id === "other-mcp") return S.mcpPasteOther();
   if (row.kind === "prompt") {
     return S.mcpPasteChat(appName(row.id));
   }

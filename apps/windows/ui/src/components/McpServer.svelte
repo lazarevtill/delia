@@ -22,14 +22,23 @@
 
   onMount(() => { void actions.refresh(); });
 
-  // When a recovery action goes away, keep the keyboard in its row. Leave a user who moved on alone.
-  async function recover(event: MouseEvent, work: Promise<void>) {
+  // A message can appear just below the window. Reveal it without stealing focus or
+  // pulling someone who scrolled away or moved to another action back to this row.
+  async function showResult(event: MouseEvent, work: Promise<void>) {
     const button = event.currentTarget as HTMLButtonElement;
-    const focused = button === document.activeElement;
-    const first = button.closest("li")?.querySelector<HTMLButtonElement>(".row button");
+    const before = document.activeElement;
+    const row = button.closest("li");
     await work;
     await tick();
-    if (focused && !button.isConnected && document.activeElement === document.body) first?.focus();
+    if (!row?.isConnected) return;
+    const lostFocus = before === button && !button.isConnected && document.activeElement === document.body;
+    if (!lostFocus && document.activeElement !== before) return;
+    if (lostFocus) row.querySelector<HTMLButtonElement>(".row button")?.focus({ preventScroll: true });
+    const bounds = row.getBoundingClientRect();
+    if (bounds.top < innerHeight && bounds.bottom > 0) {
+      const result = state.error ? document.getElementById("mcp-error") : row;
+      result?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
 </script>
 
@@ -55,7 +64,7 @@
 <p id="mcp-provider">{S.mcpProvider()}</p>
 <p id="mcp-revoke">{S.mcpRevokeDetail()}</p>
 {#if state.error}
-  <p class="error" role="alert">{state.error}</p>
+  <p class="error" role="alert" id="mcp-error">{state.error}</p>
   {#if !state.known}
     <button type="button" onclick={() => actions.refresh()}>{S.setupActionRetry()}</button>
   {/if}
@@ -76,6 +85,7 @@
       {@const outcome = state.outcomes[row.id]}
       {@const message = setupMessage(row, action, outcome)}
       {@const detail = state.on === true ? undefined : "mcp-enables"}
+      {@const other = row.id === "other-mcp"}
       <li>
         <div class="row">
           <span class="name">{name}{#if row.found}<span class="detected">{S.mcpDetected()}</span>{/if}</span>
@@ -86,18 +96,19 @@
                 aria-label={S.mcpConnectLabel(name)}
                 aria-describedby={detail}
                 aria-disabled={!!action}
-                onclick={() => actions.connect(row)}>{S.mcpConnect()}</button
+                onclick={(event) => showResult(event, actions.connect(row))}>{S.mcpConnect()}</button
               >
             {/if}
             <button
               type="button"
-              aria-label={S.mcpCopyLabel(name)}
-              aria-describedby={detail}
+              aria-label={other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
+              aria-describedby={other ? (detail ? detail + " mcp-other" : "mcp-other") : detail}
               aria-disabled={!!action}
-              onclick={() => actions.copy(row)}>{S.mcpCopy()}</button
+              onclick={(event) => showResult(event, actions.copy(row))}>{other ? S.mcpCopyEntry() : S.mcpCopy()}</button
             >
           </div>
         </div>
+        {#if other}<p class="line" id="mcp-other">{S.mcpOtherHint()}</p>{/if}
         <div role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
         </div>
@@ -108,7 +119,7 @@
             aria-label={S.mcpReplaceLabel(name)}
             aria-describedby={"replace-" + row.id}
             aria-disabled={!!action}
-            onclick={(event) => recover(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
+            onclick={(event) => showResult(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
           >
         {/if}
         {#if row.kind === "command" && (outcome === "notFound" || outcome === "failed" || outcome === "slow" || outcome === "removed")}
@@ -117,14 +128,14 @@
             aria-label={S.mcpChooseLabel(name)}
             aria-describedby={detail}
             aria-disabled={!!action}
-            onclick={(event) => recover(event, actions.connect(row, true))}>{S.mcpChoose()}</button
+            onclick={(event) => showResult(event, actions.connect(row, true))}>{S.mcpChoose()}</button
           >
         {:else if row.kind === "prompt" && row.entry && outcome}
           <button
             type="button"
             aria-label={S.mcpCopyEntryLabel(name)}
             aria-disabled={!!action}
-            onclick={(event) => recover(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
+            onclick={(event) => showResult(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
           >
         {/if}
       </li>

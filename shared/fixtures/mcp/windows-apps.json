@@ -57,6 +57,10 @@
       "id": "vscode",
       "copy": "{\"servers\": {\"delia\": {\"type\": \"stdio\", \"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}",
       "link": "vscode:mcp/install?%7B%22name%22%3A%20%22delia%22%2C%20%22type%22%3A%20%22stdio%22%2C%20%22command%22%3A%20%22C%3A%5C%5CUsers%5C%5CAna%20Ruiz%5C%5CAppData%5C%5CLocal%5C%5CDelia%5C%5Cdelia-mcp.exe%22%7D"
+    },
+    {
+      "id": "other-mcp",
+      "copy": "{\"mcpServers\": {\"delia\": {\"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}"
     }
   ],
   "search": [

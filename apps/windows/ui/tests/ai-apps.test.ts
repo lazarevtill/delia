@@ -80,6 +80,22 @@ function assistants() {
   return { state, row, calls, saved, io, actions };
 }
 
+// spec: mcp R1. A generic entry needs no installed app, picker, terminal or deep link.
+test("Other apps only copies JSON on a click and explains where it goes", async () => {
+  const { state, calls, saved, actions } = assistants();
+  const row: AppRow = { id: "other-mcp", kind: "copy", found: false, copy: "settings entry" };
+  await actions.refresh();
+  await actions.connect(row);
+  assert.deepEqual(saved, []);
+  assert.deepEqual(calls, []);
+  await actions.copy(row);
+  assert.deepEqual(saved, [true]);
+  assert.deepEqual(calls, [row.copy]);
+  assert.equal(state.outcomes[row.id], "copied");
+  assert.equal(appName(row.id), S.mcpAppOther());
+  assert.equal(pasteLine(row), S.mcpPasteOther());
+});
+
 // spec: mcp R1
 test("Off wins over a pending Connect or Copy, even when a new page has refreshed", async () => {
   for (const copy of [false, true]) {
