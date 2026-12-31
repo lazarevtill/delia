@@ -524,7 +524,7 @@ private struct TrayLabel: View {
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in runtime.recording.didWake() }
         })
-        Task {
+        Task { [self] in
             // The UI check's new folder holds nothing to recover, and its runtime recovers and sweeps nothing.
             do { if !synthetic { try await runtime.recording.launch() } }
             catch {

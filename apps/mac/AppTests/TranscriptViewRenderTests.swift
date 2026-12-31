@@ -137,10 +137,13 @@ import Testing
     let model = runtime.transcription.transcript, viewport = runtime.viewport
     let window = show(TranscriptView(runtime: runtime, noteID: note.header.id), width: 320, height: 240)
     defer { window.close() }
-    try await until { viewport.frames["l0"] != nil && viewport.contentHeight > 240 }
+    try await until { viewport.frames["l0"] != nil && viewport.contentHeight > 240 && viewport.visible.height > 0 }
+    let clip = viewport.visible
     viewport.open("other", lines: []); viewport.open(note.header.id, lines: model.lines)
     try await until { viewport.frames["l0"] != nil && viewport.contentHeight > 240 }
+    try await settle()
     #expect(viewport.frames["l0"] != nil && viewport.contentHeight > 240)
+    #expect(clip.height > 0 && viewport.visible == clip, "a window of the same size still reports its clip after an open")
 }
 
 // spec: recording R34. The inspector and its replacement can briefly show the same note. The outgoing
@@ -521,6 +524,34 @@ private func noon(_ day: Int) -> Date {
 /// The tests that put the cursor in a field of a note page, one at a time: the test process has no key window, and SwiftUI
 /// places a cursor asked for in only one of its windows at once, as the app has one main window.
 @MainActor @Suite(.serialized) struct FocusedPageTests {
+    // spec: recording R34. A new main window opens directly on the selected note. Its inspector
+    // can finish its first layout before appearing, and must restore without a resize or a scroll.
+    @Test(.timeLimit(.minutes(1))) func openingTheWindowOnANoteRestoresTheInspectorWithoutInput() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try summaryRuntime(dir), store = runtime.recording.store
+        runtime.appSettings.keep { $0.welcomed = true }
+        var note = try await store.create(startMs: 1000, title: "t", startLocal: "2026-11-06 10:00", status: .ready)
+        note.header.recorded = [.microphone]; note.header.endMs = 42000
+        note.body.speakers = [NoteSpeaker(id: "me", name: "Me", color: 0, isMe: true)]
+        note.body.lines = (0..<81).map { NoteLine(id: "l\($0)", speaker: "me", startMs: Int64($0 * 500), endMs: Int64($0 * 500 + 400), text: "Line \($0)") }
+        try await store.save(note)
+        await runtime.library.reload()
+        await runtime.library.select(note.header.id)
+        let viewport = runtime.viewport
+        runtime.ui.showTranscript = true
+        viewport.keep(note.header.id, at: note.body.lines[2])
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = makeMainWindow(NSHostingView(rootView: MainWindow(runtime: runtime, library: runtime.library)))
+        defer { window.close() }
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+        NSApp.finishLaunching()
+        try await until { viewport.frames["l2"] != nil }
+        try await settle()
+        #expect(viewport.visible.height > 0)
+        #expect(viewport.pending == nil && viewport.requestedY == nil)
+        #expect(viewport.firstVisibleID == "l2")
+    }
+
     // spec: note R12 R16: the note page takes the new draft's cursor mark when it shows that note, hydrating the editor is
     // not typing, and what is typed is saved, also when the page goes away
     @Test(.timeLimit(.minutes(1))) func notePageTakesTheCursorMarkAndRecordsOnlyTyping() async throws {

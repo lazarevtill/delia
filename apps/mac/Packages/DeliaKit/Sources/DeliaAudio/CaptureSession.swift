@@ -443,7 +443,7 @@ public actor CaptureSession {
             // The watchdog runs on its own task, outside the transition gate; it only reports, the worker stays reserved.
             let watch = Task {
                 do { try await Task.sleep(for: .milliseconds(watchdog)) } catch { return }
-                await self.lookupOverdue(number)
+                self.lookupOverdue(number)
             }
             let back = await withCheckedContinuation { continuation in
                 Thread.detachNewThread { continuation.resume(returning: present(preferred)) }

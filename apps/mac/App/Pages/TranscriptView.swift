@@ -52,6 +52,7 @@ struct TranscriptView: View {
     /// Between this view's appearance and its disappearance: a window can briefly hold both the inline and the
     /// inspector transcript, and the one taken down reports geometry that is not the reader's place.
     @State private var shown = false
+    @State private var attached = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -116,14 +117,14 @@ struct TranscriptView: View {
                 if model.lines.isEmpty { Text(S.notesNoSpeech()).foregroundStyle(.secondary) }
             }
             .padding()
-            .background(ScrollViewProbe(scroller: scroller))
+            .background(ScrollViewProbe(scroller: scroller, attached: $attached))
             .coordinateSpace(name: "transcript")
             .onGeometryChange(for: ContentMeasure.self) { ContentMeasure(height: $0.size.height, opened: openGeneration) } action: {
                 if current { viewport.viewport(viewport.visible, contentHeight: $0.height); publishAnchor() }
             }
         }
         .onScrollGeometryChange(for: ScrollMeasure.self) {
-            ScrollMeasure(rect: unobscured($0.visibleRect, top: $0.contentInsets.top), height: $0.containerSize.height)
+            ScrollMeasure(rect: unobscured($0.visibleRect, top: $0.contentInsets.top), height: $0.containerSize.height, opened: openGeneration)
         } action: { _, measure in
             guard current else { return }
             let rect = measure.rect
@@ -172,8 +173,13 @@ struct TranscriptView: View {
         }
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
         // match only for a find no view has shown yet (note R26).
-        .onAppear {
-            shown = true; scroller.noteID = noteID; wire(); viewport.open(noteID, lines: lines)
+        .onAppear { shown = true }
+        // SwiftUI can briefly make an inline transcript while measuring an inspector. That
+        // view appears and disappears without ever acquiring a window. It must not take the
+        // scroller or the reader's place from the transcript that actually reached the window.
+        .onChange(of: shown && attached, initial: true) {
+            guard shown && attached else { return }
+            scroller.noteID = noteID; wire(); viewport.open(noteID, lines: lines)
             DispatchQueue.main.async { if find.revealRequests != find.servedReveal { revealMatch() } }
         }
         // After the layout this change brings, as the find bar showing, so the view's geometry is the one the reader sees.
@@ -378,17 +384,33 @@ struct TranscriptView: View {
     /// An empty view inside the scroll content that hands its enclosing AppKit scroll view to the scroller.
     private struct ScrollViewProbe: NSViewRepresentable {
         let scroller: Scroller
-        func makeNSView(context: Context) -> Probe { let probe = Probe(); probe.scroller = scroller; return probe }
+        @Binding var attached: Bool
+        func makeNSView(context: Context) -> Probe {
+            let probe = Probe()
+            probe.scroller = scroller
+            probe.attached = $attached
+            return probe
+        }
         func updateNSView(_ probe: Probe, context: Context) { probe.scroller = scroller; probe.report() }
         final class Probe: NSView {
             weak var scroller: Scroller?
+            var attached: Binding<Bool>?
             override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); report() }
-            func report() { if let found = enclosingScrollView { scroller?.view = found } }
+            func report() {
+                guard let found = enclosingScrollView, window != nil else { return }
+                scroller?.view = found
+                guard attached?.wrappedValue != true else { return }
+                DispatchQueue.main.async { [weak self] in
+                    if let self, window != nil, scroller?.view != nil { attached?.wrappedValue = true }
+                }
+            }
         }
     }
     /// A row's frame plus the restore and open generations, so a restore or an open re-measures unchanged rows too.
     private struct RowMeasure: Equatable { var frame: CGRect; var generation: Int; var opened: Int }
-    private struct ScrollMeasure: Equatable { var rect: CGRect; var height: CGFloat }
+    // The first geometry can arrive before onAppear installs this scroller. Report the same
+    // clip again after an open, just as we do for the rows and the height.
+    private struct ScrollMeasure: Equatable { var rect: CGRect; var height: CGFloat; var opened: Int }
     private struct DisplayChange: Equatable { var ids: [String]; var hide: Bool }
     /// The content's height plus the open generation, so an open measures it again.
     private struct ContentMeasure: Equatable { var height: CGFloat; var opened: Int }
