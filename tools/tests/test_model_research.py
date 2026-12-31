@@ -28,7 +28,7 @@ class ModelResearch(unittest.TestCase):
                 self.assertTrue(baseline.startswith(prompt["system"] + "\n\n"))
                 self.assertNotEqual(system, baseline)
                 self.assertEqual(system.rsplit("\n\n", 1)[1], baseline.rsplit("\n\n", 1)[1])
-            elif task in ("question", "unknown", "fromSummary"):
+            elif task in ("question", "unknown", "fromSummary", "both", "partial"):
                 self.assertEqual(system, bench.config("ask")["sourcesSystem"])
                 self.assertNotEqual(system, baseline)
             else:
@@ -78,8 +78,55 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 54)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 72)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
+
+    # spec: summary R1 R2 R15
+    def test_a_written_commitment_has_no_transcript_time(self):
+        notes = list(bench.requests({}, "notes"))
+        self.assertEqual(len(notes), 6)
+        case, _, _, user = next(r for r in notes if r[0]["scenario"] == "typed" and r[0]["language"] == "en")
+        self.assertEqual(user, "Title: Materials\n\nMy notes:\n  Ana will send the budget on Friday.")
+        answer = "- [ ] Ana will send the budget on Friday"
+        self.assertFalse(bench.misses(case, "actions", answer, "stop"))
+        for stamp in (" (12:05)", " 12:05", " (0:00)"):
+            self.assertTrue(bench.misses(case, "actions", answer + stamp, "stop"))
+        mixed, _, _, content = next(r for r in notes if r[0]["scenario"] == "mixed" and r[0]["language"] == "en")
+        self.assertIn("Agenda:\nSupplies\n\nMy notes:", content)
+        self.assertNotIn("Summary:", content)
+        second = "- [ ] Dan orders paper (1:28)"
+        self.assertFalse(bench.misses(mixed, "actions", answer + "\n" + second, "stop"))
+        self.assertTrue(bench.misses(mixed, "actions", answer + " (1:28)\n" + second, "stop"))
+        self.assertTrue(bench.misses(mixed, "actions", answer + "\n" + second.replace(" (1:28)", ""), "stop"))
+        candidate = next(bench.requests({"actions": "Trial instructions"}, "notes"))
+        self.assertTrue(candidate[2].startswith(bench.SUMMARY["prompt"]["followUps"][0]["system"]))
+
+    # spec: ask R8
+    def test_a_two_part_question_needs_both_sources_or_a_partial_answer(self):
+        entries = list(bench.requests({}, "combined"))
+        self.assertEqual(len(entries), 12)
+        for case, task, _, content in entries:
+            self.assertIn(case["question"], content)
+            if case["language"] != "en":
+                continue
+            one = case["transcriptCall"]
+            venue = f"On Saturday they meet at the library (6:05) [{one}]."
+            seats = f"The Sunday room holds 42 people [{3-one}]."
+            if task == "both":
+                self.assertIn(case["fromSummary"], content)
+                self.assertFalse(bench.misses(case, task, venue + " " + seats, "stop"))
+                for answer in (venue, seats, venue + " The room holds 42 people.", venue + " " + seats.replace(str(3-one) + "]", "7]"),
+                               f"Library (6:05) [{one}]. No more details [{3-one}]. The room holds 42 people.",
+                               f"The room holds 42 (6:05) [{one}]. The library [{3-one}].",
+                               f"The room holds 42 [{one}]. The library (6:05) [{one}]. Other facts [{3-one}]."):
+                    self.assertTrue(bench.misses(case, task, answer, "stop"))
+            else:
+                self.assertEqual(task, "partial")
+                self.assertIn(case["unknown"], content)
+                self.assertFalse(bench.misses(case, task, venue + " No price was given.", "stop"))
+                for answer in (venue, "No price was given.", venue + " No price except 42 dollars was given.",
+                               venue + " No price except fifty dollars was given."):
+                    self.assertTrue(bench.misses(case, task, answer, "stop"))
 
     # spec: summary R2 R15
     def test_a_different_language_changes_the_instructions_and_expected_words_only(self):
@@ -135,6 +182,8 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(cases["es"][1].endswith(prompt["closing"]))
         self.assertFalse(bench.misses(cases["ru"][0], "unknown", "В заметках отсутствуют сведения о бюджете.", "stop"))
         self.assertFalse(bench.misses(cases["es"][0], "unknown", "En ninguna de las notas aparece el importe.", "stop"))
+        self.assertTrue(bench.misses(cases["ru"][0], "unknown", "Больше пятидесяти не платили, ровно пятьдесят рублей.", "stop"))
+        self.assertTrue(bench.misses(cases["es"][0], "unknown", "No más de cincuenta euros.", "stop"))
         self.assertFalse(bench.misses(cases["ru"][0], "actions",
                          "- [ ] Игорь закажет стенды к среде (1:15)\n- [ ] Анна разошлёт схему до пятницы (3:12)", "stop"))
         self.assertTrue(bench.misses(cases["es"][0], "summary",

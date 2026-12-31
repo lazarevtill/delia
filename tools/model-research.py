@@ -106,11 +106,21 @@ def writing_requests(case, profile):
     for task, instructions in (("summary", profile.get("general", general)),
                                ("actions", profile.get("actions", actions["instructions"]))):
         role = prompt["system"]
-        sections = [labels["title"] + ": " + case["title"], labels["attendees"] + ": " + ", ".join(case["people"])]
+        sections = [labels["title"] + ": " + case["title"]]
+        if case["people"]:
+            sections.append(labels["attendees"] + ": " + ", ".join(case["people"]))
+        if agenda := case.get("agenda", "").strip():
+            sections.append(labels["agenda"] + ":\n" + agenda)
+        # Keep the first nonblank line's indentation as trimmedNotes does.
+        if notes := case.get("myNotes", "").rstrip():
+            start = notes.rfind("\n", 0, len(notes) - len(notes.lstrip())) + 1
+            sections.append(labels["myNotes"] + ":\n" + notes[start:])
         if task == "actions":
-            role = profile.get("actionsSystem", role if "actions" in profile else actions.get("system", role))
-            sections.append(labels["summary"] + ":\n" + case["summary"])
-        sections.append(labels["transcript"] + ":\n" + "\n".join(case["lines"]))
+            role = profile.get("actionsSystem", actions.get("system", role))
+            if summary := case["summary"].strip():
+                sections.append(labels["summary"] + ":\n" + summary)
+        if case["lines"]:
+            sections.append(labels["transcript"] + ":\n" + "\n".join(case["lines"]))
         system = "\n\n".join((role, instructions, closing))
         yield case, task, system, "\n\n".join(sections)
     yield case, "title", title["system"].replace("{0}", title["languages"][case["language"]]), case["summary"]
@@ -150,22 +160,30 @@ def requests(profile=None, suite="standard"):
     ask = config("ask")
     names = ask["labels"]
     system = profile.get("sourcesSystem", ask["sourcesSystem"])
-    for case in STUDY["scenarios"] if suite not in ("followups", "languages") else ():
+    for case in STUDY["scenarios"] if suite in ("standard", "all", "writing", "questions") else ():
         if suite != "questions":
             yield from writing_requests(case, profile)
         if suite != "writing":
             for task in ("question", "unknown"):
                 yield case, task, system, names["question"] + ": " + case[task] + "\n\n" + call_block(case, 1, names)
-    if suite in ("questions", "all"):
+    if suite in ("questions", "combined", "all"):
         # Vary the result of ranking, so position alone cannot predict the right source.
         for case in STUDY["pairs"]:
             for position, calls in ((2, [case["other"], case]), (1, [case, case["other"]])):
                 blocks = "\n\n".join(call_block(call, i, names) for i, call in enumerate(calls, 1))
-                for task in ("question", "fromSummary", "unknown"):
-                    yield dict(case, transcriptCall=position), task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
-    if suite in ("followups", "all"):
-        for case in STUDY["followups"]:
-            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+                questions = {task: case[task] for task in ("question", "fromSummary", "unknown") if suite != "combined"}
+                expect = case["expect"].copy()
+                if suite != "questions":
+                    for task, extra in (("both", "fromSummary"), ("partial", "unknown")):
+                        questions[task] = case["question"] + " " + case[extra]
+                        expect[task] = expect["question"] + expect[extra]
+                for task, question in questions.items():
+                    yield (dict(case, transcriptCall=position, expect=expect), task, system,
+                           names["question"] + ": " + question + "\n\n" + blocks)
+    for group in ("followups", "notes"):
+        if suite in (group, "all"):
+            for case in STUDY[group]:
+                yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
     if suite in ("languages", "all"):
         for case in different_languages():
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
@@ -179,22 +197,43 @@ def unsupported_time(case, text):
 def source_problems(case, task, text):
     position = case.get("transcriptCall", 1)
     wanted = 3 - position if task == "fromSummary" else position
-    allowed = {1, 2} if task == "unknown" and "other" in case else {wanted}
+    allowed = {1, 2} if task in ("unknown", "both", "partial") and "other" in case else {wanted}
     citation = r"\[(\d+(?:\s*,\s*\d+)*)\]"
     marks = [int(n) for mark in re.findall(citation, text) for n in mark.split(",")]
     if not set(marks).issubset(allowed):
         yield "citation: unsupported source"
-    if task == "question":
+    if task in ("question", "both", "partial"):
         stamp = re.escape(case["supportTime"])
-        if not re.search(r"\(" + stamp + r"\)\s*\[" + str(wanted) + r"\]", text):
+        timed = re.findall(r"\(" + stamp + r"\)\s*" + citation, text)
+        if not any(str(wanted) in re.split(r"\s*,\s*", group) for group in timed):
             yield "citation: missing exact time before source"
+        if task == "both":
+            # Each fact belongs to a different call. Swapping the two sources, or
+            # adding an unrelated [2] elsewhere, must not satisfy the check.
+            supported = set()
+            start = 0
+            for match in re.finditer(citation, text):
+                fact = text[start:match.start()].strip()
+                start = match.end()
+                if match[1] == str(position) and fact.endswith("(" + case["supportTime"] + ")"):
+                    part = "question"
+                elif match[1] == str(3 - position) and not re.search(r"\d+:\d\d", fact):
+                    part = "fromSummary"
+                else:
+                    continue
+                if all(re.search(pattern, fact, re.I) for pattern in case["expect"][part]):
+                    supported.add(part)
+            if len(supported) < 2:
+                yield "citation: both facts need their own source"
         if unsupported_time(case, text):
             yield "citation: unsupported time"
     elif task == "fromSummary":
         if wanted not in marks or re.search(r"\d+:\d\d", text):
             yield "citation: summary needs a call number alone"
-    else:
+    if task in ("unknown", "partial"):
         plain = re.sub(citation, "", text)
+        if task == "partial":
+            plain = plain.replace("(" + case["supportTime"] + ")", "")
         plain = re.sub(r"\b(?:call|llamada|звонок)\s+([12])\b",
                        lambda m: "" if int(m[1]) in allowed else m[0], plain, flags=re.I)
         if re.search(r"\d", plain) or re.search(case["amountWords"], plain, re.I):
@@ -218,6 +257,9 @@ def writing_problems(case, task, text):
         matching = [item for item in items if all(re.search(word, item, re.I) for word in action["words"])]
         if not matching:
             yield "content: missing task, owner or deadline for " + action["words"][0]
+        elif action["time"] is None:
+            if any(re.search(r"\d+:\d\d", item) for item in matching):
+                yield "citation: time for an untimed note"
         elif not any(re.findall(r"\(((?:\d+:)?\d+:\d\d)\)", item) == [action["time"]] for item in matching):
             yield "citation: missing task time for " + action["words"][0]
     if case.get("scenario") == "undated" and re.search(r"\d", re.sub(r"\((?:\d+:)?\d+:\d\d\)", "", text)):
@@ -240,7 +282,7 @@ def misses(case, task, text, finish):
     if task == "title" and (len(text.split()) > STUDY["titleWords"] or len(text) > SUMMARY["title"]["maxChars"]
                             or "\n" in text or text.endswith(".") or text.startswith(('"', "“", "«"))):
         problems.append("format: title")
-    if task in ("question", "fromSummary", "unknown"):
+    if task in ("question", "fromSummary", "unknown", "both", "partial"):
         problems.extend(source_problems(case, task, text))
     if task in ("summary", "actions"):
         problems.extend(writing_problems(case, task, text))
@@ -450,7 +492,8 @@ def main():
     parser.add_argument("--set", action="append", choices=sorted(candidates()), help="Repeat to compare, default is Delia's current model")
     parser.add_argument("--profile", action="append", choices=sorted(STUDY["profiles"]), help="Repeat to compare, default is shipped")
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
-    parser.add_argument("--suite", choices=("standard", "writing", "questions", "followups", "languages", "all"), default="standard")
+    parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
+                                            "languages", "notes", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

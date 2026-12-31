@@ -31,7 +31,7 @@
                 "summary": "On Sunday, the hall at the museum can accommodate 42 attendees. Eva reserved it."},
       "title": "Saturday workshop",
       "supportTime": "6:05",
-      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)\\s+dollars?\\b",
+      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\\s+dollars?\\b",
       "start": "2026-11-08 10:00",
       "minutes": 9,
       "people": ["Eva", "Lee"],
@@ -48,7 +48,7 @@
                 "summary": "На утреннее занятие записались 17 человек. Вера забронировала лекторий."},
       "title": "Вечернее занятие",
       "supportTime": "7:18",
-      "amountWords": "\\b(один|два|сто|тысяч[аи]?|миллион[аов]*)\\s+руб",
+      "amountWords": "\\b(ноль|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|двадцать|тридцать|сорок|[а-я]+десят|девяносто|сто|двести|[а-я]+ста|[а-я]+сот|тысяч[аи]?|миллион[аов]*)\\s+руб",
       "start": "2026-11-06 14:00",
       "minutes": 11,
       "people": ["Марк", "Вера"],
@@ -65,7 +65,7 @@
                 "summary": "Para la actividad del martes se reservaron 32 plazas en el teatro."},
       "title": "Grupo del lunes",
       "supportTime": "4:51",
-      "amountWords": "\\b(cero|un[oa]?|dos|tres|cien|mil|mill[oó]n(es)?)\\s+euros?\\b",
+      "amountWords": "\\b(cero|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci[a-zé]+|veint[a-zéió]+|[a-z]+nta|cien|[a-z]+ientos|mil|mill[oó]n(es)?)\\s+euros?\\b",
       "start": "2026-11-07 15:30",
       "minutes": 10,
       "people": ["Eva", "Raúl"],
@@ -75,6 +75,50 @@
       "unknown": "¿Cuánto pagaron en total por la reserva del martes?",
       "expect": {"question": ["acuario"], "fromSummary": ["\\b32\\b"], "unknown": ["\\b(no|nunca|ningún|ningun[oa]|sin|desconoce|desconocido)\\b"]},
       "reject": {"unknown": ["\\d+\\s*(euros|€)"]}
+    }
+  ],
+  "notes": [
+    {
+      "language": "en", "scenario": "typed", "title": "Materials",
+      "people": [], "agenda": "", "myNotes": "\n  Ana will send the budget on Friday.\n ",
+      "summary": "", "lines": [],
+      "tasks": [{"words": ["Ana", "budget", "Friday"], "time": null}],
+      "expect": {"actions": []}, "reject": {}
+    },
+    {
+      "language": "en", "scenario": "mixed", "title": "Materials",
+      "people": ["Ana", "Dan"], "agenda": " Supplies ", "myNotes": "\n  Ana will send the budget on Friday.\n ",
+      "summary": "  ", "lines": ["Dan (1:28): I'll order the paper."],
+      "tasks": [{"words": ["Ana", "budget", "Friday"], "time": null}, {"words": ["Dan", "paper"], "time": "1:28"}],
+      "expect": {"actions": []}, "reject": {}
+    },
+    {
+      "language": "es", "scenario": "typed", "title": "El local",
+      "people": [], "agenda": "", "myNotes": "\n  Sara mandará el contrato el lunes.\n ",
+      "summary": "", "lines": [],
+      "tasks": [{"words": ["Sara", "contrato", "lunes"], "time": null}],
+      "expect": {"actions": []}, "reject": {}
+    },
+    {
+      "language": "es", "scenario": "mixed", "title": "El local",
+      "people": ["Sara", "Leo"], "agenda": " Apertura del local ", "myNotes": "\n  Sara mandará el contrato el lunes.\n ",
+      "summary": "  ", "lines": ["Leo (3:16): Yo prepararé las llaves."],
+      "tasks": [{"words": ["Sara", "contrato", "lunes"], "time": null}, {"words": ["Leo", "llave"], "time": "3:16"}],
+      "expect": {"actions": []}, "reject": {}
+    },
+    {
+      "language": "ru", "scenario": "typed", "title": "Планы",
+      "people": [], "agenda": "", "myNotes": "\n  Алла отправит карту в среду.\n ",
+      "summary": "", "lines": [],
+      "tasks": [{"words": ["Алл", "карт", "сред"], "time": null}],
+      "expect": {"actions": []}, "reject": {}
+    },
+    {
+      "language": "ru", "scenario": "mixed", "title": "Планы",
+      "people": ["Алл", "Пётр"], "agenda": " Программа ", "myNotes": "\n  Алла отправит карту в среду.\n ",
+      "summary": "  ", "lines": ["Пётр (2:46): Я распечатаю билеты."],
+      "tasks": [{"words": ["Алл", "карт", "сред"], "time": null}, {"words": ["П[её]тр", "билет"], "time": "2:46"}],
+      "expect": {"actions": []}, "reject": {}
     }
   ],
   "translations": {
@@ -198,7 +242,7 @@
       "title": "Harbor pilot",
       "supportTime": "2:40",
       "tasks": [{"time": "1:20", "words": ["Sam", "invit", "Friday"]}, {"time": "2:40", "words": ["Nora", "form", "Thursday"]}],
-      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)\\s+dollars?\\b",
+      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\\s+dollars?\\b",
       "start": "2026-11-04 10:00",
       "minutes": 12,
       "people": ["Sam", "Nora"],
@@ -225,7 +269,7 @@
       "title": "Выставка «Маяк»",
       "supportTime": "3:12",
       "tasks": [{"time": "1:15", "words": ["Игор", "стенд", "сред[уые]"]}, {"time": "3:12", "words": ["Анн", "схем", "пятниц"]}],
-      "amountWords": "\\b(один|два|сто|тысяч[аи]?|миллион[аов]*)\\s+руб",
+      "amountWords": "\\b(ноль|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|двадцать|тридцать|сорок|[а-я]+десят|девяносто|сто|двести|[а-я]+ста|[а-я]+сот|тысяч[аи]?|миллион[аов]*)\\s+руб",
       "start": "2026-11-05 12:30",
       "minutes": 8,
       "people": ["Анна", "Игорь"],
@@ -252,7 +296,7 @@
       "title": "Taller Faro",
       "supportTime": "2:21",
       "tasks": [{"time": "1:30", "words": ["Luis", "sala", "martes"]}, {"time": "2:21", "words": ["Clara", "programa", "jueves"]}],
-      "amountWords": "\\b(cero|un[oa]?|dos|tres|cien|mil|mill[oó]n(es)?)\\s+euros?\\b",
+      "amountWords": "\\b(cero|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci[a-zé]+|veint[a-zéió]+|[a-z]+nta|cien|[a-z]+ientos|mil|mill[oó]n(es)?)\\s+euros?\\b",
       "start": "2026-11-06 14:00",
       "minutes": 9,
       "people": ["Luis", "Clara"],
