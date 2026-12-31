@@ -11,6 +11,10 @@ SPEC.loader.exec_module(ui)
 
 
 class DesktopUI(unittest.TestCase):
+    def test_each_job_launches_the_binaries_it_built(self):
+        self.assertEqual(ui.binaries(True), ui.APP / "target/debug")
+        self.assertEqual(ui.binaries(False), ui.ROOT / "_prive/linux/target/debug")
+
     # spec: setup R7 R13 R18, summary R30, mcp R1
     def test_only_the_platform_check_and_assistant_invitation_are_left(self):
         with tempfile.TemporaryDirectory() as folder:

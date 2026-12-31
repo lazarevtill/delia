@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -46,18 +47,24 @@ def wait(app, probe, description):
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
-def webview2(app, data):
-    # Only use the port that the runtime wrote to this new disposable profile.
-    active = data / "EBWebView/DevToolsActivePort"
+def binaries(windows):
+    # scripts/check-all.mjs uses the workspace's default, Linux check-all.sh its own CARGO_TARGET_DIR.
+    return (APP / "target" if windows else ROOT / "_prive/linux/target") / "debug"
 
-    def port():
-        if active.is_file():
-            lines = active.read_text(encoding="ascii").splitlines()
-            if len(lines) >= 2 and lines[0].isdigit():
-                return lines[0]
 
-    number = wait(app, port, "the embedded WebView2 profile")
-    subprocess.run(["node", "scripts/ui-check.mjs", "--port", number, "--assistants", "--first-run",
+def webview2(app, data, port):
+    def started():
+        with socket.socket() as client:
+            client.settimeout(1)
+            return client.connect_ex(("127.0.0.1", port)) == 0
+
+    try:
+        wait(app, started, "WebView2")
+    except RuntimeError:
+        for name in ("delia.log", "notes", "EBWebView", "EBWebView/Default"):
+            print(f"Created {name}: {(data / name).exists()}")
+        raise
+    subprocess.run(["node", "scripts/ui-check.mjs", "--port", str(port), "--assistants", "--first-run",
                     "--shot", data / "assistants.png"], cwd=APP, check=True, timeout=90)
 
 
@@ -131,7 +138,7 @@ def main():
     if not windows and not (sys.platform == "linux" and os.environ.get("DBUS_SESSION_BUS_ADDRESS") and os.environ.get("DISPLAY")):
         raise SystemExit("The Linux check needs its own D-Bus session and Xvfb.")
     suffix = ".exe" if windows else ""
-    debug = APP / "target/debug"
+    debug = binaries(windows)
     if not (debug / ("delia-mcp" + suffix)).is_file():
         raise SystemExit("The debug build is missing its MCP helper")
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], ignore_cleanup_errors=windows) as folder:
@@ -139,7 +146,10 @@ def main():
         data = prepare(home)
         env = os.environ.copy()
         if windows:
-            env.update(LOCALAPPDATA=folder, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0")
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            env.update(LOCALAPPDATA=folder, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}")
         else:
             env.update(HOME=folder, XDG_DATA_HOME=folder, XDG_CONFIG_HOME=str(home / "config"),
                        XDG_CACHE_HOME=str(home / "cache"), GDK_BACKEND="x11", WEBKIT_DISABLE_DMABUF_RENDERER="1",
@@ -147,7 +157,7 @@ def main():
         with subprocess.Popen([debug / ("delia" + suffix)], env=env) as app:
             try:
                 if windows:
-                    webview2(app, data)
+                    webview2(app, data, port)
                 else:
                     webkitgtk(app)
                 verify(data)
