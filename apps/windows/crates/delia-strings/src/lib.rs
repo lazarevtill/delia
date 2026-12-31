@@ -1778,9 +1778,9 @@ pub mod s {
     }
 
     pub fn mcp_replace_label(a0: &str) -> String {
-        let en = "Replace the Delia entry in {0}";
+        let en = "Replace entry for Delia in {0}";
         let ru = "Заменить запись Delia в {0}";
-        let es = "Reemplazar la entrada de Delia en {0}";
+        let es = "Reemplazar entrada de Delia en {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1849,14 +1849,14 @@ pub mod s {
 
     pub fn mcp_copy_label(a0: &str) -> String {
         let en = "Copy the setup text for {0}";
-        let ru = "Скопировать текст настройки для {0}";
+        let ru = "Копировать текст настройки для {0}";
         let es = "Copiar el texto de configuración de {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_choose_label(a0: &str) -> String {
         let en = "Choose where {0} is";
-        let ru = "Указать, где находится {0}";
+        let ru = "Выбрать файл приложения {0}";
         let es = "Elegir dónde está {0}";
         fill(pick(en, ru, es), &[a0])
     }

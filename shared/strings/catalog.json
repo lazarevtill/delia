@@ -2433,9 +2433,9 @@
       ]
     },
     "mcp.replace-label": {
-      "en": "Replace the Delia entry in {0}",
+      "en": "Replace entry for Delia in {0}",
       "ru": "Заменить запись Delia в {0}",
-      "es": "Reemplazar la entrada de Delia en {0}",
+      "es": "Reemplazar entrada de Delia en {0}",
       "platforms": [
         "windows",
         "mac"
@@ -2564,7 +2564,7 @@
     },
     "mcp.copy-label": {
       "en": "Copy the setup text for {0}",
-      "ru": "Скопировать текст настройки для {0}",
+      "ru": "Копировать текст настройки для {0}",
       "es": "Copiar el texto de configuración de {0}",
       "platforms": [
         "mac",
@@ -2573,7 +2573,7 @@
     },
     "mcp.choose-label": {
       "en": "Choose where {0} is",
-      "ru": "Указать, где находится {0}",
+      "ru": "Выбрать файл приложения {0}",
       "es": "Elegir dónde está {0}",
       "platforms": [
         "mac",

@@ -2,7 +2,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appName, assistantSetup, connectedLine, pasteLine, setupState, type AppRow, type Connected } from "../src/lib/ai-apps.ts";
-import { S } from "../src/lib/strings.ts";
+import { S, each } from "../src/lib/strings.ts";
+
+// spec: mcp R1. Someone using voice control can start with the text on the button.
+test("every spoken setup action starts with its visible label and identifies its app in each language", () => {
+  const app = S.mcpAppClaudeCode();
+  for (const [visible, spoken] of each(() => [
+    [S.mcpConnect(), S.mcpConnectLabel(app)],
+    [S.mcpCopy(), S.mcpCopyLabel(app)],
+    [S.mcpCopyEntry(), S.mcpCopyEntryLabel(app)],
+    [S.mcpChoose(), S.mcpChooseLabel(app)],
+    [S.mcpReplace(), S.mcpReplaceLabel(app)],
+  ]).flat()) {
+    assert.ok(spoken.startsWith(visible.replace(/…$/, "")), spoken);
+    assert.ok(spoken.includes(app), spoken);
+  }
+});
 
 // spec: mcp R1
 test("each app is named by the catalog, and an unknown one as it is", () => {

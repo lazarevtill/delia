@@ -1509,9 +1509,9 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpReplaceLabel(a0: string): string {
-    const en = "Replace the Delia entry in {0}";
+    const en = "Replace entry for Delia in {0}";
     const ru = "Заменить запись Delia в {0}";
-    const es = "Reemplazar la entrada de Delia en {0}";
+    const es = "Reemplazar entrada de Delia en {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpReplaceWarning(): string {
@@ -1570,13 +1570,13 @@ export const S = {
   },
   mcpCopyLabel(a0: string): string {
     const en = "Copy the setup text for {0}";
-    const ru = "Скопировать текст настройки для {0}";
+    const ru = "Копировать текст настройки для {0}";
     const es = "Copiar el texto de configuración de {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpChooseLabel(a0: string): string {
     const en = "Choose where {0} is";
-    const ru = "Указать, где находится {0}";
+    const ru = "Выбрать файл приложения {0}";
     const es = "Elegir dónde está {0}";
     return fill(pick(en, ru, es), [a0]);
   },

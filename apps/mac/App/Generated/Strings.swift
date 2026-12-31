@@ -1279,9 +1279,9 @@ enum S {
     }
 
     static func mcpReplaceLabel(_ a0: String) -> String {
-        let en = "Replace the Delia entry in {0}"
+        let en = "Replace entry for Delia in {0}"
         let ru = "Заменить запись Delia в {0}"
-        let es = "Reemplazar la entrada de Delia en {0}"
+        let es = "Reemplazar entrada de Delia en {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -1385,14 +1385,14 @@ enum S {
 
     static func mcpCopyLabel(_ a0: String) -> String {
         let en = "Copy the setup text for {0}"
-        let ru = "Скопировать текст настройки для {0}"
+        let ru = "Копировать текст настройки для {0}"
         let es = "Copiar el texto de configuración de {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
     static func mcpChooseLabel(_ a0: String) -> String {
         let en = "Choose where {0} is"
-        let ru = "Указать, где находится {0}"
+        let ru = "Выбрать файл приложения {0}"
         let es = "Elegir dónde está {0}"
         return fill(pick(en, ru, es), [a0])
     }
