@@ -13,6 +13,19 @@ fn shared() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/fixtures")
 }
 
+/// R2: a disabled server returns only the configured refusal, never a call or a successful empty list.
+fn assert_access_off(reply: &str) {
+    let config: Value =
+        serde_json::from_str(include_str!("../../../../../shared/config/mcp.json")).unwrap();
+    let response: Value = serde_json::from_str(reply).unwrap();
+    let result = &response["result"];
+    assert_eq!(result["isError"], true);
+    assert_eq!(
+        result["content"],
+        serde_json::json!([{ "type": "text", "text": config["messages"]["off"] }])
+    );
+}
+
 /// A data folder holding the fixture's notes, summaries and broken summary files, removed on drop.
 struct Data(PathBuf);
 
@@ -210,10 +223,7 @@ fn a_data_folder_that_is_not_there_holds_no_calls_and_is_not_made() {
             r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"list_calls",{meta}}}}}"#
         ))
         .unwrap();
-    assert!(
-        reply.contains("turned off"),
-        "no settings file reads as off: {reply}"
-    );
+    assert_access_off(&reply);
     assert!(!root.exists(), "nothing is created");
 }
 
@@ -237,7 +247,7 @@ fn without_a_data_folder_the_switch_is_off_whatever_the_working_folder_holds() {
             r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"read_call","arguments":{{"id":"1"}},{meta}}}}}"#
         ))
         .unwrap();
-    assert!(reply.contains("turned off"), "{reply}");
+    assert_access_off(&reply);
 }
 
 // spec: mcp R10
