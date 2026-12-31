@@ -543,7 +543,8 @@ final class FakeNotices: Sendable {
         try await waitUntil { rig.published == 2 && island.prompt != drawn }
         island.answerPrompt(record: true, shown: drawn)
         #expect(recorded.isEmpty && island.prompt != nil, "the old Open Delia records nothing")
-        island.answerPrompt(record: true, shown: try #require(island.prompt))
+        let current = try #require(island.prompt)
+        island.answerPrompt(record: true, shown: current)
         #expect(recorded == ["a:\(now + calendarMinute)"] && island.prompt == nil)
     }
 

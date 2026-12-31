@@ -96,8 +96,7 @@ private struct Hello:SpeechEngine {
     let config=try JSONDecoder().decode(CaptureConfig.self,from:JSONSerialization.data(withJSONObject:json))
     let controller=RecordingController(store:store,config:config,name:"test")
     controller.allowed={[.microphone]}
-    var captureReady = false
-    controller.startAllowed = { captureReady }
+    controller.startAllowed = { false }
     controller.record()
     #expect(controller.state == .idle && controller.lastID == nil && controller.notice == .setupWaiting)
     #expect(try await store.list().notes.isEmpty)
@@ -115,7 +114,7 @@ private struct Hello:SpeechEngine {
     // Setup's step asks for the engine; its download is suspended for the whole recording: Record, Stop and the
     // processing save go on.
     await coordinator.models.request("engine");await asked.wait()
-    captureReady = true
+    controller.startAllowed = { true }
     controller.record();await started.wait()
     #expect(controller.state == .recording);#expect(downloads.withLock{$0}==1)
     let id=try #require(controller.lastID)
@@ -146,10 +145,10 @@ private struct Hello:SpeechEngine {
     controller.configure = { _ in await entered.release(); await released.wait() }
     controller.startSession = { _ in openings.withLock { $0 += 1 }; return false }
     controller.didFinishStarting = { Task { await finished.release() } }
-    var allowed = true
-    controller.record(admission: { allowed })
+    let allowed = Shared(true)
+    controller.record(admission: { allowed.value })
     await entered.wait()
-    allowed = false
+    allowed.value = false
     controller.recheckPendingAdmission()
     await released.release(); await finished.wait()
     #expect(controller.state == .idle && controller.lastID == nil)

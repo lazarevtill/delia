@@ -158,8 +158,12 @@ final class FakeTransport: Transport {
     defer { try? FileManager.default.removeItem(at: other) }
     await player.open("m", tracks: half)
     #expect(player.player != nil && player.partial && player.unreadable == nil)
-    #expect((player.player?.currentItem?.asset.duration.seconds ?? 0) >= 6)
-    await player.open("k", tracks: try tracks(["mic.wav"]).1)
+    let asset = try #require(player.player?.currentItem?.asset)
+    let duration = try await asset.load(.duration)
+    #expect(duration.seconds >= 6)
+    let (singleDir, single) = try tracks(["mic.wav"])
+    defer { try? FileManager.default.removeItem(at: singleDir) }
+    await player.open("k", tracks: single)
     #expect(player.player != nil && !player.partial)
     player.close()
 }

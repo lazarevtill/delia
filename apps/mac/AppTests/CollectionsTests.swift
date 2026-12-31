@@ -44,7 +44,7 @@ import Testing
     #expect(await collections.change(.delete(id: "collection-1")).value && collections.of("1") == nil && collections.list.isEmpty)
     // The collections as saved are what a new launch reads.
     let again = try AppRuntime(dir: dir)
-    await again.collections.load().value
+    _ = await again.collections.load().value
     guard case .collections(let saved)? = again.collections.read else { Issue.record("not read"); return }
     #expect(saved.next == 2 && saved.notes["1"] == .some(nil))
     runtime.search.collection = "collection-2"; runtime.search.query = "x"
@@ -60,7 +60,7 @@ import Testing
     try original.write(to: file)
     try FileManager.default.createDirectory(at: URL(filePath: file.path + ".bad/full"), withIntermediateDirectories: true)
     let runtime = try AppRuntime(dir: dir), collections = runtime.collections
-    await collections.load().value
+    _ = await collections.load().value
     #expect(collections.unreadable && collections.read == nil && collections.list.isEmpty)
     #expect(await !collections.change(.add(name: "Sales")).value && collections.message == S.collectionsUnreadable() && collections.unreadable)
     #expect(try Data(contentsOf: file) == original)

@@ -192,7 +192,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         find.announce = { _ in }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
         // The cursor in My notes first, so the field editor that takes it next is the find field's.
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         let field = try #require(window.firstResponder as? NSTextView)
@@ -240,7 +240,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         find.announce = { _ in }
         func matchShown() -> Bool { findMatchShown(runtime) }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { findEditor(window) != nil }
         try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -273,7 +273,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         find.announce = { _ in }
         func matchShown() -> Bool { findMatchShown(runtime) }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { findEditor(window) != nil }
         try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -377,7 +377,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         let viewport = runtime.viewport, find = runtime.ui.find
         find.announce = { _ in }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { findEditor(window) != nil }
         try #require(findEditor(window)).insertText("needle", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -536,7 +536,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         find.announce = { _ in }
         try await until { viewport.frames["l0"] != nil && window.contentView.flatMap(myNotes) != nil }
         #expect(viewport.frames["l300"] == nil, "the row has no frame yet")
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         try #require(window.firstResponder as? NSTextView).insertText("zebra", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -580,7 +580,7 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
             drawn[line].map { $0.shown.unicodeScalars.elementsEqual(words.unicodeScalars) && $0.marks.map(\.range) == ranges } ?? false
         }
         try await until { window.contentView.flatMap(myNotes) != nil }
-        window.makeFirstResponder(try #require(window.contentView.flatMap(myNotes)))
+        try focusMyNotes(window)
         findCommand(runtime)
         try await until { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
         try #require(window.firstResponder as? NSTextView).insertText("plan", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -914,6 +914,11 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
 /// The find field's editor while it has the cursor in `window`, nil while another view has it.
 @MainActor private func findEditor(_ window: NSWindow) -> NSTextView? {
     (window.firstResponder as? NSTextView).flatMap { $0.isFieldEditor && ($0.delegate as? NSTextField)?.placeholderString == S.noteFind() ? $0 : nil }
+}
+
+@MainActor private func focusMyNotes(_ window: NSWindow) throws {
+    let notes = try #require(window.contentView.flatMap(myNotes))
+    #expect(window.makeFirstResponder(notes))
 }
 
 /// My notes' editor: the window's text view that is no field editor.

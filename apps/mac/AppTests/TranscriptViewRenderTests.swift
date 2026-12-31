@@ -478,13 +478,13 @@ private func noon(_ day: Int) -> Date {
     try await until { !texts().contains(S.notesDayToday()) && texts().contains(weekday) }
     #expect(!texts().contains(S.notesDayToday()) && texts().contains(S.notesDayYesterday()) && texts().contains(weekday))
     #expect(weekday != S.notesDayYesterday() && weekday != dayShown("2026-11-07", now: noon(20)), "a weekday, not the date")
-    weak var host = window.contentView
+    let released = { [weak host = window.contentView] in host == nil }
     window.contentView = nil // as `windowWillClose` does
-    try await until { host == nil }
+    try await until(released)
     let before = reads
     NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
     try await settle() // a bounded wait for a read that must not come
-    #expect(host == nil && reads == before, "the list gone, the day's notice reads nothing")
+    #expect(released() && reads == before, "the list gone, the day's notice reads nothing")
 }
 
 // spec: note R7: while a search hides notes, the notes it leaves are grouped again, so two runs of a day that a hidden note parted

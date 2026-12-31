@@ -1643,11 +1643,11 @@ func aRecordWhoseSourcesNeverStartLeavesADraftAndSaysWhy(status: OSStatus) async
     #expect(plain.header.titleOwn == true && plain.header.title.hasPrefix(S.captureTitle("2").prefix(4)))
     let app = try await recorded(controller, meeting: "Zoom")
     #expect(app.header.titleOwn == true && app.header.title.hasPrefix("Zoom"))
-    var title = "Weekly sync"
-    controller.takeEvent = { _, _, now in CalendarEvent(id: "event-1", title: title, startMs: now, endMs: now + 3_600_000, conference: true, attendees: [], agenda: "") }
+    let title = Shared("Weekly sync")
+    controller.takeEvent = { _, _, now in CalendarEvent(id: "event-1", title: title.value, startMs: now, endMs: now + 3_600_000, conference: true, attendees: [], agenda: "") }
     let met = try await recorded(controller)
     #expect(met.header.title == "Weekly sync" && met.header.titleOwn == nil)
-    title = String(repeating: "w", count: 300_000) // more than the note's header holds
+    title.value = String(repeating: "w", count: 300_000) // more than the note's header holds
     let fallback = try await recorded(controller)
     #expect(fallback.header.titleOwn == true && fallback.header.title.count < 100)
 }

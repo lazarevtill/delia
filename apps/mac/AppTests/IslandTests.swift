@@ -125,28 +125,27 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     var hover: [Bool] = []
     let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
     let onNotched = CGPoint(x: 100, y: 100), onPlain = CGPoint(x: 2000, y: 100)
-    var screens = [notched, plain], pointer = onPlain
-    island.screens = { screens }; island.pointer = { pointer }
+    island.screens = { [notched, plain] }; island.pointer = { onPlain }
     island.hoverCardChanged = { hover.append($0) }
     island.showReady(noteID: "a"); #expect(island.phase == .ready(noteID: "a") && island.hasPanel && island.screen?.id == 2)
-    pointer = onNotched
+    island.pointer = { onNotched }
     island.showRecording(RecordingSummary(noteID: "r1", startMs: 0))
     #expect(island.screen?.id == 1) // a new recording chooses again, also over notes-ready's panel
     try await Task.sleep(for: .milliseconds(80))
     #expect(island.recording?.noteID == "r1" && island.hasPanel) // a's hide did not fire into the recording
-    pointer = onPlain
+    island.pointer = { onPlain }
     island.showRecording(RecordingSummary(noteID: "r1", startMs: 0, newestLine: "hi"))
     #expect(island.recording?.newestLine == "hi" && island.screen?.id == 1) // the same recording stays put
     island.screensChanged()
     #expect(island.screen?.id == 1) // its display is still there
-    screens = [plain]
+    island.screens = { [plain] }
     island.screensChanged()
     #expect(island.screen?.id == 2) // its display went away: the pointer's
-    screens = [notched, plain]
+    island.screens = { [notched, plain] }
     island.screensChanged()
     #expect(island.screen?.id == 2)
     island.showReady(noteID: "b"); #expect(island.recording?.noteID == "r1")
-    pointer = onNotched
+    island.pointer = { onNotched }
     island.showRecording(RecordingSummary(noteID: "r2", startMs: 0))
     #expect(island.recording?.noteID == "r2" && island.screen?.id == 1) // a new recording chooses again
     island.hide(); #expect(island.phase == .hidden && !island.hasPanel && !island.visible && island.screen == nil)
@@ -204,11 +203,12 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedLevelReadShowsUnavailableUntilAReadSucceeds() async throws {
     _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
     enum Read { case works, fails, cancelled }
-    var read = Read.works, reads = 0
+    let read = Shared(Read.works)
+    var reads = 0
     let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
     island.levels = {
         reads += 1
-        switch read {
+        switch read.value {
         case .works: return [SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0.5)]
         case .fails: throw CaptureRuleError.invalid
         case .cancelled: throw CancellationError()
@@ -219,20 +219,20 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.visibilityChanged(true)
     try await until { island.sources.count == 1 }
     #expect(island.sources.first?.level == 0.5 && !island.levelsUnavailable)
-    read = .cancelled
+    read.value = .cancelled
     var before = reads
     try await until { reads >= before + 3 }
     #expect(island.sources.count == 1 && !island.levelsUnavailable)
-    read = .fails
+    read.value = .fails
     try await until { island.levelsUnavailable }
     #expect(island.levelsUnavailable && island.sources.isEmpty)
     before = reads
     try await until { reads >= before + 3 }
     #expect(island.levelsUnavailable && island.sources.isEmpty)
-    read = .works
+    read.value = .works
     try await until { !island.levelsUnavailable }
     #expect(!island.levelsUnavailable && island.sources.first?.level == 0.5)
-    read = .fails
+    read.value = .fails
     try await until { island.levelsUnavailable }
     island.hide()
     #expect(!island.levelsUnavailable && island.sources.isEmpty)
@@ -307,8 +307,7 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     var calls: [String] = [], hover: [Bool] = []
     let island = IslandController(presence: presence, actions: IslandActions(open: { calls.append("open \($0 ?? "-")") }, record: { calls.append("record") }),
                                   makeView: { _ in AnyView(Color.clear) })
-    var screens = [plain, notched]
-    island.screens = { screens }; island.pointer = { CGPoint(x: 2000, y: 100) } // on the plain screen
+    island.screens = { [plain, notched] }; island.pointer = { CGPoint(x: 2000, y: 100) } // on the plain screen
     island.hoverCardChanged = { hover.append($0) }
     island.record() // no island yet
     island.keepAtRest(true)
@@ -332,10 +331,10 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(calls == ["record"])
     island.pointerInside(false)
     #expect(!island.hoverCardVisible && !island.mascotVisible && hover == [true, false] && !island.scheduled)
-    screens = [plain] // the lid closes: the menu-bar display has no notch, so the island does not rest there
+    island.screens = { [plain] } // the lid closes: the menu-bar display has no notch, so the island does not rest there
     island.screensChanged()
     #expect(island.phase == .hidden && !island.hasPanel && island.keepsRest)
-    screens = [plain, notched] // the lid opens again
+    island.screens = { [plain, notched] } // the lid opens again
     island.screensChanged()
     #expect(island.phase == .rest && island.hasPanel && island.screen?.id == 1)
     island.keepAtRest(false)

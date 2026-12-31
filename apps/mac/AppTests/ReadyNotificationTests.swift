@@ -166,7 +166,7 @@ import Testing
         // note, so theirs have run by then.
         let bin = dir.root.appending(path: "bin", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: try await store.folder(moved), to: bin.appending(path: moved))
+        try FileManager.default.moveItem(at: try store.folder(moved), to: bin.appending(path: moved))
         runtime.library.noteRemoved(moved)
         click("gone"); click(moved); click(first)
         try await waitUntil { runtime.library.selected?.header.id == first }

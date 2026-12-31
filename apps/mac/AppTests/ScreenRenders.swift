@@ -26,6 +26,10 @@ import Testing
     return try windowImage(window)
 }
 
+@MainActor private func scrolls(_ view: NSView) -> [NSScrollView] {
+    ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls)
+}
+
 @MainActor private func settle(_ turns: Int = 40) async throws {
     for _ in 0..<turns {
         await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
@@ -52,7 +56,6 @@ import Testing
         window.orderFrontRegardless() // a window of the test process, off screen; no input
         try await settle()
         // Settings scrolls in a window that fits the screen; for a person to look at, it is drawn whole.
-        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let whole = scrolls(host).compactMap { $0.documentView?.frame.height }.max() ?? 0
         if settings { window.setContentSize(NSSize(width: 480, height: max(200, host.fittingSize.height, whole) + 24)); try await settle(10) }
         let language = Locale.preferredLanguages.first.map { $0.hasPrefix("en") ? "" : "-" + $0.prefix(2) } ?? ""
@@ -252,7 +255,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     days.library.selection = .page(.notes)
     try await shoot(window(days), "10e-notes-day-headers", to: folder)
     // Three notes chosen, with the bar at the list's foot (note R7), then moved to the Trash under one notice (note R17).
-    await days.collections.change(.add(name: ru ? "Клиенты" : "Clients")).value
+    #expect(await days.collections.change(.add(name: ru ? "Клиенты" : "Clients")).value)
     let chosen = days.library.rows.prefix(3).map(\.id)
     try await shoot(window(days), "10g-notes-chosen", to: folder, before: { days.library.chosen = Set(chosen) })
     try await shoot(window(days), "10h-notes-trashed", to: folder, before: { days.library.undoTrash(); days.library.trash(chosen) })
@@ -522,7 +525,6 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     try await shoot(summaries(), "12i-settings-templates-form", to: folder, settings: true, act: { w in
         #expect(pressAccessibilityElement(w, label: S.summaryTemplatesAdd()))
         try await settle(10)
-        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
         w.setContentSize(NSSize(width: 480, height: whole + 24))
         return []
@@ -562,7 +564,6 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     rest.ui.windowOpen = true // the plan is read only while the window is open
     func window() -> MainWindow { MainWindow(runtime: rest, library: rest.library) }
     func tall(_ w: NSWindow) {
-        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         let whole = w.contentView.map(scrolls)?.compactMap { $0.documentView?.frame.height }.max() ?? 0
         w.setContentSize(NSSize(width: w.contentLayoutRect.width, height: max(700, whole + 60))) // drawn by `shoot` after `act`
     }
@@ -742,7 +743,7 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
                     HStack {
                         Text("Safari   File   Edit   View   History").padding(.leading, 12)
                         Spacer()
-                        (Text(Image(systemName: "wifi")) + Text("   ") + Text(Image(systemName: "battery.75percent")) + Text("   Wed 13:33")).padding(.trailing, 12)
+                        Text("\(Image(systemName: "wifi"))   \(Image(systemName: "battery.75percent"))   Wed 13:33").padding(.trailing, 12)
                     }
                     .font(.system(size: 13)).foregroundStyle(light ? .black : .white)
                     .frame(height: notch.height).background(light ? Color.white.opacity(0.75) : Color.black.opacity(0.45))
