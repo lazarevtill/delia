@@ -249,7 +249,6 @@ pub fn run() {
                 let number = window
                     .try_state::<MainWindow>()
                     .map_or(0, |state| state.windows.last());
-                ask::window_gone(number);
                 shortcuts::window_gone(window.app_handle(), number);
                 if window
                     .try_state::<MainWindow>()
@@ -623,7 +622,18 @@ fn make_window(
             number,
         ))
         .data_directory(state.data.clone())
+        .on_page_load(move |_, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                ask::window_gone(number);
+            }
+        })
         .build()?;
+    // The event can arrive after a replacement was built. Keep the number of this window.
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            ask::window_gone(number);
+        }
+    });
     // Settings in this window may record a new combination (shortcuts R5).
     shortcuts::window_made(app, number);
     #[cfg(windows)]

@@ -24,7 +24,7 @@
   import Markdown from "./Markdown.svelte";
   import SummaryLocal from "./SummaryLocal.svelte";
 
-  type AskPlan = { taken: number; left: number; calls: { id: string; title: string; start: string }[] };
+  type AskPlan = { pageLoad: number; taken: number; left: number; calls: { id: string; title: string; start: string }[] };
   type AskAnswer = { text: string; calls: { id: string; title: string; start: string }[] };
 
   // `read`: briefed from the Meetings page, as the page's read of that number shows the meeting (calendar R16); none
@@ -177,7 +177,7 @@
     if (sending || planning || plan === null || plan.taken === 0 || plannedRead !== read) {
       return;
     }
-    const run = newQuestion();
+    const run = newQuestion(plan.pageLoad);
     // R5: keep the preview the click approved while asking, including during a calendar or engine refresh.
     clearTimeout(timer);
     pending = run;

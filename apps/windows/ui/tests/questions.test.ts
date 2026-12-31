@@ -18,7 +18,7 @@ test("leaving a question waiting for edits sends nothing, even if the save later
   const begin = questions(1, async () => assert.fail("not sent"));
   for (const fail of [false, true]) {
     const saved = deferred<void>();
-    const run = begin();
+    const run = begin(3);
     const got = run.send(saved.promise, async () => assert.fail("page left"));
     await run.cancel();
     if (fail) saved.reject(new Error("the call was moved"));
@@ -37,14 +37,14 @@ test("a closed brief drops its late answer and the next page sends once Cancel r
   });
   const sent = deferred<QuestionTurn>();
   const answer = deferred<string>();
-  const first = begin();
+  const first = begin(3);
   const old = first.send(null, (turn) => {
     sent.resolve(turn);
     return answer.promise;
   });
   const turn = await sent.promise;
   const stopping = first.cancel();
-  const next = begin();
+  const next = begin(3);
   let asked = false;
   const request = next.send(null, async (fresh) => {
     asked = true;
@@ -61,7 +61,7 @@ test("a closed brief drops its late answer and the next page sends once Cancel r
   answer.resolve("previous");
   assert.equal(await old, undefined);
   await next.cancel();
-  assert.deepEqual(stopped, [{ window: 8, number: 1 }]);
+  assert.deepEqual(stopped, [{ window: 8, pageLoad: 3, number: 1 }]);
 });
 
 // spec: ask R3 R6
@@ -69,7 +69,7 @@ test("a cancelled question drops its connection error, a current one reports a f
   const begin = questions(2, async () => {});
   const sent = deferred<void>();
   const reply = deferred<string>();
-  const run = begin();
+  const run = begin(3);
   const pending = run.send(null, () => {
     sent.resolve();
     return reply.promise;
@@ -78,6 +78,6 @@ test("a cancelled question drops its connection error, a current one reports a f
   await run.cancel();
   reply.reject(new Error("closed"));
   assert.equal(await pending, undefined);
-  await assert.rejects(begin().send(Promise.reject(new Error("save")), async () => "no"), /save/);
-  await assert.rejects(begin().send(null, async () => { throw new Error("offline"); }), /offline/);
+  await assert.rejects(begin(3).send(Promise.reject(new Error("save")), async () => "no"), /save/);
+  await assert.rejects(begin(3).send(null, async () => { throw new Error("offline"); }), /offline/);
 });

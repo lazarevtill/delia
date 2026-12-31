@@ -63,25 +63,31 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
 
 /// R3: one question at a time. The window and click numbers carry no call content.
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
 pub struct Turn {
     window: u64,
+    page_load: u64,
     number: u64,
 }
 
 #[derive(Default)]
 struct Questions {
+    window: u64,
+    page_load: u64,
     latest: Option<Turn>,
     active: Option<(Turn, RunMark)>,
 }
 
 impl Questions {
     fn begin(&mut self, turn: Turn, open: bool) -> Result<RunMark, String> {
-        if !open || self.latest.is_some_and(|last| turn <= last) {
+        if !open || turn.page_load != self.page_load || self.latest.is_some_and(|last| turn <= last)
+        {
             return Err(s::ask_error_changed());
         }
         if self.active.is_some() {
             return Err(s::ask_error_running());
         }
+        self.window = turn.window;
         self.latest = Some(turn);
         let run = RunMark::new(false);
         self.active = Some((turn, run.clone()));
@@ -89,6 +95,9 @@ impl Questions {
     }
 
     fn finish(&mut self, turn: Turn) -> Option<RunMark> {
+        if turn.page_load != self.page_load || turn.window < self.window {
+            return None;
+        }
         // Cancel and Send run on different workers. Remember a Cancel even when it got here first.
         self.latest = self.latest.max(Some(turn));
         if self
@@ -100,6 +109,17 @@ impl Questions {
         } else {
             None
         }
+    }
+
+    /// A fresh document has its own sequence. The old one may have gone without delivering Cancel.
+    fn leave(&mut self, window: u64) -> Option<RunMark> {
+        if window < self.window {
+            return None;
+        }
+        self.window = window;
+        self.page_load += 1;
+        self.latest = None;
+        self.active.take().map(|(_, run)| run)
     }
 }
 
@@ -148,14 +168,9 @@ pub fn ask_cancel(app: AppHandle, turn: Turn) {
     }
 }
 
-/// The window can close before the page's last message reaches the shell.
+/// A reload keeps the window number but discards the document that could cancel a question.
 pub(crate) fn window_gone(window: u64) {
-    let run = {
-        let mut questions = ASKING.lock().unwrap();
-        let turn = questions.active.as_ref().map(|(turn, _)| *turn);
-        turn.filter(|t| t.window == window)
-            .and_then(|t| questions.finish(t))
-    };
+    let run = ASKING.lock().unwrap().leave(window);
     stop(run);
 }
 
@@ -163,6 +178,8 @@ pub(crate) fn window_gone(window: u64) {
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AskPlan {
+    /// Document that read this plan. A delayed send after a reload never uses it.
+    page_load: u64,
     taken: usize,
     left: usize,
     without_transcript: bool,
@@ -449,6 +466,7 @@ pub fn ask_plan(
     question: String,
     only: Option<String>,
 ) -> Result<AskPlan, String> {
+    let page_load = ASKING.lock().unwrap().page_load;
     let (_, max) = chosen(&state)?;
     // A question still to type plans as one that holds a character, so the page names the calls before it is typed.
     let question = if question.trim().is_empty() {
@@ -466,6 +484,7 @@ pub fn ask_plan(
         only.is_some(),
     )?;
     Ok(AskPlan {
+        page_load,
         taken: asked.taken,
         left: asked.left,
         without_transcript: asked.without_transcript,
@@ -552,6 +571,7 @@ pub fn brief_plan(
     event: String,
     page: Option<u64>,
 ) -> Result<AskPlan, String> {
+    let page_load = ASKING.lock().unwrap().page_load;
     let (_, max) = chosen(&state)?;
     let (question, ids) = brief_of(&app, &state, &event, page)?;
     // A brief's question is made, not typed: only the engine's size bounds it.
@@ -564,6 +584,7 @@ pub fn brief_plan(
         false,
     )?;
     Ok(AskPlan {
+        page_load,
         taken: asked.taken,
         left: asked.left,
         without_transcript: asked.without_transcript,
@@ -973,14 +994,17 @@ Ship on Friday."
         let mut questions = Questions::default();
         let first = Turn {
             window: 1,
+            page_load: 0,
             number: 1,
         };
         let other = Turn {
             window: 1,
+            page_load: 0,
             number: 2,
         };
         let newest = Turn {
             window: 2,
+            page_load: 0,
             number: 1,
         };
         assert!(questions.begin(first, false).is_err(), "already closing");
@@ -1003,11 +1027,39 @@ Ship on Friday."
         let mut questions = Questions::default();
         let turn = Turn {
             window: 3,
+            page_load: 0,
             number: 7,
         };
         assert!(questions.finish(turn).is_none());
         assert!(questions.begin(turn, true).is_err());
         assert!(questions.begin(Turn { number: 8, ..turn }, true).is_ok());
+    }
+
+    // spec: ask R3 R5. A reload need not deliver any of the old document's messages.
+    #[test]
+    fn a_reload_retires_its_request_and_rejects_stale_sends_and_cancels() {
+        use super::{Questions, Turn};
+        let mut questions = Questions::default();
+        let old = Turn {
+            window: 4,
+            page_load: 0,
+            number: 45,
+        };
+        let run = questions.begin(old, true).unwrap();
+        assert_eq!(questions.leave(4).unwrap().ticket, run.ticket);
+        assert!(questions.begin(Turn { number: 46, ..old }, true).is_err());
+        let fresh = Turn {
+            page_load: 1,
+            number: 1,
+            ..old
+        };
+        let new = questions.begin(fresh, true).unwrap();
+        assert!(questions.finish(old).is_none());
+        assert!(
+            questions.leave(3).is_none(),
+            "an old window was destroyed late"
+        );
+        assert_eq!(questions.finish(fresh).unwrap().ticket, new.ticket);
     }
 
     // spec: ask R3 R5, summary R8. No operating system key or external server is involved.

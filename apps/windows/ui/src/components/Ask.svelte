@@ -4,8 +4,7 @@
 
   // R3, R5: one sequence for every Ask and Brief in this window.
   const windowNumber = (globalThis as { deliaWindow?: number }).deliaWindow ?? 0;
-  // Give a reloaded page a new starting value even if the window itself stayed open.
-  export const newQuestion = questions(windowNumber, (turn) => invoke<void>("ask_cancel", { turn }), Math.trunc(performance.timeOrigin));
+  export const newQuestion = questions(windowNumber, (turn) => invoke<void>("ask_cancel", { turn }));
 </script>
 
 <script lang="ts">
@@ -41,7 +40,7 @@
   } = $props();
 
   type CallRef = { id: string; title: string; start: string };
-  type AskPlan = { taken: number; left: number; calls: CallRef[]; withoutTranscript: boolean };
+  type AskPlan = { pageLoad: number; taken: number; left: number; calls: CallRef[]; withoutTranscript: boolean };
   type AskAnswer = { text: string; calls: CallRef[] };
   const named = (calls: CallRef[]) => calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", ");
 
@@ -208,7 +207,7 @@
       await refresh();
       return;
     }
-    const run = newQuestion();
+    const run = newQuestion(plan.pageLoad);
     pending = run;
     refreshAfter = false;
     justAnswered = false;
