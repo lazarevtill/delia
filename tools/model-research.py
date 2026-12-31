@@ -213,11 +213,75 @@ def discussions():
                    tasks=[case["task"]], expect={"summary": case["facts"], "actions": []}, reject={})
 
 
+def long_call(words, study, suite):
+    """Reproduce the Mac long-call sample as text. No devices, personal calls or native app."""
+    seed = study["seed"]
+    budget = LOCAL["maxRequestChars"] - study["reserveChars"]
+    lines, seen = [], set()
+    chars = talk = 0
+
+    def pick(n):
+        nonlocal seed
+        # Match the Swift test's fixed unsigned 64-bit sequence and order of draws.
+        seed = (seed * 6364136223846793005 + 1442695040888963407) % (1 << 64)
+        return (seed >> 33) % n
+
+    def say(text):
+        nonlocal chars
+        if text in seen:
+            return
+        seen.add(text)
+        speaker = words["people"][pick(len(words["people"]))]
+        hours, rest = divmod(len(lines) * study["gapMs"] // 1000, 3600)
+        minutes, seconds = divmod(rest, 60)
+        stamp = (f"{hours}:{minutes:02}" if hours else str(minutes)) + f":{seconds:02}"
+        lines.append(f"{speaker} ({stamp}): {text}")
+        chars += len(speaker) + len(text) + 12
+
+    leads, tails = words["leads"], words["tails"]
+    for index, topic in enumerate(words["topics"], 1):
+        say(words["intro"].replace("{0}", topic["name"]))
+        facts = topic["facts"]
+        for _ in range(study["attemptsPerTopic"]):
+            if chars >= budget * index // len(words["topics"]):
+                break
+            if pick(7) == 0 and talk < len(words["smallTalk"]):
+                say(words["smallTalk"][talk])
+                talk += 1
+            else:
+                say(leads[pick(len(leads))] + " " + facts[pick(len(facts))] + tails[pick(len(tails))])
+    checks = words["topics"]
+    if suite == "recall":
+        recall = words["recall"]
+        checks = recall["checks"]
+        # Retain the speakers and times. Replace four lines so the rest of the call stays identical.
+        for i, key in ((0, "first"), (len(lines) // 4, "original"), (len(lines) // 2, "middle"), (-1, "last")):
+            lines[i] = lines[i].split("): ", 1)[0] + "): " + recall[key]
+    anchors = []
+    for topic in checks:
+        times = [line.split(" (", 1)[1].split(")", 1)[0] for line in lines if re.search(topic["match"], line, re.I)]
+        if not times or (suite == "recall" and len(times) != 1):
+            raise ValueError("unexpected long-call evidence count")
+        anchors.append(dict(name=topic["name"], match=topic["match"], times=times))
+    # These calls mix requests, standing duties and opinions. Review the tasks by hand.
+    return dict(scenario=suite, language=words["language"], title=words["title"], people=words["people"],
+                lines=lines, anchors=anchors, summary="", tasks=None, expect={"summary": []}, reject={})
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
     names = ask["labels"]
     system = profile.get("sourcesSystem", ask["sourcesSystem"])
+    if suite in ("long", "recall"):
+        study = STUDY["longCalls"]
+        for words in study["calls"]:
+            case = long_call(words, study, suite)
+            row = next(writing_requests(case, profile))
+            if row[1] != "summary" or len(row[3]) > LOCAL["maxRequestChars"]:
+                raise ValueError("long call does not fit a single summary request")
+            yield row
+        return
     for case in STUDY["scenarios"] if suite in ("standard", "all", "writing", "questions") else ():
         if suite != "questions":
             yield from writing_requests(case, profile)
@@ -319,6 +383,35 @@ def source_problems(case, task, text):
             yield "content: amount without support"
 
 
+def anchor_problems(anchors, lines):
+    """Spot-check each fact against its own citation. Flag unclear associations for review."""
+    found, cited, wrong = set(), set(), set()
+    ambiguous = False
+    for line in lines:
+        # The summary format places the timestamp after the point. Also accept quoted transcript lines.
+        parts = re.split(rf"\(({STAMP})\)", line)
+        prefix = len(parts) > 1 and all(part.startswith(":") for part in parts[2::2])
+        for i in range(0, len(parts), 2):
+            hits = [a for a in anchors if re.search(a["match"], parts[i], re.I)]
+            found.update(a["name"] for a in hits)
+            j = i - 1 if prefix else i + 1
+            if not hits or not 0 <= j < len(parts):
+                continue
+            cited.update(a["name"] for a in hits)
+            if len(hits) > 1:
+                ambiguous = True
+            elif parts[j] not in hits[0]["times"]:
+                wrong.add(hits[0]["name"])
+    if ambiguous:
+        yield "citation: ambiguous support"
+    for anchor in anchors:
+        name = anchor["name"]
+        if name not in found:
+            yield "content: missing " + name
+        elif name not in cited or name in wrong:
+            yield "citation: wrong source for " + name
+
+
 def writing_problems(case, task, text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
@@ -326,13 +419,14 @@ def writing_problems(case, task, text):
         if len(lines) != 1 or re.search(r"^[-*#•]|[.!?…]\s+\S|\d|\[", text):
             yield "format: expected one sentence without a list"
         return
-    if len(items) != len(case["tasks"]) or (task == "actions" and len(items) != len(lines)):
+    tasks = case["tasks"]
+    if tasks is not None and (len(items) != len(tasks) or (task == "actions" and len(items) != len(lines))):
         yield "format: expected task list"
     foreign = {h for lang, words in STUDY["headings"].items() if lang != case["language"] for h in words}
     headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
     if any(part.strip() in foreign for heading in headings for part in re.split(r"[()]", heading)):
         yield "format: untranslated heading"
-    for action in case["tasks"]:
+    for action in tasks or ():
         owner, *words = action["words"]
         # The other patterns allow word stems, but "Ana" must not match "Diana".
         matching = [item for item in items if re.search(rf"\b(?:{owner})\b", item, re.I)
@@ -344,6 +438,8 @@ def writing_problems(case, task, text):
                 yield "citation: time for an untimed note"
         elif not any(re.findall(r"\(((?:\d+:)?\d+:\d\d)\)", item) == [action["time"]] for item in matching):
             yield "citation: missing task time for " + action["words"][0]
+    if case.get("anchors"):
+        yield from anchor_problems(case["anchors"], lines)
     if task == "summary" and case["lines"]:
         if not re.search(rf"\({STAMP}\)", text):
             yield "citation: missing transcript time"
@@ -533,6 +629,8 @@ def comparison(trials):
 def trial(model, pin, program, run, profile, cpus, rounds, suite):
     answers = []
     failure = {}
+    args = run.get("arguments", [])
+    context = int(args[args.index("-c") + 1]) if "-c" in args else None
     with server(program, run, model, cpus, profile) as (port, process, startup, key):
         try:
             for index in range(rounds):
@@ -545,11 +643,20 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                     response = data["choices"][0]
                     text = (response["message"]["content"] or "").strip()
                     errors = misses(case, task, text, response["finish_reason"])
+                    usage = data["usage"]
+                    prompt_tokens = usage.get("prompt_tokens")
+                    if data.get("truncated"):
+                        errors.append("format: server reported truncation")
+                    if context and prompt_tokens is not None and prompt_tokens + usage["completion_tokens"] > context:
+                        errors.append("format: context exceeded")
                     answers.append({"round": index + 1, "language": case["language"], "spoken": case.get("spoken", case["language"]), "task": task,
                                     "scenario": case.get("scenario", "pair" if "other" in case else "single"),
                                     "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
                                     "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
-                                    "tokens": data["usage"]["completion_tokens"], "text": text})
+                                    "userChars": len(user), "promptTokens": prompt_tokens,
+                                    "cachedTokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+                                    "finishReason": response["finish_reason"], "citedTimes": sum(map(len, cited_times(text))),
+                                    "tokens": usage["completion_tokens"], "text": text})
                     print(f"Answer {len(answers)} ({case['language']}, {task}, {seconds:.1f}s, {len(errors)} flags)",
                           file=sys.stderr, flush=True)
         except KeyboardInterrupt:
@@ -644,7 +751,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
-                                            "languages", "notes", "commitments", "summaries", "discussion", "all"), default="standard")
+                                            "languages", "notes", "commitments", "summaries", "discussion", "all", "long", "recall"),
+                        default="standard", help="All runs the short suites. Select long or recall separately for hour-long calls.")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

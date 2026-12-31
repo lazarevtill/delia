@@ -2,6 +2,7 @@
 // as it runs the staged llama.cpp server with Gemma 4 E4B on the graphics chip for minutes. It plays and records nothing,
 // sends no input and reaches no other host, and runs only while no app uses a microphone, so never in a call.
 import CoreAudio
+import CryptoKit
 import Darwin
 import DeliaCore
 import Foundation
@@ -57,27 +58,41 @@ private func seconds(_ duration: Duration) -> Double {
     Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
 }
 
+/// The same synthetic words and bounds as tools/model-research.py's long trials.
+private struct LongCalls: Decodable {
+    let seed: UInt64, gapMs: Int64, reserveChars: Int, attemptsPerTopic: Int, calls: [CallWords]
+
+    static func load() throws -> LongCalls {
+        struct Study: Decodable { let longCalls: LongCalls }
+        let data = try Data(contentsOf: checkout.appending(path: "shared/config/model-research.json"))
+        return try JSONDecoder().decode(Study.self, from: data).longCalls
+    }
+}
+
 /// One language's synthetic call: its people, the line that opens a topic (`{0}` its name), the topics with their facts,
 /// the words a fact is said with, and small talk.
-private struct CallWords {
-    let title: String, people: [String], intro: String, topics: [(name: String, facts: [String])], leads: [String], tails: [String]
-    let smallTalk: [String]
+private struct CallWords: Decodable {
+    struct Topic: Decodable { let name: String, facts: [String] }
+    let language: String, title: String, people: [String], intro: String, topics: [Topic], leads: [String], tails: [String]
+    let smallTalk: [String], userSha256: String
 
     /// About an hour, a line every 6.5 s by four people, as long as fits `maxChars` of transcript: the topics in turn, each
     /// fact said in varied words, small talk between, no line said twice.
-    func call(maxChars: Int) -> [SummaryLine] {
-        var seed: UInt64 = 2026
+    func call(_ study: LongCalls, limit: Int) -> [SummaryLine] {
+        let maxChars = limit - study.reserveChars
+        var seed = study.seed
         func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
         var lines: [SummaryLine] = [], said = Set<String>(), chars = 0, talk = 0
         func say(_ text: String) {
             guard said.insert(text).inserted else { return }
             let speaker = people[next(people.count)]
-            lines.append(SummaryLine(speaker: speaker, startMs: Int64(lines.count) * 6500, text: text))
+            lines.append(SummaryLine(speaker: speaker, startMs: Int64(lines.count) * study.gapMs, text: text))
             chars += speaker.count + text.count + 12 // " (12:34): " and the line's end
         }
         for (index, topic) in topics.enumerated() {
             say(intro.replacingOccurrences(of: "{0}", with: topic.name))
-            for _ in 0..<10_000 where chars < maxChars * (index + 1) / topics.count {
+            for _ in 0..<study.attemptsPerTopic {
+                if chars >= maxChars * (index + 1) / topics.count { break }
                 if next(7) == 0, talk < smallTalk.count { say(smallTalk[talk]); talk += 1; continue }
                 say(leads[next(leads.count)] + " " + topic.facts[next(topic.facts.count)] + tails[next(tails.count)])
             }
@@ -86,66 +101,31 @@ private struct CallWords {
     }
 }
 
-private let english = CallWords(
-    title: "Product sync", people: ["Anna", "Sam", "Priya", "Leo"], intro: "Okay, next up is {0}.",
-    topics: [
-        ("the spring launch", ["the launch moves to April 14 because the app review took nine days", "the press kit is about 80 percent done",
-                               "Marta wants the demo video by April 2", "we still need two beta testers from the Lisbon office",
-                               "the launch email goes to 42,000 subscribers", "legal signed off on the terms on Tuesday"]),
-        ("pricing", ["the team plan stays at 12 euros a seat", "annual billing gets a 15 percent discount",
-                     "three customers asked for a nonprofit price", "the free tier keeps five projects",
-                     "the old Pro plan is retired on June 30", "churn went from 4.1 to 3.6 percent after the last change"]),
-        ("the onboarding flow", ["only 38 percent finish the second step of onboarding", "the import from spreadsheets confuses people",
-                                 "Leo's prototype cuts onboarding from seven screens to four", "the welcome video is watched by 11 percent",
-                                 "support gets about 30 tickets a week about invitations", "the checklist test starts next Monday"]),
-        ("hiring", ["the data engineer role has 64 applicants", "the final interview for the designer is on Wednesday",
-                    "the budget allows one more backend hire this year", "Sam runs the take-home review",
-                    "the offer for the support lead was accepted", "the job post for the mobile role goes live Friday"]),
-        ("the mobile crash", ["the crash hits Android 15 on Samsung phones", "it affects about 2 percent of daily users",
-                              "the fix is in review and ships in build 4.8.2", "the crash comes from the photo picker",
-                              "the store rating dropped from 4.6 to 4.3", "we reply to every one-star review this week"]),
-        ("the budget", ["next quarter's budget is 420,000 euros", "cloud costs grew 22 percent with the new region",
-                        "the analytics tool contract renews in August", "we cut the second monitoring service",
-                        "the CFO wants a forecast by the 15th", "a reserve of 30,000 is kept for the launch"]),
-    ],
-    leads: ["So", "Okay, so", "Just to confirm,", "From what I saw,", "Um, I think", "Yeah, and", "Right,", "Honestly,",
-            "If I remember correctly,", "Quick update:"],
-    tails: [".", ", right?", ", so let's keep an eye on it.", ", which is good news.", ", which worries me a bit.", ". I'll write it down.",
-            ". Any objections?", ". Let's revisit it next week."],
-    smallTalk: ["Sorry, can you hear me? My connection keeps dropping.", "Hang on, my dog is barking at the mail carrier.",
-                "I'm on my phone today, so I might be slow on the chat.", "Can someone share the screen? I lost the doc.",
-                "Sorry, I was on mute.", "Is it just me or is the video lagging?", "Okay, I'm back, what did I miss?"])
-
-private let russian = CallWords(
-    title: "Планёрка продукта", people: ["Анна", "Сергей", "Ольга", "Дмитрий"], intro: "Хорошо, следующая тема — {0}.",
-    topics: [
-        ("весенний запуск", ["запуск переносится на 14 апреля, потому что проверка в App Store заняла девять дней",
-                             "пресс-кит готов примерно на 80 процентов", "Марта ждёт демо-ролик ко 2 апреля",
-                             "нам всё ещё нужны два бета-тестера из лиссабонского офиса", "письмо о запуске уйдёт 42 тысячам подписчиков",
-                             "юристы согласовали условия во вторник"]),
-        ("цены", ["командный тариф остаётся по 12 евро за место", "годовая оплата даёт скидку 15 процентов",
-                  "три клиента просили цену для некоммерческих организаций", "бесплатный тариф сохраняет пять проектов",
-                  "старый тариф Pro закрываем 30 июня", "отток снизился с 4,1 до 3,6 процента после прошлого изменения"]),
-        ("онбординг", ["только 38 процентов проходят второй шаг онбординга", "импорт из таблиц сбивает людей с толку",
-                       "прототип Дмитрия сокращает онбординг с семи экранов до четырёх", "приветственное видео смотрят 11 процентов",
-                       "поддержка получает около 30 обращений в неделю про приглашения", "тест чек-листа начинается в следующий понедельник"]),
-        ("найм", ["на вакансию дата-инженера 64 отклика", "финальное собеседование с дизайнером в среду",
-                  "бюджет позволяет взять ещё одного бэкенд-разработчика в этом году", "Сергей проверяет тестовые задания",
-                  "оффер руководителю поддержки приняли", "вакансия мобильного разработчика выходит в пятницу"]),
-        ("сбой в мобильном приложении", ["приложение падает на Android 15 на телефонах Samsung", "это затрагивает около 2 процентов пользователей в день",
-                                         "исправление на ревью и выйдет в сборке 4.8.2", "причина в выборе фотографий",
-                                         "рейтинг в магазине упал с 4,6 до 4,3", "на этой неделе отвечаем на каждый отзыв с одной звездой"]),
-        ("бюджет", ["бюджет на следующий квартал 420 тысяч евро", "расходы на облако выросли на 22 процента из-за нового региона",
-                    "договор с сервисом аналитики продлевается в августе", "отказываемся от второго сервиса мониторинга",
-                    "финансовый директор ждёт прогноз к 15-му числу", "оставляем резерв 30 тысяч евро на запуск"]),
-    ],
-    leads: ["Итак,", "Хорошо, значит,", "Просто уточню:", "Насколько я видел,", "Мне кажется,", "Да, и", "Так,", "Честно говоря,",
-            "Если я правильно помню,", "Коротко:"],
-    tails: [".", ", верно?", ", так что давайте следить.", ", и это хорошая новость.", ", и меня это немного беспокоит.", ". Я запишу.",
-            ". Есть возражения?", ". Вернёмся к этому на следующей неделе."],
-    smallTalk: ["Извините, меня слышно? Связь всё время пропадает.", "Секунду, собака лает на курьера.",
-                "Я сегодня с телефона, так что в чате могу отвечать медленно.", "Кто-нибудь может показать экран? Я потеряла документ.",
-                "Простите, у меня был выключен микрофон.", "Это только у меня видео тормозит?", "Всё, я вернулся, что я пропустил?"])
+// spec: summary R1 R3 R28. Text only. Check all three languages against the local trials without starting a model.
+@Test func longCallSamplesFitTheLocalRequest() throws {
+    let study = try LongCalls.load()
+    let data = try Data(contentsOf: checkout.appending(path: "shared/config/summary.json"))
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: data), limit = config.onThisPc.maxRequestChars
+    let general = try #require(config.prompt.templates.first { $0.id == "general" }).instructions
+    #expect(study.calls.map(\.language) == ["en", "ru", "es"])
+    for words in study.calls {
+        let lines = words.call(study, limit: limit)
+        var note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: lines)
+        note.language = transcriptLanguage(lines, cyrillicShare: config.cyrillicShare).flatMap { config.title.languages[$0] }
+        guard case .single(let request) = try summaryPlan(note, instructions: general, prompt: config.prompt,
+                                                          maxRequestChars: limit, partShare: config.partShare) else {
+            Issue.record("Long call split in \(words.language)"); continue
+        }
+        #expect(lines.count == ["en": 642, "ru": 601, "es": 606][words.language])
+        #expect(Set(lines.map(\.text)).count == lines.count)
+        #expect(request.user.unicodeScalars.count == ["en": 57515, "ru": 57570, "es": 57527][words.language])
+        #expect(request.user.contains(" (1:00:01): "))
+        #expect(request.system.contains(general))
+        #expect(request.system.contains("Write in Russian") == (words.language == "ru"))
+        let digest = SHA256.hash(data: Data(request.user.utf8)).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == words.userSha256)
+    }
+}
 
 // spec: summary R28: the staged program on this Mac's chip summarizes an hour-long English call and an hour-long Russian one,
 // each in one request: the start's seconds, cold then warm, the tokens per second of the prompt and of the answer, the
@@ -190,8 +170,11 @@ func anHourLongCallOnThisMacsProgram() async throws {
         defer { watcher.cancel() }
         return try await local.send(request)
     }
+    let study = try LongCalls.load()
+    let english = try #require(study.calls.first { $0.language == "en" })
+    let russian = try #require(study.calls.first { $0.language == "ru" })
     func requests(_ words: CallWords) throws -> (SummaryNote, EngineRequest)? {
-        var note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: words.call(maxChars: onThisPc.maxRequestChars - 2000))
+        var note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: words.call(study, limit: onThisPc.maxRequestChars))
         note.language = transcriptLanguage(note.lines, cyrillicShare: config.cyrillicShare).flatMap { config.title.languages[$0] }
         guard case .single(let request) = try summaryPlan(note, instructions: general, prompt: config.prompt, maxRequestChars: onThisPc.maxRequestChars,
                                                          partShare: config.partShare) else { return nil }

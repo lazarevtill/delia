@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -470,6 +471,78 @@ class ModelResearch(unittest.TestCase):
         self.assertIn("citation: unsupported time", bench.misses(repeated, "summary", "42 seedlings (7:49).", "stop"))
         self.assertIn("format: expected task list", bench.misses(repeated, "summary", good + "\n- [ ] Buy seedlings", "stop"))
 
+    # spec: summary R1 R2 R3 R22 R28. Long trials use the same synthetic calls as the Mac, without device checks.
+    def test_long_summaries_use_one_full_request_each_and_require_support_from_the_right_line(self):
+        rows = list(bench.requests({}, "long"))
+        self.assertEqual([c["language"] for c, *_ in rows], ["en", "ru", "es"])
+        self.assertEqual(rows, list(bench.requests({}, "long")))
+        self.assertFalse(any(c.get("scenario") == "long" for c, *_ in bench.requests({}, "all")))
+        for case, task, system, user in rows:
+            lang = case["language"]
+            self.assertEqual(task, "summary")
+            self.assertEqual(case["scenario"], "long")
+            self.assertLessEqual(len(user), bench.LOCAL["maxRequestChars"])
+            self.assertGreater(len(user), 55000)
+            self.assertEqual("Write in Russian" in system, lang == "ru")
+            lines = case["lines"]
+            self.assertEqual(len(lines), {"en": 642, "ru": 601, "es": 606}[lang])
+            self.assertEqual(len(user), {"en": 57515, "ru": 57570, "es": 57527}[lang])
+            words = next(w for w in bench.STUDY["longCalls"]["calls"] if w["language"] == lang)
+            self.assertEqual(hashlib.sha256(user.encode()).hexdigest(), words["userSha256"])
+            self.assertEqual(len(lines), len({line.split("): ", 1)[1] for line in lines}))
+            self.assertIn(" (1:00:01): ", user)
+            self.assertTrue(user.endswith("\n".join(lines)))
+            self.assertEqual(len(case["anchors"]), 6)
+            points = []
+            for anchor in case["anchors"]:
+                line = next(line for line in lines if re.search(anchor["match"], line, re.I))
+                self.assertIn(line.split(" (", 1)[1].split(")", 1)[0], anchor["times"])
+                points.append("- " + line)
+            good = "\n".join(points)
+            self.assertFalse(bench.misses(case, task, good, "stop"))
+            wrong = re.sub(rf"\(({bench.STAMP})\)", "(0:00)", good, count=1)
+            self.assertIn("citation: wrong source for " + case["anchors"][0]["name"],
+                          bench.misses(case, task, wrong, "stop"))
+            self.assertIn("content: missing " + case["anchors"][0]["name"],
+                          bench.misses(case, task, "\n".join(points[1:]), "stop"))
+            self.assertIn("format: unfinished or empty", bench.misses(case, task, good, "length"))
+            self.assertIn("citation: grouped times", bench.misses(case, task, good + " (0:00, 0:06)", "stop"))
+            # A correct occurrence does not excuse a second, incorrect citation for the same fact.
+            self.assertIn("citation: wrong source for " + case["anchors"][0]["name"],
+                          bench.misses(case, task, good + "\n" + wrong.splitlines()[0], "stop"))
+            # One correct timestamp must not lend its support to a separate, incorrect one on the same line.
+            self.assertIn("citation: wrong source for " + case["anchors"][0]["name"],
+                          bench.misses(case, task, good + "\n" + wrong.splitlines()[0] + " " + points[0], "stop"))
+
+    # spec: summary R2 R28. Spot checks allow common forms of a fact and flag unclear links for review.
+    def test_long_citations_apply_to_the_claim_beside_them(self):
+        en, ru, _ = [c for c, *_ in bench.requests({}, "long")]
+        for case, n, example in ((en, 1, "12-euro fee"), (ru, 0, "14-го апреля"), (en, 3, "64 job applicants")):
+            self.assertRegex(example, re.compile(case["anchors"][n]["match"], re.I))
+        case = dict(en, anchors=en["anchors"][:2])
+        a, b = [anchor["times"][0] for anchor in case["anchors"]]
+        self.assertEqual([], bench.misses(case, "summary", f"April 14 ({a}). 12 euros ({b}).", "stop"))
+        swapped = bench.misses(case, "summary", f"April 14 ({b}). 12 euros ({a}).", "stop")
+        self.assertEqual(2, sum(p.startswith("citation: wrong source") for p in swapped))
+        ambiguous = bench.misses(case, "summary", f"April 14 and 12 euros ({b})", "stop")
+        self.assertIn("citation: ambiguous support", ambiguous)
+        self.assertFalse(any(p.startswith("citation: wrong source") for p in ambiguous))
+
+    # spec: summary R2 R28. A fact that appears just once should still have a source.
+    def test_recall_puts_decisions_across_the_call_and_checks_the_revised_venue(self):
+        rows = list(bench.requests({}, "recall"))
+        self.assertEqual([c["language"] for c, *_ in rows], ["en", "ru", "es"])
+        for case, task, _, user in rows:
+            lines = case["lines"]
+            self.assertLessEqual(len(user), bench.LOCAL["maxRequestChars"])
+            self.assertEqual(len(case["anchors"]), 3)
+            self.assertTrue(all(len(anchor["times"]) == 1 for anchor in case["anchors"]))
+            self.assertRegex(lines[len(lines) // 4], "Lima|Лим")
+            first, middle, last = [lines[i] for i in [0, len(lines) // 2, -1]]
+            self.assertEqual([], bench.misses(case, task, "\n".join([first, middle, last]), "stop"))
+            old = bench.misses(case, task, "\n".join([first, middle, lines[len(lines) // 4]]), "stop")
+            self.assertIn("content: missing " + case["anchors"][-1]["name"], old)
+
     # spec: summary R2 R22, ask R8
     def test_foreign_headings_and_extra_unsupported_times_never_count_as_success(self):
         case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
@@ -557,6 +630,33 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(check("actions", "- [ ] Nora sends invitations Thursday (1:20)\n- [ ] Sam tests the form Friday (2:40)"))
         self.assertTrue(check("actions", "- [ ] Sam sends invitations Friday (2:40)\n- [ ] Nora tests the form Thursday (1:20)"))
         self.assertTrue(check("actions", "# Notes\n- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"))
+
+    # spec: summary R28. A clean stop is insufficient if the server had dropped part of the transcript.
+    def test_reports_prompt_size_citation_volume_and_truncation_separately_from_finish_reason(self):
+        response = {"choices": [{"message": {"content": "A (0:06, 0:13). B (0:06)."}, "finish_reason": "stop"}],
+                    "usage": {"completion_tokens": 14, "prompt_tokens": 19023,
+                              "prompt_tokens_details": {"cached_tokens": 18}}, "truncated": True}
+        overflow = {"choices": response["choices"], "usage": {"completion_tokens": 14, "prompt_tokens": 32764}}
+        fits = {"choices": response["choices"], "usage": {"completion_tokens": 14, "prompt_tokens": 32754}}
+        with patch.object(bench, "server") as server, patch.object(bench, "rss", return_value=None), \
+                patch.object(bench, "post", side_effect=[response, overflow, fits]):
+            process = unittest.mock.Mock()
+            process.poll.return_value = None
+            server.return_value.__enter__.return_value = (1, process, 2.5, None)
+            run = {"arguments": ["-c", "32768", "-np", "1"]}
+            trial = bench.trial(ROOT, bench.candidates()[bench.shipped()], ROOT, run, {}, 1, 1, "long")
+        self.assertEqual(trial["total"], 3)
+        answer = trial["answers"][0]
+        self.assertEqual(answer["finishReason"], "stop")
+        self.assertEqual(answer["promptTokens"], 19023)
+        self.assertEqual(answer["cachedTokens"], 18)
+        self.assertEqual(answer["tokens"], 14)
+        self.assertEqual(answer["userChars"], 57515)
+        self.assertEqual(answer["citedTimes"], 3)
+        self.assertIn("format: server reported truncation", answer["misses"])
+        self.assertIn("format: context exceeded", trial["answers"][1]["misses"])
+        self.assertNotIn("format: context exceeded", trial["answers"][2]["misses"])
+        self.assertIsNone(trial["answers"][2]["cachedTokens"])
 
     # spec: summary R28
     def test_a_late_server_failure_keeps_the_earlier_answers_and_an_absent_sampler_is_harmless(self):

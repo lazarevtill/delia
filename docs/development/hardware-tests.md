@@ -134,12 +134,34 @@ general summary and action list instructions. Scoring rejects unsupported transc
 - `discussion` compares the summary and tasks for two versions of the same conversation in each language,
   12 requests. A routine duty, a suggestion and taking notes should create no action items. Only the
   second version ends in an explicit promise. Check the owner, task, deadline and supporting line.
-- `all` runs the union, 132 requests per round.
+- `all` runs the union of the short suites, 132 requests per round.
+- `long` runs separately. Each round asks for three summaries, with one request per call.
+  Four speakers cover six topics in order over about an hour in English, Russian or Spanish. Each update has a
+  distinct wording. The English and Russian calls are the same ones the Mac's `anHourLongCallOnThisMacsProgram`
+  uses. Both generators read `longCalls` from the research config. Their tests check each user message against
+  the same SHA-256 digest in that file. The Python tool only builds text.
+  It runs no microphone checks and needs no device permissions. The six spot checks per call each look for
+  a specific fact, such as the release date or the budget, and an adjacent time from a point in the
+  transcript where the same fact occurs. Several checked facts sharing one time get flagged for review.
+  An omission can be a legitimate editorial choice. Check paraphrases,
+  tasks, what each time actually supports and whether repeated topics crowd out later decisions by hand.
+  This suite can take many minutes per call. For one pass, use the command above with `--profile shipped`,
+  `--suite long --rounds 1` and the desired model sets.
+- `recall` repeats those three calls with four lines replaced. The product name in the first line, a
+  prototype count midway through the call and a venue change at the end each occur once. The original
+  venue appears a quarter of the way through. Check whether the summary treats the final venue as current.
+  The automatic checks look for the three details and their sources. They cannot tell which venue the
+  summary presents as final.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed
-check, counts by language and task, token use, server startup and request times. A task can fail for several
-reasons, counted separately under content, format and citation. RSS sampled after replies on Mac and Linux can
+check, counts by language and task, server startup and request times. Replies record the user text length, prompt
+tokens and cached tokens when reported, generated tokens, finish reason and count of cited times, including
+repeats. Rounds on one server may reuse prompt tokens. Compare the first request on fresh servers with
+`--alternate`. A reported truncation or a prompt plus reply longer than the configured context counts as a
+failure even with a normal finish reason. A chat reply can omit truncation information. A clean finish alone
+does not establish that the model read the whole call. A task can fail for several reasons,
+counted separately under content, format and citation. RSS sampled after replies on Mac and Linux can
 miss peaks and device allocations. A failed trial retains completed answers and records a failure. The tool
 continues with the remaining combinations, then exits nonzero. Progress on standard error gives the answer
 number, language, task, elapsed time and number of flagged checks without the prompt or reply. Interrupting

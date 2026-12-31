@@ -3,6 +3,308 @@
   "probeSeconds": 2,
   "stopSeconds": 5,
   "titleWords": 8,
+  "longCalls": {
+    "seed": 2026,
+    "gapMs": 6500,
+    "reserveChars": 2000,
+    "attemptsPerTopic": 10000,
+    "calls": [
+      {
+        "language": "en",
+        "title": "Product sync",
+        "userSha256": "660fb7843a5ddb2a8d36c09700225c3549745a64271d2553543d6a72648a52dc",
+        "recall": {
+          "first": "The board has approved Origo as the new product name. This decision is final.",
+          "original": "We have booked Lima as the venue for the customer conference.",
+          "middle": "One more decision from the board. We have approval to build exactly 73 prototypes.",
+          "last": "A final change before we finish. We've moved the customer conference to Quito. The previous booking is cancelled.",
+          "checks": [
+            {
+              "name": "product name",
+              "match": "\\bOrigo\\b"
+            },
+            {
+              "name": "prototypes",
+              "match": "\\b73\\s+prototypes?\\b"
+            },
+            {
+              "name": "final venue",
+              "match": "\\bQuito\\b"
+            }
+          ]
+        },
+        "people": ["Anna", "Sam", "Priya", "Leo"],
+        "intro": "Okay, next up is {0}.",
+        "topics": [
+          {
+            "name": "the spring launch", "match": "\\b(?:April\\s+14(?:th)?|14(?:th)?\\s+(?:of\\s+)?April)\\b",
+            "facts": [
+              "the launch moves to April 14 because the app review took nine days",
+              "the press kit is about 80 percent done",
+              "Marta wants the demo video by April 2",
+              "we still need two beta testers from the Lisbon office",
+              "the launch email goes to 42,000 subscribers",
+              "legal signed off on the terms on Tuesday"
+            ]
+          },
+          {
+            "name": "pricing", "match": "(?:\\b12[-‑\\s]*(?:euros?\\b|EUR\\b|€)|€\\s*12\\b)",
+            "facts": [
+              "the team plan stays at 12 euros a seat",
+              "annual billing gets a 15 percent discount",
+              "three customers asked for a nonprofit price",
+              "the free tier keeps five projects",
+              "the old Pro plan is retired on June 30",
+              "churn went from 4.1 to 3.6 percent after the last change"
+            ]
+          },
+          {
+            "name": "the onboarding flow", "match": "\\b38\\s*(?:percent\\b|%)",
+            "facts": [
+              "only 38 percent finish the second step of onboarding",
+              "the import from spreadsheets confuses people",
+              "Leo's prototype cuts onboarding from seven screens to four",
+              "the welcome video is watched by 11 percent",
+              "support gets about 30 tickets a week about invitations",
+              "the checklist test starts next Monday"
+            ]
+          },
+          {
+            "name": "hiring", "match": "\\b64\\s+(?:job\\s+)?(?:applicants|candidates|applications)\\b",
+            "facts": [
+              "the data engineer role has 64 applicants",
+              "the final interview for the designer is on Wednesday",
+              "the budget allows one more backend hire this year",
+              "Sam runs the take-home review",
+              "the offer for the support lead was accepted",
+              "the job post for the mobile role goes live Friday"
+            ]
+          },
+          {
+            "name": "the mobile crash", "match": "\\b4\\.8\\.2\\b",
+            "facts": [
+              "the crash hits Android 15 on Samsung phones",
+              "it affects about 2 percent of daily users",
+              "the fix is in review and ships in build 4.8.2",
+              "the crash comes from the photo picker",
+              "the store rating dropped from 4.6 to 4.3",
+              "we reply to every one-star review this week"
+            ]
+          },
+          {
+            "name": "the budget", "match": "\\b420(?:[ ,. ]?000|\\s*(?:тыс|mil|k\\b|thousand))",
+            "facts": [
+              "next quarter's budget is 420,000 euros",
+              "cloud costs grew 22 percent with the new region",
+              "the analytics tool contract renews in August",
+              "we cut the second monitoring service",
+              "the CFO wants a forecast by the 15th",
+              "a reserve of 30,000 is kept for the launch"
+            ]
+          }
+        ],
+        "leads": ["So", "Okay, so", "Just to confirm,", "From what I saw,", "Um, I think", "Yeah, and", "Right,", "Honestly,", "If I remember correctly,", "Quick update:"],
+        "tails": [".", ", right?", ", so let's keep an eye on it.", ", which is good news.", ", which worries me a bit.", ". I'll write it down.", ". Any objections?", ". Let's revisit it next week."],
+        "smallTalk": ["Sorry, can you hear me? My connection keeps dropping.", "Hang on, my dog is barking at the mail carrier.", "I'm on my phone today, so I might be slow on the chat.", "Can someone share the screen? I lost the doc.", "Sorry, I was on mute.", "Is it just me or is the video lagging?", "Okay, I'm back, what did I miss?"]
+      },
+      {
+        "language": "ru",
+        "title": "Планёрка продукта",
+        "userSha256": "8f541a372261277ca5a90ad8fc73fcbb687e4d5a59cca60a857620d7d61c77f0",
+        "recall": {
+          "first": "Совет утвердил новое название продукта Origo. Решение окончательное.",
+          "original": "Для конференции клиентов мы забронировали площадку в Лиме.",
+          "middle": "Ещё одно решение совета. Мы получили разрешение на выпуск ровно 73 прототипов.",
+          "last": "Перед завершением одно важное изменение. Конференцию клиентов перенесли в Кито. Прежнюю бронь отменили.",
+          "checks": [
+            {
+              "name": "название продукта",
+              "match": "\\bOrigo\\b"
+            },
+            {
+              "name": "прототипы",
+              "match": "\\b73\\s+прототип\\w*"
+            },
+            {
+              "name": "место конференции",
+              "match": "\\bКито\\b"
+            }
+          ]
+        },
+        "people": ["Анна", "Сергей", "Ольга", "Дмитрий"],
+        "intro": "Хорошо, следующая тема — {0}.",
+        "topics": [
+          {
+            "name": "весенний запуск", "match": "\\b14(?:[-‑]го)?\\s+апрел[яь]\\b",
+            "facts": [
+              "запуск переносится на 14 апреля, потому что проверка в App Store заняла девять дней",
+              "пресс-кит готов примерно на 80 процентов",
+              "Марта ждёт демо-ролик ко 2 апреля",
+              "нам всё ещё нужны два бета-тестера из лиссабонского офиса",
+              "письмо о запуске уйдёт 42 тысячам подписчиков",
+              "юристы согласовали условия во вторник"
+            ]
+          },
+          {
+            "name": "цены", "match": "(?:\\b12\\s*(?:евро\\b|EUR\\b|€)|€\\s*12\\b)",
+            "facts": [
+              "командный тариф остаётся по 12 евро за место",
+              "годовая оплата даёт скидку 15 процентов",
+              "три клиента просили цену для некоммерческих организаций",
+              "бесплатный тариф сохраняет пять проектов",
+              "старый тариф Pro закрываем 30 июня",
+              "отток снизился с 4,1 до 3,6 процента после прошлого изменения"
+            ]
+          },
+          {
+            "name": "онбординг", "match": "\\b38\\s*(?:процент\\w*|%)",
+            "facts": [
+              "только 38 процентов проходят второй шаг онбординга",
+              "импорт из таблиц сбивает людей с толку",
+              "прототип Дмитрия сокращает онбординг с семи экранов до четырёх",
+              "приветственное видео смотрят 11 процентов",
+              "поддержка получает около 30 обращений в неделю про приглашения",
+              "тест чек-листа начинается в следующий понедельник"
+            ]
+          },
+          {
+            "name": "найм", "match": "\\b64\\s+(?:отклик\\w*|кандидат\\w*|заяв\\w*)",
+            "facts": [
+              "на вакансию дата-инженера 64 отклика",
+              "финальное собеседование с дизайнером в среду",
+              "бюджет позволяет взять ещё одного бэкенд-разработчика в этом году",
+              "Сергей проверяет тестовые задания",
+              "оффер руководителю поддержки приняли",
+              "вакансия мобильного разработчика выходит в пятницу"
+            ]
+          },
+          {
+            "name": "сбой в мобильном приложении", "match": "\\b4\\.8\\.2\\b",
+            "facts": [
+              "приложение падает на Android 15 на телефонах Samsung",
+              "это затрагивает около 2 процентов пользователей в день",
+              "исправление на ревью и выйдет в сборке 4.8.2",
+              "причина в выборе фотографий",
+              "рейтинг в магазине упал с 4,6 до 4,3",
+              "на этой неделе отвечаем на каждый отзыв с одной звездой"
+            ]
+          },
+          {
+            "name": "бюджет", "match": "\\b420(?:[ ,. ]?000|\\s*(?:тыс|mil|k\\b|thousand))",
+            "facts": [
+              "бюджет на следующий квартал 420 тысяч евро",
+              "расходы на облако выросли на 22 процента из-за нового региона",
+              "договор с сервисом аналитики продлевается в августе",
+              "отказываемся от второго сервиса мониторинга",
+              "финансовый директор ждёт прогноз к 15-му числу",
+              "оставляем резерв 30 тысяч евро на запуск"
+            ]
+          }
+        ],
+        "leads": ["Итак,", "Хорошо, значит,", "Просто уточню:", "Насколько я видел,", "Мне кажется,", "Да, и", "Так,", "Честно говоря,", "Если я правильно помню,", "Коротко:"],
+        "tails": [".", ", верно?", ", так что давайте следить.", ", и это хорошая новость.", ", и меня это немного беспокоит.", ". Я запишу.", ". Есть возражения?", ". Вернёмся к этому на следующей неделе."],
+        "smallTalk": ["Извините, меня слышно? Связь всё время пропадает.", "Секунду, собака лает на курьера.", "Я сегодня с телефона, так что в чате могу отвечать медленно.", "Кто-нибудь может показать экран? Я потеряла документ.", "Простите, у меня был выключен микрофон.", "Это только у меня видео тормозит?", "Всё, я вернулся, что я пропустил?"]
+      },
+      {
+        "language": "es",
+        "title": "Reunión de producto",
+        "userSha256": "775a670894ed11f0fd1042a3f20634aed9aa30fc50bfde9e989ac7cef52d11de",
+        "recall": {
+          "first": "La junta aprobó Origo como nuevo nombre del producto. La decisión es definitiva.",
+          "original": "Reservamos una sala en Lima para la conferencia de clientes.",
+          "middle": "Otra decisión de la junta. Tenemos autorización para fabricar exactamente 73 prototipos.",
+          "last": "Un último cambio antes de terminar. La conferencia de clientes se traslada a Quito. La reserva anterior queda cancelada.",
+          "checks": [
+            {
+              "name": "nombre del producto",
+              "match": "\\bOrigo\\b"
+            },
+            {
+              "name": "prototipos",
+              "match": "\\b73\\s+prototipos?\\b"
+            },
+            {
+              "name": "sede definitiva",
+              "match": "\\bQuito\\b"
+            }
+          ]
+        },
+        "people": ["Ana", "Sergio", "Pilar", "Leo"],
+        "intro": "Pasemos al siguiente tema, {0}.",
+        "topics": [
+          {
+            "name": "el lanzamiento de primavera", "match": "\\b14\\s+(?:de\\s+)?abril\\b",
+            "facts": [
+              "el lanzamiento pasa al 14 de abril porque la revisión de la aplicación tardó nueve días",
+              "el material de prensa está listo al 80 por ciento",
+              "Marta quiere el vídeo de la demo para el 2 de abril",
+              "todavía necesitamos a dos personas de Lisboa para probar la beta",
+              "el correo de lanzamiento llegará a 42 000 suscriptores",
+              "el equipo legal aprobó las condiciones el martes"
+            ]
+          },
+          {
+            "name": "los precios", "match": "(?:\\b12\\s*(?:euros?\\b|EUR\\b|€)|€\\s*12\\b)",
+            "facts": [
+              "la tarifa para equipos se queda en 12 euros por usuario",
+              "el pago anual tiene un descuento del 15 por ciento",
+              "tres clientes pidieron un precio para organizaciones sin ánimo de lucro",
+              "la versión gratuita mantiene cinco proyectos",
+              "el plan Pro anterior se retira el 30 de junio",
+              "la tasa de bajas pasó del 4,1 al 3,6 por ciento tras el último cambio"
+            ]
+          },
+          {
+            "name": "los primeros pasos", "match": "\\b38\\s*(?:por\\s+ciento\\b|%)",
+            "facts": [
+              "solo el 38 por ciento termina el segundo paso del registro",
+              "la importación desde hojas de cálculo confunde a la gente",
+              "el prototipo de Leo reduce el registro de siete pantallas a cuatro",
+              "un 11 por ciento ve el vídeo de bienvenida",
+              "soporte recibe unas 30 consultas por semana sobre invitaciones",
+              "la prueba de la lista de pasos empieza el lunes que viene"
+            ]
+          },
+          {
+            "name": "las contrataciones", "match": "\\b64\\s+(?:candidat\\w*|solicitudes|aspirantes)\\b",
+            "facts": [
+              "hay 64 candidaturas para el puesto de ingeniería de datos",
+              "la última entrevista de diseño será el miércoles",
+              "el presupuesto permite contratar a otra persona para el servidor este año",
+              "Sergio revisa los ejercicios de los aspirantes",
+              "la persona elegida para dirigir soporte aceptó la oferta",
+              "la vacante del equipo móvil se publica el viernes"
+            ]
+          },
+          {
+            "name": "el fallo en el móvil", "match": "\\b4\\.8\\.2\\b",
+            "facts": [
+              "la aplicación se cierra en teléfonos Samsung con Android 15",
+              "el fallo afecta al dos por ciento de los usuarios diarios",
+              "el arreglo está en revisión y saldrá en la versión 4.8.2",
+              "el fallo se produce al elegir fotos",
+              "la valoración en la tienda bajó de 4,6 a 4,3",
+              "esta semana contestamos a todas las reseñas de una estrella"
+            ]
+          },
+          {
+            "name": "el presupuesto", "match": "\\b420(?:[ ,. ]?000|\\s*(?:тыс|mil|k\\b|thousand))",
+            "facts": [
+              "el presupuesto del próximo trimestre es de 420 000 euros",
+              "el gasto en la nube creció un 22 por ciento al añadir la nueva región",
+              "el contrato de la herramienta de análisis se renueva en agosto",
+              "prescindimos del segundo servicio de supervisión",
+              "finanzas quiere una previsión para el día 15",
+              "guardamos 30 000 euros para el lanzamiento"
+            ]
+          }
+        ],
+        "leads": ["Pues", "Bueno,", "Confirmo que", "Por lo visto,", "Parece que", "Sí, y", "Vale,", "Es que", "Si recuerdo bien,", "Y además,"],
+        "tails": [".", ", ¿verdad?", ", habrá que vigilarlo.", ", lo cual es bueno.", ", y me preocupa.", ". Lo apunto.", ". ¿Qué opináis?", ". Lo vemos la semana próxima."],
+        "smallTalk": ["Perdón, ¿me oís? Se me corta la conexión.", "Un momento, el perro le está ladrando al cartero.", "Hoy estoy con el móvil, así que tardaré en responder por el chat.", "¿Puede alguien compartir la pantalla? Perdí el documento.", "Perdón, tenía el micro apagado.", "¿Solo a mí me va lento el vídeo?", "Ya estoy de vuelta, ¿qué me perdí?"]
+      }
+    ]
+  },
   "headings": {
     "en": ["key points", "main points", "action items", "assigned tasks", "decisions", "final decisions", "summary", "discussion", "tasks", "participants", "meeting notes"],
     "ru": ["ключевые моменты", "основные моменты", "решения", "обсуждение", "задачи", "участники", "итоги", "краткое содержание"],
