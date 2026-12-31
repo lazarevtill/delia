@@ -379,7 +379,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
 @MainActor @Test(.timeLimit(.minutes(1))) func aFollowUpCarriesTheSummaryAndLeavesTheOthers() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let model = FakeTextModel { system, _ in
-        .success(system.contains("follow-up email") ? "Subject: Thanks" : system.contains("action item from") ? "- [ ] Ship" : "The summary.")
+        .success(testFollowUp(system) == "email" ? "Subject: Thanks" : testFollowUp(system) == "actions" ? "- [ ] Ship" : "The summary.")
     }
     let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries
     let id = try await readySummaryNote(runtime)
@@ -390,6 +390,12 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     #expect(saved.summary?.text == "The summary." && saved.followUps["email"]?.text == "Subject: Thanks" && saved.followUps["actions"]?.text == "- [ ] Ship")
     #expect(saved.followUps["actions"]?.template == nil && runner.saved[id] == 3)
     let actions = try #require(model.requests.last)
+    let prompt = runtime.engines.config.prompt
+    let task = try #require(prompt.followUps.first { $0.id == "actions" })
+    let specific = try #require(task.system)
+    #expect(actions.system.hasPrefix(specific + "\n\n" + task.instructions))
+    #expect(!actions.system.hasPrefix(prompt.system))
+    #expect(model.requests[0].system.hasPrefix(prompt.system) && model.requests[1].system.hasPrefix(prompt.system))
     #expect(actions.user.contains("Summary:\nThe summary.") && !model.requests[0].user.contains("Summary:"))
     #expect(runner.followUp(id, "nope") == nil && runner.problems[id] == .template)
 }
@@ -399,7 +405,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
 @MainActor @Test(.timeLimit(.minutes(1))) func theSpeakersFollowUpHasItsOwnInstructionsAndIsSavedAsSpeakers() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let model = FakeTextModel { system, _ in
-        .success(system.contains("speaker label") ? "Person 2: Ana Ruiz" : system.contains("action item from") ? "- [ ] Ship" : "The summary.")
+        .success(testFollowUp(system) == "speakers" ? "Person 2: Ana Ruiz" : testFollowUp(system) == "actions" ? "- [ ] Ship" : "The summary.")
     }
     let runtime = try summaryRuntime(dir, model: model), runner = runtime.summaries, prompt = runtime.engines.config.prompt
     let speakers = try #require(prompt.speakers)
@@ -430,7 +436,7 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     runner.write(russian, template: "general", language: "en"); await finished(runtime, russian)
     #expect(model.requests.last?.system == prompt.systemText(general, language: "English"))
     runner.followUp(russian, "actions", language: "es"); await finished(runtime, russian)
-    #expect(model.requests.last?.system == prompt.systemText(actions.instructions, language: "Spanish"))
+    #expect(model.requests.last?.system == prompt.forFollowUp(actions.id).systemText(actions.instructions, language: "Spanish"))
     runner.followUp(russian, speakers.id); await finished(runtime, russian)
     #expect(model.requests.last?.system == prompt.systemText(speakers.instructions, language: "Russian"))
     runner.write(english, template: "general"); await finished(runtime, english)

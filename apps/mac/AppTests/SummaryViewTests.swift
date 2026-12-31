@@ -25,7 +25,7 @@ private let actionsText = "- [ ] Book the venue (0:01)"
 private let emailText = "Subject: Next steps\n\nThanks for today. We ship on Friday."
 private func writer() -> FakeTextModel {
     FakeTextModel(reply: { system, _ in
-        .success(system.contains("follow-up email") ? emailText : system.contains("List every action item") ? actionsText : summaryText)
+        .success(testFollowUp(system) == "email" ? emailText : testFollowUp(system) == "actions" ? actionsText : summaryText)
     })
 }
 
@@ -445,7 +445,7 @@ extension FocusedPageTests {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let long = Shared(false)
         let model = FakeTextModel(reply: { system, _ in
-            .success(system.contains("follow-up email") ? (long.value ? emailText + String(repeating: " More.", count: 500) : emailText) : summaryText)
+            .success(testFollowUp(system) == "email" ? (long.value ? emailText + String(repeating: " More.", count: 500) : emailText) : summaryText)
         })
         let runtime = try summaryRuntime(dir, model: model), id = try await readySummaryNote(runtime)
         let window = try await page(runtime, id, height: 2600); defer { window.close() } // the long email whole, with its buttons
@@ -474,7 +474,7 @@ extension FocusedPageTests {
     @Test(.timeLimit(.minutes(1))) func aLongEmailsCopyTakesTheCopyTurn() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let model = FakeTextModel(reply: { system, _ in
-            .success(system.contains("follow-up email") ? emailText + String(repeating: " More.", count: 500) : summaryText)
+            .success(testFollowUp(system) == "email" ? emailText + String(repeating: " More.", count: 500) : summaryText)
         })
         let runtime = try summaryRuntime(dir, model: model), store = runtime.recording.store, holding = PeopleHold()
         holding.install(runtime.people)
@@ -882,7 +882,7 @@ extension FocusedPageTests {
     @Test(.timeLimit(.minutes(1))) func aFollowUpAskedForComesIntoViewWhenItsNoteShowsAgain() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let long = (0..<80).map { "Point \($0)." }.joined(separator: "\n\n") // the email's answer starts far below
-        let model = FakeTextModel(reply: { system, _ in .success(system.contains("follow-up email") ? emailText : long) })
+        let model = FakeTextModel(reply: { system, _ in .success(testFollowUp(system) == "email" ? emailText : long) })
         let runtime = try summaryRuntime(dir, model: model), summary = runtime.noteSummary
         let first = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."]), second = try await readySummaryNote(runtime)
         runtime.summaries.write(first, template: "general")

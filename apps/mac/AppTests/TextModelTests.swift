@@ -8,6 +8,12 @@ import Testing
 /// The package root, where check-capture-controller.py puts `shared/config/`.
 private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
+/// Identify a request by the shipped follow-up instead of a fragment of the English instructions.
+private let shippedPrompt = try? JSONDecoder().decode(SummaryConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary.json"))).prompt
+func testFollowUp(_ system: String) -> String? {
+    shippedPrompt.flatMap { followUpKind(system, prompt: $0) }
+}
+
 private func appleLimits() throws -> SummaryMacConfig.Apple {
     try JSONDecoder().decode(SummaryMacConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/summary-mac.json"))).apple
 }
@@ -98,8 +104,9 @@ private func contextExceeded() -> any Error {
     let kinds = prompt.followUps + [try #require(prompt.speakers)]
     for _ in 0..<2 {
         for kind in kinds {
-            #expect(followUpKind(prompt.systemText(kind.instructions), prompt: prompt) == kind.id, "\(kind.id), closing \(prompt.closing != nil)")
-            #expect(followUpKind(prompt.systemText(kind.instructions, language: "Spanish"), prompt: prompt) == kind.id, "\(kind.id), named")
+            let selected = prompt.forFollowUp(kind.id)
+            #expect(followUpKind(selected.systemText(kind.instructions), prompt: prompt) == kind.id, "\(kind.id), closing \(prompt.closing != nil)")
+            #expect(followUpKind(selected.systemText(kind.instructions, language: "Spanish"), prompt: prompt) == kind.id, "\(kind.id), named")
         }
         #expect(followUpKind(prompt.systemText(try #require(prompt.templates.first).instructions), prompt: prompt) == nil)
         prompt.closing = nil

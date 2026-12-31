@@ -91,7 +91,8 @@ the full context even with the compact cache. Run that trial on a host with more
 The tool verifies the size and SHA-256 of every selected weight and server file before starting. Each set and profile
 gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
-the two. `evidence` and `grounded` try alternative prompts for questions across calls. `focused` changes the
+the two. `previous` replays the earlier task and question prompts against the same cases, including the same language
+choices. `grounded` tries an alternative prompt for questions across calls. `focused` changes the
 general summary and action list instructions. Scoring rejects unsupported transcript times, including hour-long offsets, and checks a fixed list of common section headings in the other two languages. This catches known mistakes and still requires a human check of the answers.
 
 - `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript
@@ -107,7 +108,9 @@ general summary and action list instructions. Scoring rejects unsupported transc
   meeting has no tasks. Repeating the language or formatting instructions in that sentence fails the check.
   A reassigned job should give only the final owner, deadline and time, even after an hour.
   Tasks without dates should stay undated. The report names each scenario.
-- `all` runs the union, 42 requests per round.
+- `languages` asks for an action list from the declines and reassignments in each of the two other languages,
+  12 requests per round. Checks include the translated weekday and the absence of the old owner and deadline.
+- `all` runs the union, 54 requests per round.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed

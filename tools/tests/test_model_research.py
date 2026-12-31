@@ -14,6 +14,26 @@ SPEC.loader.exec_module(bench)
 
 
 class ModelResearch(unittest.TestCase):
+    # spec: summary R2 R15, ask R8
+    def test_previous_replays_the_old_instructions_on_exactly_the_same_content(self):
+        shipped = list(bench.requests({}, "all"))
+        old = list(bench.requests(bench.STUDY["profiles"]["previous"], "all"))
+        self.assertEqual(len(shipped), len(old))
+        prompt = bench.SUMMARY["prompt"]
+        actions, = [i for i in prompt["followUps"] if i["id"] == "actions"]
+        for (case, task, system, user), (original, kind, baseline, content) in zip(shipped, old):
+            self.assertEqual((case, task, user), (original, kind, content))
+            if task == "actions":
+                self.assertTrue(system.startswith(actions["system"] + "\n\n" + actions["instructions"] + "\n\n"))
+                self.assertTrue(baseline.startswith(prompt["system"] + "\n\n"))
+                self.assertNotEqual(system, baseline)
+                self.assertEqual(system.rsplit("\n\n", 1)[1], baseline.rsplit("\n\n", 1)[1])
+            elif task in ("question", "unknown", "fromSummary"):
+                self.assertEqual(system, bench.config("ask")["sourcesSystem"])
+                self.assertNotEqual(system, baseline)
+            else:
+                self.assertEqual(system, baseline)
+
     def test_each_trial_replaces_the_report_with_complete_utf8_json(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "trial.json"
@@ -58,8 +78,30 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 42)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 54)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
+
+    # spec: summary R2 R15
+    def test_a_different_language_changes_the_instructions_and_expected_words_only(self):
+        original = {(c["language"], c["scenario"]): user for c, _, _, user in bench.requests({}, "followups")}
+        translated = list(bench.requests({}, "languages"))
+        self.assertEqual(len(translated), 12)
+        for case, task, system, user in translated:
+            language, spoken = case["language"], case["spoken"]
+            self.assertEqual(task, "actions")
+            self.assertNotEqual(language, spoken)
+            self.assertEqual(user, original[spoken, case["scenario"]])
+            self.assertTrue(system.endswith(bench.SUMMARY["prompt"]["named"].replace(
+                "{0}", bench.SUMMARY["title"]["languages"][language])))
+        cases = {(c["spoken"], c["language"], c["scenario"]): c for c, *_ in translated}
+        self.assertEqual(len(cases), 12)
+        call = cases["es", "en", "reassigned"]
+        for reply in ("Lucas will review the calendar by jueves", "Rita will review the calendar by Tuesday",
+                      "Lucas will review the calendar by Thursday instead of Rita on Tuesday"):
+            self.assertTrue(bench.misses(call, "actions", "- [ ] " + reply + " (1:05:38)", "stop"))
+        self.assertFalse(bench.misses(call, "actions", "- [ ] Lucas will review the calendar by Thursday (1:05:38)", "stop"))
+        self.assertFalse(bench.misses(cases["en", "es", "declined"], "actions", "No hay tareas.", "stop"))
+        self.assertTrue(bench.misses(cases["es", "ru", "declined"], "actions", "No hay tareas.", "stop"))
 
     # spec: ask R8
     def test_answers_must_cite_the_right_call_and_quote_the_right_time(self):

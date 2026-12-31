@@ -33,6 +33,16 @@ public struct SummaryPrompt: Sendable, Equatable, Decodable {
     /// A built-in template or a follow-up: its id and its instructions (R2).
     public struct Instructions: Sendable, Equatable, Decodable {
         public var id, instructions: String
+        public var system: String?
+    }
+    /// R2, R15. A follow-up can have a task-specific role. Keep the part prompts,
+    /// labels and language choice. A summary template with the same words stays a summary.
+    public func forFollowUp(_ id: String) -> Self {
+        var result = self
+        if let role = followUps.first(where: { $0.id == id })?.system {
+            result.system = role
+        }
+        return result
     }
     public var system: String, partSystem: String, labels: Labels, templates: [Instructions], followUps: [Instructions]
     /// R2: the line that ends a summary's and a follow-up's system text, after the instructions; a part's request has none.

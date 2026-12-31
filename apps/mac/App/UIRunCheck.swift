@@ -1122,7 +1122,8 @@ struct UICheckConfig: Decodable {
                 copyShown(S.summaryCopyActions())
         }
         let prompt = runtime.engines.config.prompt, actions = prompt.followUps.first { $0.id == "actions" }
-        try require(model.requests.last?.system == actions.map { prompt.systemText($0.instructions, language: "Spanish") }, "summary-actions-language")
+        try require(model.requests.last?.system == actions.map { prompt.forFollowUp($0.id).systemText($0.instructions, language: "Spanish") },
+                    "summary-actions-language")
         try await backToActions("actions")
         try require(pressAccessibilityElement(w, label: S.summaryFollowUpEmailMac()), "summary-email")
         try await until("summary-email-written") {

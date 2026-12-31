@@ -384,7 +384,8 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
                                   summary: summary)
         request.language = languageName(language, request.lines)
         let text: String
-        switch await answers(id, token, request, instructions, snapshot, key) {
+        let followUp: String? = if case .followUp(let kind) = job { kind } else { nil }
+        switch await answers(id, token, request, instructions, snapshot, key, followUp: followUp) {
         case .success(let written): text = written
         case .failure(let problem): return problem
         }
@@ -422,8 +423,9 @@ enum AutoStop { case user, trash, settings, recording, notReady, quit }
     /// model writes its parts' and rounds' notes with its own instructions and guided to a few points, as free notes copy
     /// what they read or loop; a round reads at most `roundPoints` notes and keeps a group of points for each.
     private func answers(_ id: String, _ token: UUID, _ note: SummaryNote, _ instructions: String, _ snapshot: EngineSnapshot,
-                         _ key: String?, auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
-        var prompt = config.prompt, roundPrompt = config.prompt, maxNotes = Int.max
+                         _ key: String?, followUp: String? = nil, auto: (gate: RunGate, edits: Int)? = nil) async -> Result<String, SummaryProblem> {
+        var prompt = followUp.map { config.prompt.forFollowUp($0) } ?? config.prompt
+        var roundPrompt = config.prompt, maxNotes = Int.max
         let chars = snapshot.maxRequestChars, share = config.partShare, guided = Self.guided(snapshot) != nil
         if guided { prompt.partSystem = mac.apple.partSystem; roundPrompt.partSystem = mac.apple.roundSystem; maxNotes = mac.apple.roundPoints }
         let tooLong: SummaryProblem = guided ? .model(.tooLong) : .request(.tooLong)

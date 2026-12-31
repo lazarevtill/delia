@@ -77,6 +77,12 @@ struct LabelsJson {
 struct Instructions {
     id: String,
     instructions: String,
+    system: Option<String>,
+}
+
+struct Writing {
+    system: &'static str,
+    text: String,
 }
 
 /// R18: every write of a note's summary file, a run's answer or a tick, reads and writes it under this lock, so neither
@@ -88,10 +94,10 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/summary.json is valid; a test parses it")
 });
 
-fn prompt() -> Prompt<'static> {
+fn prompt(system: &'static str) -> Prompt<'static> {
     let p = &CONFIG.prompt;
     Prompt {
-        system: &p.system,
+        system,
         part_system: &p.part_system,
         closing: p.closing.as_deref(),
         named: p.named.as_deref(),
@@ -129,7 +135,7 @@ pub(crate) fn built_in_templates() -> Vec<&'static str> {
 impl Kind {
     /// The template's or follow-up's instructions: the config's, else for a summary the user's own template `own`
     /// gives (R19); another id is refused.
-    fn instructions(&self, own: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
+    fn instructions(&self, own: impl FnOnce(&str) -> Option<String>) -> Result<Writing, String> {
         let found = match self {
             Kind::Summary(id) => CONFIG.prompt.templates.iter().find(|i| &i.id == id),
             Kind::FollowUp(id) => CONFIG
@@ -140,10 +146,18 @@ impl Kind {
                 .find(|i| &i.id == id),
         };
         if let Some(found) = found {
-            return Ok(found.instructions.clone());
+            return Ok(Writing {
+                system: found.system.as_deref().unwrap_or(&CONFIG.prompt.system),
+                text: found.instructions.clone(),
+            });
         }
         match self {
-            Kind::Summary(id) => own(id).ok_or_else(s::summary_error_template),
+            Kind::Summary(id) => own(id)
+                .map(|text| Writing {
+                    system: &CONFIG.prompt.system,
+                    text,
+                })
+                .ok_or_else(s::summary_error_template),
             Kind::FollowUp(id) => Err(s::error_unexpected(id)),
         }
     }
@@ -758,7 +772,7 @@ fn run(
     note: &Note,
     meeting: &MeetingFile,
     summary_text: Option<&str>,
-    instructions: &str,
+    instructions: &Writing,
     language: Option<&str>,
     cancel: &AtomicBool,
 ) -> Result<String, (&'static str, String)> {
@@ -785,7 +799,8 @@ fn run(
         summary: summary_text,
         language,
     };
-    let prompt = prompt();
+    let prompt = prompt(instructions.system);
+    let instructions = &instructions.text;
     let max_chars = engine.max_request_chars();
     let planned =
         plan(&prompt, &input, instructions, max_chars, CONFIG.part_share).map_err(plan_words)?;
@@ -1243,6 +1258,42 @@ mod tests {
         );
     }
 
+    // spec: summary R2 R15 R19. Only the task follow-up changes the role. The user's
+    // own instructions may match its words without turning a summary into a follow-up.
+    #[test]
+    fn an_action_list_uses_its_own_role_and_the_chosen_language() {
+        let (url, sent) = engine_answering("tasks");
+        let task = Kind::FollowUp("actions".into())
+            .instructions(|_| None)
+            .unwrap();
+        assert_ne!(task.system, CONFIG.prompt.system);
+        let own = Kind::Summary("custom-1".into())
+            .instructions(|_| Some(task.text.clone()))
+            .unwrap();
+        assert_eq!(own.system, CONFIG.prompt.system);
+        for name in ["speakers", "email"] {
+            let other = Kind::FollowUp(name.into()).instructions(|_| None).unwrap();
+            assert_eq!(other.system, CONFIG.prompt.system);
+        }
+        run(
+            &local(&url),
+            None,
+            &note(2, "Let's ship."),
+            &MeetingFile::default(),
+            Some("The plan"),
+            &task,
+            Some("Spanish"),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let request = sent.recv().unwrap();
+        assert!(request.starts_with(&format!(
+            "{}\n\n{}\n\nWrite in Spanish, whatever language the transcript is in.\n\n",
+            task.system, task.text
+        )));
+        assert!(request.contains("Summary:\nThe plan"));
+    }
+
     // spec: summary R3 R14
     #[test]
     fn a_long_call_is_read_in_parts_then_summarized_from_their_notes() {
@@ -1579,8 +1630,11 @@ mod tests {
         // R19: a summary may take the user's own template; a follow-up never does.
         let own = |id: &str| (id == "custom-1").then(|| "Ask: budget?".to_string());
         assert_eq!(
-            Kind::Summary("custom-1".into()).instructions(own),
-            Ok("Ask: budget?".to_string())
+            Kind::Summary("custom-1".into())
+                .instructions(own)
+                .unwrap()
+                .text,
+            "Ask: budget?"
         );
         assert!(Kind::Summary("custom-2".into()).instructions(own).is_err());
         assert!(Kind::FollowUp("custom-1".into()).instructions(own).is_err());

@@ -65,7 +65,11 @@
       {"id": "standup", "instructions": "This was a standup. For each person who gave an update, write a heading with their name and under it one short list, a point a line: what they did, what they will do next, and a blocker only when they named one. When someone took on a task, end with the action items as a task list (\"- [ ] \"), each with who, under a heading in the language you write in; otherwise write nothing after the last person. Keep it short."}
     ],
     "followUps": [
-      {"id": "actions", "instructions": "List every action item from this meeting as a task list (\"- [ ] \"): what, who and by when, as the transcript says. Write only the list."},
+      {
+        "id": "actions",
+        "system": "Identify only the tasks people agreed to do after this meeting. Use the transcript, notes and summary as evidence. Ignore proposals, cancelled plans and refusals. Do not invent details. If there are no agreed tasks, write just one short sentence saying so in the requested language, without a list or a time.",
+        "instructions": "Give one unchecked task per line. Begin every line with - [ ] and keep the box empty. Include the owner's name (the speaker for 'I'), the action, and any stated deadline. End with the time of that commitment, exactly as in the transcript, in parentheses, such as (12:05). Use the requested language for weekdays. No headings or summary."
+      },
       {"id": "email", "instructions": "Write a short follow-up email the user can send to the others in this meeting: thanks, what was decided, and the next steps with who and when. Write only the email, with a subject line."}
     ],
     "speakers": {"id": "speakers", "instructions": "For each speaker label in the transcript other than the user's own, write the person's name when what is said or the attendee list makes it clear, one per line as `<label>: <name>`, with the label exactly as the transcript writes it. Leave out a label you cannot name for sure. Write only those lines, or only the word None when you can name no one."}

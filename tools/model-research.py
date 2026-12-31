@@ -95,19 +95,23 @@ def writing_requests(case, profile):
     prompt, title = SUMMARY["prompt"], SUMMARY["title"]
     labels = prompt["labels"]
     general, = [t["instructions"] for t in prompt["templates"] if t["id"] == "general"]
-    actions, = [t["instructions"] for t in prompt["followUps"] if t["id"] == "actions"]
+    actions, = [t for t in prompt["followUps"] if t["id"] == "actions"]
     # Like transcriptLanguage, look at the words alone. This is the only automatic language
     # hint Delia sends for a summary. The title's fallback is the UI language in these scenarios.
     letters = [c for line in case["lines"] for c in line.split("): ", 1)[1].lower() if c.isalpha()]
     russian = (letters and sum("\u0400" <= c <= "\u04ff" for c in letters) >= len(letters) * SUMMARY["cyrillicShare"]
                and sum(c in "ыэё" for c in letters) > sum(c in "іїєґ" for c in letters))
-    closing = prompt["named"].replace("{0}", title["languages"]["ru"]) if russian else prompt["closing"]
-    for task, instructions in (("summary", profile.get("general", general)), ("actions", profile.get("actions", actions))):
+    named = case["language"] if "spoken" in case else "ru" if russian else None
+    closing = prompt["named"].replace("{0}", title["languages"][named]) if named else prompt["closing"]
+    for task, instructions in (("summary", profile.get("general", general)),
+                               ("actions", profile.get("actions", actions["instructions"]))):
+        role = prompt["system"]
         sections = [labels["title"] + ": " + case["title"], labels["attendees"] + ": " + ", ".join(case["people"])]
         if task == "actions":
+            role = profile.get("actionsSystem", role if "actions" in profile else actions.get("system", role))
             sections.append(labels["summary"] + ":\n" + case["summary"])
         sections.append(labels["transcript"] + ":\n" + "\n".join(case["lines"]))
-        system = "\n\n".join((prompt["system"], instructions, closing))
+        system = "\n\n".join((role, instructions, closing))
         yield case, task, system, "\n\n".join(sections)
     yield case, "title", title["system"].replace("{0}", title["languages"][case["language"]]), case["summary"]
 
@@ -124,12 +128,29 @@ def call_block(case, number, names):
     return "\n".join(lines)
 
 
+def different_languages():
+    """Ask about the very same commitments and cancellations in each other UI language."""
+    cancelled = {case["language"]: case for case in STUDY["followups"] if case["scenario"] == "declined"}
+    for case in STUDY["followups"]:
+        if case["scenario"] not in ("declined", "reassigned"):
+            continue
+        spoken = case["language"]
+        for language, check in STUDY["translations"][spoken].items():
+            translated = dict(case, language=language, spoken=spoken)
+            if case["scenario"] == "declined":
+                translated.update(expect=cancelled[language]["expect"], reject=cancelled[language]["reject"])
+            else:
+                translated.update(tasks=[dict(case["tasks"][0], words=check["words"])],
+                                  reject={"actions": check["reject"] + case["reject"]["actions"]})
+            yield translated
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
     names = ask["labels"]
     system = profile.get("sourcesSystem", ask["sourcesSystem"])
-    for case in STUDY["scenarios"] if suite != "followups" else ():
+    for case in STUDY["scenarios"] if suite not in ("followups", "languages") else ():
         if suite != "questions":
             yield from writing_requests(case, profile)
         if suite != "writing":
@@ -144,6 +165,9 @@ def requests(profile=None, suite="standard"):
                     yield dict(case, transcriptCall=position), task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
     if suite in ("followups", "all"):
         for case in STUDY["followups"]:
+            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+    if suite in ("languages", "all"):
+        for case in different_languages():
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
 
 
@@ -345,7 +369,7 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                     response = data["choices"][0]
                     text = (response["message"]["content"] or "").strip()
                     errors = misses(case, task, text, response["finish_reason"])
-                    answers.append({"round": index + 1, "language": case["language"], "task": task,
+                    answers.append({"round": index + 1, "language": case["language"], "spoken": case.get("spoken", case["language"]), "task": task,
                                     "scenario": case.get("scenario", "pair" if "other" in case else "single"),
                                     "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
                                     "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
@@ -426,7 +450,7 @@ def main():
     parser.add_argument("--set", action="append", choices=sorted(candidates()), help="Repeat to compare, default is Delia's current model")
     parser.add_argument("--profile", action="append", choices=sorted(STUDY["profiles"]), help="Repeat to compare, default is shipped")
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
-    parser.add_argument("--suite", choices=("standard", "writing", "questions", "followups", "all"), default="standard")
+    parser.add_argument("--suite", choices=("standard", "writing", "questions", "followups", "languages", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

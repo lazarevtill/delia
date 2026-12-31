@@ -307,12 +307,12 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     let refuse = Shared(false), ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
     let writer = FakeTextModel(reply: { system, _ in
         if refuse.value { return .failure(.unsupportedLanguage) }
-        if system.contains("List every action item") {
+        if testFollowUp(system) == "actions" {
             return .success(ru ? "- [ ] Анна пишет приветственное письмо (0:21)\n- [ ] Решить вопрос со страницей цен (0:28)"
                                : "- [ ] Anna drafts the welcome email (0:21)\n- [ ] Settle the pricing page (0:28)")
         }
         if system.contains("speaker label") { return .success(automaticSpeakerName("p2") + ": " + (ru ? "Анна" : "Anna")) }
-        if system.contains("follow-up email") {
+        if testFollowUp(system) == "email" {
             return .success(ru ? "Тема: Запуск беты в четверг\n\nАнна, спасибо за встречу. Бета уходит в четверг первым сорока людям, а черновик письма ты пришлёшь завтра."
                                : "Subject: Beta launch on Thursday\n\nThanks for the call, Anna. The beta goes out on Thursday to the first forty people, and you'll send the welcome email draft tomorrow.")
         }
