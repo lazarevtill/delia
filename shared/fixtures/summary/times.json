@@ -96,6 +96,104 @@
           "text": "Ship Friday."
         }
       ]
+    },
+    {
+      "name": "a list keeps its surrounding words and separators",
+      "text": "Agreed (0:02, 0:13 и 1:30).",
+      "parts": [
+        {
+          "text": "Agreed "
+        },
+        {
+          "text": "("
+        },
+        {
+          "time": "0:02",
+          "ms": 2000,
+          "listed": true
+        },
+        {
+          "text": ", "
+        },
+        {
+          "time": "0:13",
+          "ms": 13000,
+          "listed": true
+        },
+        {
+          "text": " и "
+        },
+        {
+          "time": "1:30",
+          "ms": 90000,
+          "listed": true
+        },
+        {
+          "text": ")"
+        },
+        {
+          "text": "."
+        }
+      ]
+    },
+    {
+      "name": "each end of a range opens its own line",
+      "text": "(1:02:05–1:12:12)",
+      "parts": [
+        {
+          "text": "("
+        },
+        {
+          "time": "1:02:05",
+          "ms": 3725000,
+          "listed": true
+        },
+        {
+          "text": "–"
+        },
+        {
+          "time": "1:12:12",
+          "ms": 4332000,
+          "listed": true
+        },
+        {
+          "text": ")"
+        }
+      ]
+    },
+    {
+      "name": "one time with more words and an invalid clock",
+      "text": "(2:30 en adelante, 1:75)",
+      "parts": [
+        {
+          "text": "("
+        },
+        {
+          "time": "2:30",
+          "ms": 150000,
+          "listed": true
+        },
+        {
+          "text": " en adelante, 1:75)"
+        }
+      ]
+    },
+    {
+      "name": "a broken clock or extra digit cannot yield a shorter time",
+      "text": "(1:02:07:09, 5:123, 1:90:10, 2:50)",
+      "parts": [
+        {
+          "text": "(1:02:07:09, 5:123, 1:90:10, "
+        },
+        {
+          "time": "2:50",
+          "ms": 170000,
+          "listed": true
+        },
+        {
+          "text": ")"
+        }
+      ]
     }
   ],
   "lines": [

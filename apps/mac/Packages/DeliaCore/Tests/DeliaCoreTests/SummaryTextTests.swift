@@ -44,7 +44,7 @@ private struct TickFixture: Decodable {
 }
 
 private struct TimesFixture: Decodable {
-    struct Part: Decodable { let text: String?; let time: String?; let ms: Int64? }
+    struct Part: Decodable { let text: String?; let time: String?; let ms: Int64?; let listed: Bool? }
     struct Case: Decodable { let name: String; let text: String; let parts: [Part] }
     struct Line: Decodable { let id: String; let startMs: Int64 }
     struct Target: Decodable { let name: String; let ms: Int64; let line: String }
@@ -56,7 +56,7 @@ private struct TimesFixture: Decodable {
     let f = try fixture(TimesFixture.self, "times.json", SummaryShapes.times)
     #expect(!f.cases.isEmpty && !f.targets.isEmpty && f.rules == ["R22"])
     for c in f.cases {
-        #expect(timeParts(c.text) == c.parts.map { SummaryRun($0.text ?? $0.time ?? "", ms: $0.ms) }, "\(c.name)")
+        #expect(timeParts(c.text) == c.parts.map { SummaryRun($0.text ?? $0.time ?? "", ms: $0.ms, listed: $0.listed ?? false) }, "\(c.name)")
     }
     let lines = f.lines.map { NoteLine(id: $0.id, speaker: "me", startMs: $0.startMs, endMs: $0.startMs + 1000, text: "x") }
     for t in f.targets { #expect(lineForTime(t.ms, shown: lines)?.id == t.line, "\(t.name)") }

@@ -70,7 +70,7 @@
 {/snippet}
 
 {#snippet line(runs: Run[])}
-  {#each runs as run, i (i)}{#if run.code}<code>{run.text}</code>{:else if run.strong}<strong
+  {#each runs as run, i (i)}{#if run.code}<code>{run.text}</code>{:else if run.literal}{run.text}{:else if run.strong}<strong
         >{@render timed(run.text)}</strong
       >{:else if run.em}<em>{@render timed(run.text)}</em>{:else}{@render timed(run.text)}{/if}{/each}
 {/snippet}

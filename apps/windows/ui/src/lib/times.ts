@@ -2,33 +2,41 @@
 // The transcript times in a summary or an answer (R22): `(m:ss)` and `(h:mm:ss)` as the transcript writes them, and the
 // line each one shows.
 
-export type TimePart = { text: string } | { time: string; ms: number };
+type Moment = { time: string; ms: number; listed?: true };
+export type TimePart = { text: string } | Moment;
 
-const TIME = /\((?:(\d{1,2}):)?(\d{1,3}):(\d{2})\)/g;
+const GROUP = /\(([^()]*)\)/g;
+const CLOCK = /(?<![0-9:])(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})(?![0-9:])/g;
 
-/** R22: `text` split into its plain text and its times, each a time when its seconds, and with hours its minutes, are
- * under 60. */
+/** R22: a time on its own takes its enclosing parentheses. In a list or a range only the clocks become buttons. */
 export function splitTimes(text: string): TimePart[] {
+  if (!text.includes("(")) return [{ text }];
   const parts: TimePart[] = [];
   let at = 0;
-  for (const match of text.matchAll(TIME)) {
-    const [whole, h, m, sec] = match;
-    const hours = h === undefined ? 0 : Number(h);
-    const minutes = Number(m);
-    const seconds = Number(sec);
-    if (seconds > 59 || (h !== undefined && minutes > 59)) {
-      continue;
+  for (const group of text.matchAll(GROUP)) {
+    const inside = group[1];
+    let from = group.index;
+    for (const match of inside.matchAll(CLOCK)) {
+      const [time, h, m, sec] = match;
+      const hours = Number(h ?? 0);
+      const minutes = Number(m);
+      const seconds = Number(sec);
+      const ms = ((hours * 60 + minutes) * 60 + seconds) * 1000;
+      if (seconds > 59 || (h !== undefined && minutes > 59) || !Number.isSafeInteger(ms)) continue;
+      if (from === group.index && from > at) parts.push({ text: text.slice(at, from) });
+      at = group.index + group[0].length;
+      if (time === inside) {
+        parts.push({ time, ms });
+        from = at;
+      } else {
+        const start = group.index + 1 + match.index;
+        parts.push({ text: text.slice(from, start) }, { time, ms, listed: true });
+        from = start + time.length;
+      }
     }
-    const start = match.index ?? 0;
-    if (start > at) {
-      parts.push({ text: text.slice(at, start) });
-    }
-    parts.push({ time: whole.slice(1, -1), ms: ((hours * 60 + minutes) * 60 + seconds) * 1000 });
-    at = start + whole.length;
+    if (from < at) parts.push({ text: text.slice(from, at) });
   }
-  if (at < text.length || parts.length === 0) {
-    parts.push({ text: text.slice(at) });
-  }
+  if (at < text.length || parts.length === 0) parts.push({ text: text.slice(at) });
   return parts;
 }
 

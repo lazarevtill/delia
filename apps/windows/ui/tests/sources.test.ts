@@ -17,3 +17,13 @@ test("an answer with no mark shown as a source falls back to the list of calls",
     assert.equal(cites(c.text, c.calls), c.cites, c.name);
   }
 });
+
+// spec: ask R8
+test("links are never sources and a range starts at its first moment", () => {
+  assert.equal(cites("See [1](0:04) and ![2](img.png)", 2), false);
+  assert.equal(cites("See [1](0:04) and [2]", 2), true);
+  assert.deepEqual(splitSources("Agreed (0:04–0:50) [1]", 1), [
+    { text: "Agreed (0:04–0:50) " },
+    { call: 1, time: "0:04", ms: 4000 },
+  ]);
+});

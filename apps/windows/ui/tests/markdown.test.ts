@@ -49,7 +49,15 @@ test("headings, paragraphs, lists and task lists become blocks", () => {
 // spec: summary R16
 test("HTML, links and images stay text, and deep headings are the third level", () => {
   const evil = '<img src=x onerror="alert(1)"> [click](javascript:alert(1)) ![i](http://x/i.png)';
-  assert.deepEqual(blocks(evil), [{ kind: "paragraph", runs: [plain(evil)] }]);
+  assert.deepEqual(blocks(evil), [{
+    kind: "paragraph",
+    runs: [
+      plain('<img src=x onerror="alert(1)"> '),
+      { ...plain("[click](javascript:alert(1))"), literal: true },
+      plain(" !"),
+      { ...plain("[i](http://x/i.png)"), literal: true },
+    ],
+  }]);
   assert.deepEqual(blocks("###### Deep ##"), [{ kind: "heading", level: 3, runs: [plain("Deep")] }]);
   assert.deepEqual(blocks("#no space"), [{ kind: "paragraph", runs: [plain("#no space")] }]);
   assert.deepEqual(blocks(" \n\n "), []);
@@ -86,4 +94,23 @@ test("an answer's headings go one level under the page's heading, its highest fi
   );
   // Never past h6.
   assert.equal(headingLevel(gap, 3, 5), 6);
+});
+
+// spec: summary R16 R22
+test("links and images keep their text, without formatting, time buttons or call references", () => {
+  const link = "[**plan** (0:44)](https://example.com/a(b(0:42, 1:24)))";
+  const image = "[1](0:04)";
+  assert.deepEqual(runs(`See ${link} !${image} (0:45)`), [
+    plain("See "),
+    { ...plain(link), literal: true },
+    plain(" !"),
+    { ...plain(image), literal: true },
+    plain(" (0:45)"),
+  ]);
+  assert.deepEqual(runs("[`(0:12)`](incomplete"), [
+    plain("["),
+    { ...plain("(0:12)"), code: true },
+    plain("](incomplete"),
+  ]);
+  assert.deepEqual(runs("`[1](0:04)`"), [{ ...plain("[1](0:04)"), code: true }]);
 });

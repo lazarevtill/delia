@@ -94,7 +94,8 @@ enum SummaryShapes {
     static let times = Shape.object([
         "rules": rules,
         "cases": .list(.object(["name": .string, "text": .string,
-                                "parts": .list(.oneOf([.strings("text"), .object(["time": .string, "ms": .number])]))])),
+                                "parts": .list(.oneOf([.strings("text"), .object(["time": .string, "ms": .number]),
+                                                       .object(["time": .string, "ms": .number, "listed": .bool])]))])),
         "lines": .list(.object(["id": .string, "startMs": .number])),
         "targets": .list(.object(["name": .string, "ms": .number, "line": .string])),
     ])

@@ -50,7 +50,7 @@ function firstTime(before: string): { time: string; ms: number } | null {
 /** R8: whether the answer shows a source: a mark in its text, a code span's text being no mark. */
 export function cites(text: string, calls: number): boolean {
   const shown = (runs: Run[]) =>
-    runs.some((run) => !run.code && splitSources(run.text, calls).some((part) => "call" in part));
+    runs.some((run) => !run.code && !run.literal && splitSources(run.text, calls).some((part) => "call" in part));
   return blocks(text).some((block) =>
     block.kind === "list" ? block.items.some((item) => shown(item.runs)) : shown(block.runs),
   );

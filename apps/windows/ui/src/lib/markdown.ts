@@ -3,7 +3,7 @@
 // the page renders as elements, never as HTML, so nothing an engine writes can run in the window or open by itself.
 
 /** A run of text inside a block. */
-export type Run = { text: string; strong: boolean; em: boolean; code: boolean };
+export type Run = { text: string; strong: boolean; em: boolean; code: boolean; literal?: true };
 
 /** One block of the answer. */
 export type Block =
@@ -87,16 +87,47 @@ export function runs(text: string): Run[] {
       out.push({ text: part, strong: false, em: false, code: false, ...mark });
     }
   };
-  const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])/g;
-  let at = 0;
-  for (const match of text.matchAll(pattern)) {
-    push(text.slice(at, match.index));
-    if (match[1] !== undefined) push(match[1], { code: true });
-    else if (match[2] !== undefined) push(match[2], { strong: true });
-    else push(match[3] ?? match[4], { em: true });
-    at = match.index! + match[0].length;
+  // Read code spans and links first. A mark, a time or a call number inside one stays literal. Index the
+  // closing parentheses once, so nested addresses and many incomplete links still take a single scan.
+  const closes = new Map<number, number>();
+  if (text.includes("](")) {
+    const stack: number[] = [];
+    for (const paren of text.matchAll(/[()]/g)) {
+      if (paren[0] === "(") stack.push(paren.index);
+      else if (stack.length) closes.set(stack.pop()!, paren.index);
+    }
   }
-  push(text.slice(at));
+  const marked = (part: string) => {
+    const pattern = /\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])/g;
+    let at = 0;
+    for (const match of part.matchAll(pattern)) {
+      push(part.slice(at, match.index));
+      if (match[1] !== undefined) push(match[1], { strong: true });
+      else push(match[2] ?? match[3], { em: true });
+      at = match.index + match[0].length;
+    }
+    push(part.slice(at));
+  };
+  const span = /`([^`]+)`|\[[^\[\]]*\]\(/g;
+  let at = 0;
+  for (let match; (match = span.exec(text)); ) {
+    if (match[1] !== undefined) {
+      marked(text.slice(at, match.index));
+      push(match[1], { code: true });
+    } else {
+      const end = closes.get(span.lastIndex - 1);
+      if (end === undefined) {
+        // An unclosed link is ordinary text. Its label may still contain a code span.
+        span.lastIndex = match.index + 1;
+        continue;
+      }
+      marked(text.slice(at, match.index));
+      span.lastIndex = end + 1;
+      push(text.slice(match.index, span.lastIndex), { literal: true });
+    }
+    at = span.lastIndex;
+  }
+  marked(text.slice(at));
   return out;
 }
 

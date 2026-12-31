@@ -18,3 +18,10 @@ test("a time shows the last line started by the end of its second", () => {
   }
   assert.equal(lineForTime([], 0), null);
 });
+
+// spec: summary R22
+test("a long call opens at its actual time and unsafe numbers stay text", () => {
+  assert.deepEqual(splitTimes("(110:01:00)"), [{ time: "110:01:00", ms: 396060000 }]);
+  const text = "(999999999999:00:23)";
+  assert.deepEqual(splitTimes(text), [{ text }]);
+});
