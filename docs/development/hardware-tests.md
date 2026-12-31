@@ -82,28 +82,36 @@ python3 tools/delia.py models gemma-4-e4b-it --dir "$models" --manifest shared/c
 python3 tools/delia.py models gemma-4-e2b-it --dir "$models" --manifest shared/config/models-research.json
 python3 -I tools/model-research.py --server-dir apps/mac/Vendor/llama --models "$models" \
   --set gemma-4-e4b-it --set gemma-4-e2b-it --profile shipped --profile compact \
-  --suite all --rounds 2 > "$models/comparison.json"
+  --suite all --rounds 2 --output "$models/comparison.json"
 ```
 
 To include the larger candidate, fetch `gemma-4-12b-it` from the research manifest and add that set to the command.
 The tool verifies the size and SHA-256 of every selected weight and server file before starting. Each set and profile
 gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
-the two. `evidence` and `grounded` try alternative prompts for questions across calls.
+the two. `evidence` and `grounded` try alternative prompts for questions across calls. `focused` changes the
+general summary and action list instructions.
 
 - `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript
   in each language, 15 requests per round.
-- `questions` runs those six questions and nine questions over pairs of related calls. Each pair offers a saved
-  summary of one call and the transcript of the other. A correct answer cites the right call, quotes the transcript
-  time only when applicable and never treats an unrelated count as a price.
-- `all` runs the union, 24 requests per round.
+- `writing` runs just those nine writing tasks. The cases use the app's automatic language choice for summaries,
+  including the detected Russian instruction, and each meeting's language for the title fallback.
+- `questions` runs the six questions above and nine more over pairs of related calls in both orders, 24 requests
+  per round. Each pair offers a saved summary of one call and the transcript of the other. A correct answer cites
+  the right call, quotes the transcript time only when applicable and never treats an unrelated count as a price.
+  The study measures answer generation given a set of calls. Search ranking and the single-note Ask prompt have
+  their own tests.
+- `all` runs the union, 33 requests per round.
 
-The UTF-8 report includes artifact and study hashes, every reply and failed check, counts by language and task,
-server startup and request times. RSS sampled after replies on Mac and Linux can miss peaks and device allocations.
-A failed trial records a failure and the tool continues with the remaining combinations, then exits nonzero.
+With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
+one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed
+check, counts by language and task, token use, server startup and request times. A task can fail for several
+reasons, counted separately under content, format and citation. RSS sampled after replies on Mac and Linux can
+miss peaks and device allocations. A failed trial retains completed answers and records a failure. The tool
+continues with the remaining combinations, then exits nonzero. Exclude incomplete trials from comparisons.
 A missed content check is a measurement. Read the replies, including passing ones. The checks look for particular
 facts and formatting and can miss errors or reject good paraphrases. Before changing a shipping model, compare
-repeated runs on the same hardware, check long calls and supported languages, and review memory use, download
+repeated runs on the same hardware, reverse the trial order, check long calls and supported languages, and review memory use, download
 size, redistribution terms and each platform's runtime. There is no automatic selection or background job.
 
 ## Windows sleep and wake

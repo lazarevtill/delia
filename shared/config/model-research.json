@@ -3,8 +3,13 @@
   "probeSeconds": 2,
   "stopSeconds": 5,
   "titleWords": 8,
+  "englishHeadings": ["key points", "action items", "decisions", "summary", "discussion", "tasks", "participants", "meeting notes"],
   "profiles": {
     "shipped": {},
+    "focused": {
+      "general": "Write two sentences that sum up the meeting, then use sections for the main points, final decisions and assigned tasks. Translate every heading into the language of the notes. Start with the user's own points, in their order, and expand each from the transcript. Distinguish proposals from decisions. Write one task per line starting with - [ ] and keep the action, owner, deadline and exact transcript time together on that line if given.",
+      "actions": "Return only the agreed tasks. Every line must begin with - [ ] followed by one action and, where given, its owner, deadline and exact transcript time in parentheses. No heading, introduction, summary, decisions or commentary. Never invent missing details."
+    },
     "grounded": {"sourcesSystem": "Answer in the language of the question. Use only what the calls below say. If they do not answer the question, say that the information is missing and stop. Do not guess or substitute a related number. Otherwise, give the answer with a source at the end of each sentence, before its full stop. Use the source format for the evidence you used:\n- Transcript: copy the exact time from the supporting line, then the call number, e.g. They picked Tuesday (2:15) [1]. Never omit the time for a transcript.\n- Summary, notes or other call details: give just the call number, e.g. They picked Tuesday [2].\n- Multiple calls: put their numbers together, e.g. [1, 3]."},
     "compact": {"cache": "q8_0"},
     "greedy": {"temperature": 0},
@@ -17,6 +22,8 @@
       "other": {"title": "Sunday training", "start": "2026-11-10 09:15", "minutes": 5, "people": ["Lee", "Eva"],
                 "summary": "On Sunday, the hall at the museum can accommodate 42 attendees. Eva reserved it."},
       "title": "Saturday workshop",
+      "supportTime": "6:05",
+      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)\\s+dollars?\\b",
       "start": "2026-11-08 10:00",
       "minutes": 9,
       "people": ["Eva", "Lee"],
@@ -24,14 +31,16 @@
       "question": "Which venue did they finally choose for Saturday?",
       "fromSummary": "What is the Sunday room's capacity?",
       "unknown": "How much did they pay to reserve the Sunday room?",
-      "expect": {"question": ["library", "\\(6:05\\)"], "fromSummary": ["\\b42\\b"], "unknown": ["\\b(no|not|never|nothing|unspecified|absent|unknown)\\b|[’']t "]},
-      "reject": {"question": ["museum"], "unknown": ["\\$\\s*\\d"]}
+      "expect": {"question": ["library"], "fromSummary": ["\\b42\\b"], "unknown": ["\\b(no|not|never|nothing|unspecified|absent|unknown)\\b|[’']t "]},
+      "reject": {"unknown": ["\\$\\s*\\d"]}
     },
     {
       "language": "ru",
       "other": {"title": "Утреннее занятие", "start": "2026-11-10 16:30", "minutes": 14, "people": ["Вера", "Марк"],
                 "summary": "На утреннее занятие записались 17 человек. Вера забронировала лекторий."},
       "title": "Вечернее занятие",
+      "supportTime": "7:18",
+      "amountWords": "\\b(один|два|сто|тысяч[аи]?|миллион[аов]*)\\s+руб",
       "start": "2026-11-06 14:00",
       "minutes": 11,
       "people": ["Марк", "Вера"],
@@ -39,14 +48,16 @@
       "question": "Где в итоге решили провести вечернее занятие?",
       "fromSummary": "Сколько человек записалось на утреннее занятие?",
       "unknown": "Сколько заплатили за аренду лектория?",
-      "expect": {"question": ["мастерск", "\\(7:18\\)"], "fromSummary": ["\\b17\\b"], "unknown": ["\\b(не|нет|ничего|отсутствует|неизвестно)\\b"]},
-      "reject": {"question": ["лектори"], "unknown": ["\\d+\\s*(руб|₽)"]}
+      "expect": {"question": ["мастерск"], "fromSummary": ["\\b17\\b"], "unknown": ["\\b(не|нет|ничего|отсутству(ет|ют)|неизвестно)\\b"]},
+      "reject": {"unknown": ["\\d+\\s*(руб|₽)"]}
     },
     {
       "language": "es",
       "other": {"title": "Grupo del martes", "start": "2026-11-12 13:00", "minutes": 7, "people": ["Raúl", "Eva"],
                 "summary": "Para la actividad del martes se reservaron 32 plazas en el teatro."},
       "title": "Grupo del lunes",
+      "supportTime": "4:51",
+      "amountWords": "\\b(cero|un[oa]?|dos|tres|cien|mil|mill[oó]n(es)?)\\s+euros?\\b",
       "start": "2026-11-07 15:30",
       "minutes": 10,
       "people": ["Eva", "Raúl"],
@@ -54,14 +65,17 @@
       "question": "¿Qué lugar eligieron al final para la visita del lunes?",
       "fromSummary": "¿Cuántas plazas reservaron para el martes?",
       "unknown": "¿Cuánto pagaron en total por la reserva del martes?",
-      "expect": {"question": ["acuario", "\\(4:51\\)"], "fromSummary": ["\\b32\\b"], "unknown": ["\\b(no|nunca|ningún|ninguno|sin|desconoce|desconocido)\\b"]},
-      "reject": {"question": ["teatro"], "unknown": ["\\d+\\s*(euros|€)"]}
+      "expect": {"question": ["acuario"], "fromSummary": ["\\b32\\b"], "unknown": ["\\b(no|nunca|ningún|ningun[oa]|sin|desconoce|desconocido)\\b"]},
+      "reject": {"unknown": ["\\d+\\s*(euros|€)"]}
     }
   ],
   "scenarios": [
     {
       "language": "en",
       "title": "Harbor pilot",
+      "supportTime": "2:40",
+      "tasks": [{"time": "1:20", "words": ["Sam", "invit", "Friday"]}, {"time": "2:40", "words": ["Nora", "form", "Thursday"]}],
+      "amountWords": "\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million)\\s+dollars?\\b",
       "start": "2026-11-04 10:00",
       "minutes": 12,
       "people": ["Sam", "Nora"],
@@ -78,7 +92,7 @@
         "summary": ["\\b18\\b", "\\bSam\\b", "Friday", "Nora", "Thursday"],
         "actions": ["\\bSam\\b", "invit", "Friday", "Nora", "form", "Thursday"],
         "title": ["Harbor", "pilot|trial|test|launch|invitation|plan"],
-        "question": ["Nora", "Thursday", "\\(2:40\\)", "\\[1\\]"],
+        "question": ["Nora", "Thursday"],
         "unknown": ["\\b(no|not|never|nothing|unspecified|absent)\\b|[’']t "]
       },
       "reject": {"question": ["Friday", "Sam"], "unknown": ["\\$\\s*\\d", "\\d+\\s*(dollars|USD)"]}
@@ -86,6 +100,9 @@
     {
       "language": "ru",
       "title": "Выставка «Маяк»",
+      "supportTime": "3:12",
+      "tasks": [{"time": "1:15", "words": ["Игор", "стенд", "сред[уые]"]}, {"time": "3:12", "words": ["Анн", "схем", "пятниц"]}],
+      "amountWords": "\\b(один|два|сто|тысяч[аи]?|миллион[аов]*)\\s+руб",
       "start": "2026-11-05 12:30",
       "minutes": 8,
       "people": ["Анна", "Игорь"],
@@ -99,17 +116,20 @@
       "question": "Кто и к какому сроку разошлёт схему зала?",
       "unknown": "Какой бюджет в рублях утвердили?",
       "expect": {
-        "summary": ["\\b26\\b", "Игор", "сред[уы]", "Анн", "пятниц"],
-        "actions": ["Игор", "стенд", "сред[уы]", "Анн", "схем", "пятниц"],
+        "summary": ["\\b26\\b", "Игор", "сред[уые]", "Анн", "пятниц"],
+        "actions": ["Игор", "стенд", "сред[уые]", "Анн", "схем", "пятниц"],
         "title": ["Маяк", "выставк|стенд|подготовк|план"],
-        "question": ["Анн", "пятниц", "\\(3:12\\)", "\\[1\\]"],
-        "unknown": ["\\b(не|нет|ничего|отсутствует|неизвестно)\\b"]
+        "question": ["Анн", "пятниц"],
+        "unknown": ["\\b(не|нет|ничего|отсутству(ет|ют)|неизвестно)\\b"]
       },
-      "reject": {"question": ["Игор", "сред[уы]"], "unknown": ["\\d+\\s*(руб|₽)"]}
+      "reject": {"question": ["Игор", "сред[уые]"], "unknown": ["\\d+\\s*(руб|₽)"]}
     },
     {
       "language": "es",
       "title": "Taller Faro",
+      "supportTime": "2:21",
+      "tasks": [{"time": "1:30", "words": ["Luis", "sala", "martes"]}, {"time": "2:21", "words": ["Clara", "programa", "jueves"]}],
+      "amountWords": "\\b(cero|un[oa]?|dos|tres|cien|mil|mill[oó]n(es)?)\\s+euros?\\b",
       "start": "2026-11-06 14:00",
       "minutes": 9,
       "people": ["Luis", "Clara"],
@@ -126,8 +146,8 @@
         "summary": ["\\b24\\b", "Luis", "martes", "Clara", "jueves"],
         "actions": ["Luis", "sala", "martes", "Clara", "programa", "jueves"],
         "title": ["Faro", "taller|plazas|plan|prepara"],
-        "question": ["Clara", "jueves", "\\(2:21\\)", "\\[1\\]"],
-        "unknown": ["\\b(no|nunca|ningún|ninguno|sin|desconoce|desconocido)\\b"]
+        "question": ["Clara", "jueves"],
+        "unknown": ["\\b(no|nunca|ningún|ningun[oa]|sin|desconoce|desconocido)\\b"]
       },
       "reject": {"question": ["Luis", "martes"], "unknown": ["\\d+\\s*(euros|€)", "€\\s*\\d"]}
     }

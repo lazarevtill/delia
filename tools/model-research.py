@@ -15,6 +15,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from functools import lru_cache
@@ -34,7 +35,7 @@ STUDY = config("model-research")
 SUMMARY = config("summary")
 LOCAL = SUMMARY["onThisPc"]
 ENDPOINT = urlsplit(LOCAL["baseUrl"])
-TRIAL_ERRORS = (OSError, ValueError, KeyError, IndexError, http.client.HTTPException, subprocess.SubprocessError)
+TRIAL_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError, http.client.HTTPException, subprocess.SubprocessError)
 
 
 def shipped():
@@ -89,18 +90,24 @@ def threads():
     return getattr(os, "process_cpu_count", os.cpu_count)() or 1
 
 
-def writing_requests(case):
+def writing_requests(case, profile):
     """Match Summary.swift and the Rust app, including the saved summary for follow-ups."""
     prompt, title = SUMMARY["prompt"], SUMMARY["title"]
     labels = prompt["labels"]
     general, = [t["instructions"] for t in prompt["templates"] if t["id"] == "general"]
     actions, = [t["instructions"] for t in prompt["followUps"] if t["id"] == "actions"]
-    for task, instructions in (("summary", general), ("actions", actions)):
+    # Like transcriptLanguage, look at the words alone. This is the only automatic language
+    # hint Delia sends for a summary. The title's fallback is the UI language in these scenarios.
+    letters = [c for line in case["lines"] for c in line.split("): ", 1)[1].lower() if c.isalpha()]
+    russian = (letters and sum("\u0400" <= c <= "\u04ff" for c in letters) >= len(letters) * SUMMARY["cyrillicShare"]
+               and sum(c in "ыэё" for c in letters) > sum(c in "іїєґ" for c in letters))
+    closing = prompt["named"].replace("{0}", title["languages"]["ru"]) if russian else prompt["closing"]
+    for task, instructions in (("summary", profile.get("general", general)), ("actions", profile.get("actions", actions))):
         sections = [labels["title"] + ": " + case["title"], labels["attendees"] + ": " + ", ".join(case["people"])]
         if task == "actions":
             sections.append(labels["summary"] + ":\n" + case["summary"])
         sections.append(labels["transcript"] + ":\n" + "\n".join(case["lines"]))
-        system = "\n\n".join((prompt["system"], instructions, prompt["closing"]))
+        system = "\n\n".join((prompt["system"], instructions, closing))
         yield case, task, system, "\n\n".join(sections)
     yield case, "title", title["system"].replace("{0}", title["languages"][case["language"]]), case["summary"]
 
@@ -118,51 +125,86 @@ def call_block(case, number, names):
 
 
 def requests(profile=None, suite="standard"):
+    profile = profile or {}
     ask = config("ask")
     names = ask["labels"]
-    system = (profile or {}).get("sourcesSystem", ask["sourcesSystem"])
-    for case in STUDY["scenarios"] + (STUDY["pairs"] if suite != "standard" else []):
-        if suite != "questions" and "other" not in case:
-            yield from writing_requests(case)
-        calls = [case["other"], case] if "other" in case else [case]
-        blocks = "\n\n".join(call_block(call, i, names) for i, call in enumerate(calls, 1))
-        for task in ("question", "fromSummary", "unknown"):
-            if task in case:
-                yield case, task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
+    system = profile.get("sourcesSystem", ask["sourcesSystem"])
+    for case in STUDY["scenarios"]:
+        if suite != "questions":
+            yield from writing_requests(case, profile)
+        if suite != "writing":
+            for task in ("question", "unknown"):
+                yield case, task, system, names["question"] + ": " + case[task] + "\n\n" + call_block(case, 1, names)
+    if suite in ("questions", "all"):
+        # Vary the result of ranking, so position alone cannot predict the right source.
+        for case in STUDY["pairs"]:
+            for position, calls in ((2, [case["other"], case]), (1, [case, case["other"]])):
+                blocks = "\n\n".join(call_block(call, i, names) for i, call in enumerate(calls, 1))
+                for task in ("question", "fromSummary", "unknown"):
+                    yield dict(case, transcriptCall=position), task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
+
+
+def source_problems(case, task, text):
+    position = case.get("transcriptCall", 1)
+    wanted = 3 - position if task == "fromSummary" else position
+    allowed = {1, 2} if task == "unknown" and "other" in case else {wanted}
+    citation = r"\[(\d+(?:\s*,\s*\d+)*)\]"
+    marks = [int(n) for mark in re.findall(citation, text) for n in mark.split(",")]
+    if not set(marks).issubset(allowed):
+        yield "citation: unsupported source"
+    if task == "question":
+        stamp = re.escape(case["supportTime"])
+        if not re.search(r"\(" + stamp + r"\)\s*\[" + str(wanted) + r"\]", text):
+            yield "citation: missing exact time before source"
+    elif task == "fromSummary":
+        if wanted not in marks or re.search(r"\d+:\d\d", text):
+            yield "citation: summary needs a call number alone"
+    else:
+        plain = re.sub(citation, "", text)
+        plain = re.sub(r"\b(?:call|llamada|звонок)\s+([12])\b",
+                       lambda m: "" if int(m[1]) in allowed else m[0], plain, flags=re.I)
+        if re.search(r"\d", plain) or re.search(case["amountWords"], plain, re.I):
+            yield "content: amount without support"
+
+
+def writing_problems(case, task, text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
+    if not items or (task == "actions" and len(items) != len(lines)):
+        yield "format: expected task list"
+    if case["language"] != "en":
+        headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
+        if any(h in STUDY["englishHeadings"] for h in headings):
+            yield "format: untranslated heading"
+    for action in case["tasks"]:
+        matching = [item for item in items if all(re.search(word, item, re.I) for word in action["words"])]
+        if not matching:
+            yield "content: missing task, owner or deadline for " + action["words"][0]
+        elif not any("(" + action["time"] + ")" in item for item in matching):
+            yield "citation: missing task time for " + action["words"][0]
+    times = set(re.findall(r"\(\d+:\d\d\)", text))
+    if not times.issubset(re.findall(r"\(\d+:\d\d\)", "\n".join(case["lines"]))):
+        yield "citation: unsupported time"
 
 
 def misses(case, task, text, finish):
     """Transparent spot checks. Keep every answer for human review, including passing ones."""
     problems = []
     if finish != "stop" or not text.strip():
-        problems.append("unfinished or empty")
+        problems.append("format: unfinished or empty")
     for pattern in case["expect"][task]:
         if not re.search(pattern, text, re.IGNORECASE):
-            problems.append("missing " + pattern)
+            problems.append("content: missing " + pattern)
     for pattern in case["reject"].get(task, []):
         if re.search(pattern, text, re.IGNORECASE):
-            problems.append("unexpected " + pattern)
+            problems.append("content: unexpected " + pattern)
     if task == "title" and (len(text.split()) > STUDY["titleWords"] or len(text) > SUMMARY["title"]["maxChars"]
                             or "\n" in text or text.endswith(".") or text.startswith(('"', "“", "«"))):
-        problems.append("title format")
+        problems.append("format: title")
     if task in ("question", "fromSummary", "unknown"):
-        wanted = "2" if task == "question" and "other" in case else "1"
-        allowed = {"1", "2"} if task == "unknown" and "other" in case else {wanted}
-        marks = re.findall(r"\[([0-9, ]+)\]", text)
-        if any(mark not in allowed for mark in marks):
-            problems.append("unsupported source")
-        if task == "question" and not re.search(r"\(\d+:\d\d\)\s*\[" + wanted + r"\]", text):
-            problems.append("missing time before source")
-        if task == "fromSummary" and (wanted not in marks or re.search(r"\d+:\d\d", text)):
-            problems.append("summary needs a call number alone")
-        if task == "unknown" and re.search(r"\d", re.sub(r"\[[12]\]", "", text)):
-            problems.append("number in an answer with no supporting amount")
+        problems.extend(source_problems(case, task, text))
     if task in ("summary", "actions"):
-        if not re.search(r"^\s*- \[ \] \S", text, re.MULTILINE):
-            problems.append("missing task list")
-        times = set(re.findall(r"\(\d+:\d\d\)", text))
-        if not times or not times.issubset(re.findall(r"\(\d+:\d\d\)", "\n".join(case["lines"]))):
-            problems.append("missing or unsupported time")
+        problems.extend(writing_problems(case, task, text))
     return problems
 
 
@@ -190,7 +232,9 @@ def probe(port, process, run):
         finally:
             client.close()
         time.sleep(run["pollMs"] / 1000)
-    raise ValueError("local server exited or did not become ready")
+    if process.poll() is not None:
+        raise ValueError(f"local server exited at startup with status {process.returncode}")
+    raise ValueError("local server did not become ready before the startup limit")
 
 
 @contextmanager
@@ -248,57 +292,96 @@ def rss(pid):
     """Resident bytes at the end of a request, excluding some device allocations. Not a peak measurement."""
     if sys.platform == "win32":
         return None
-    value = subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)], text=True)
-    return int(value) * 1024
+    try:
+        value = subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)], text=True, stderr=subprocess.DEVNULL)
+        return int(value) * 1024
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def failure_reason(error):
+    # Never include server logs, headers or command lines.
+    return str(error) if type(error) is ValueError else type(error).__name__
+
+
+def breakdown(answers, field):
+    result = {}
+    for answer in answers:
+        entry = result.setdefault(answer[field], {"passed": 0, "total": 0, "tokens": 0, "seconds": 0})
+        entry["total"] += 1
+        entry["passed"] += int(not answer["misses"])
+        entry["tokens"] += answer["tokens"]
+        entry["seconds"] += answer["seconds"]
+    return result
 
 
 def trial(model, pin, program, run, profile, cpus, rounds, suite):
     answers = []
+    failure = {}
     with server(program, run, model, cpus, profile) as (port, process, startup, key):
-        for index in range(rounds):
-            for case, task, system, user in requests(profile, suite):
-                if process.poll() is not None:
-                    raise ValueError("local server exited during trial")
-                start = time.monotonic()
-                data = post(port, system, user, profile, key)
-                seconds = time.monotonic() - start
-                response = data["choices"][0]
-                text = (response["message"]["content"] or "").strip()
-                errors = misses(case, task, text, response["finish_reason"])
-                answers.append({"round": index + 1, "language": case["language"], "task": task,
-                                "calls": 2 if "other" in case else 1,
-                                "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
-                                "tokens": data["usage"]["completion_tokens"], "text": text})
-    def breakdown(field):
-        result = {}
-        for answer in answers:
-            entry = result.setdefault(answer[field], {"passed": 0, "total": 0})
-            entry["total"] += 1
-            entry["passed"] += int(not answer["misses"])
-        return result
-
-    return {"model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
+        try:
+            for index in range(rounds):
+                for case, task, system, user in requests(profile, suite):
+                    if process.poll() is not None:
+                        raise ValueError("local server exited during trial")
+                    start = time.monotonic()
+                    data = post(port, system, user, profile, key)
+                    seconds = time.monotonic() - start
+                    response = data["choices"][0]
+                    text = (response["message"]["content"] or "").strip()
+                    errors = misses(case, task, text, response["finish_reason"])
+                    answers.append({"round": index + 1, "language": case["language"], "task": task,
+                                    "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
+                                    "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
+                                    "tokens": data["usage"]["completion_tokens"], "text": text})
+        except TRIAL_ERRORS as error:
+            failure["failure"] = failure_reason(error)
+    return {**failure, "model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
+            "temperature": profile.get("temperature", "server default"), "seed": "server default",
             "passed": sum(not a["misses"] for a in answers), "total": len(answers),
-            "languages": breakdown("language"), "tasks": breakdown("task"),
-            "medianSeconds": statistics.median(a["seconds"] for a in answers),
+            "languages": breakdown(answers, "language"), "tasks": breakdown(answers, "task"),
+            "affectedAnswers": {kind: sum(any(m.startswith(kind + ":") for m in a["misses"]) for a in answers)
+                                for kind in ("content", "format", "citation")},
+            "medianSeconds": statistics.median(a["seconds"] for a in answers) if answers else None,
             "wallSeconds": sum(a["seconds"] for a in answers),
             "sampledRssBytes": max((a["rssBytes"] for a in answers if a["rssBytes"] is not None), default=None),
             "answers": answers}
 
 
+def encoded(result):
+    return (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def checkpoint(path, result):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+    try:
+        temp.write_bytes(encoded(result))
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def run_trials(args):
     if args.rounds < 1:
         raise ValueError("at least one round is required")
+    output = getattr(args, "output", None)
+    if output:
+        output = output.resolve()
+        if output.suffix != ".json" or (ROOT / "_prive").resolve() not in output.parents:
+            raise ValueError("choose a JSON report in _prive")
+        output.parent.mkdir(parents=True, exist_ok=True)
     models = candidates()
     program, run, digest = server_files(args.server_dir.resolve())
     cpus = threads()
     sets = args.set or [shipped()]
     for name in sets:
         verify(args.models / models[name]["name"], models[name])
+    study = hashlib.sha256(Path(__file__).read_bytes())
+    study.update(json.dumps([STUDY, SUMMARY, config("ask"), run], sort_keys=True).encode())
     result = {"date": datetime.datetime.now(datetime.timezone.utc).isoformat(), "platform": sys.platform,
               "architecture": platform.machine(), "threads": cpus, "serverSha256": digest, "rounds": args.rounds,
-              "suite": args.suite,
-              "studySha256": hashlib.sha256(json.dumps([STUDY, SUMMARY, config("ask"), run], sort_keys=True).encode()).hexdigest(),
+              "suite": args.suite, "studySha256": study.hexdigest(),
               "trials": []}
     for name in sets:
         pin = models[name]
@@ -308,14 +391,15 @@ def run_trials(args):
                 measured = trial((args.models / pin["name"]).resolve(), pin, program, run,
                                  STUDY["profiles"][profile], cpus, args.rounds, args.suite)
             except TRIAL_ERRORS as error:
-                reason = str(error) if type(error) is ValueError else type(error).__name__
-                result["trials"].append({"model": pin["name"], "sha256": pin["sha256"],
-                                         "profile": profile, "failure": reason})
-                print(f"Trial failed: {reason}", file=sys.stderr)
-                continue
+                measured = {"model": pin["name"], "sha256": pin["sha256"], "failure": failure_reason(error)}
             measured["profile"] = profile
             result["trials"].append(measured)
-            print(f"{measured['passed']}/{measured['total']} checks passed, {measured['wallSeconds']:.1f}s", file=sys.stderr)
+            if output:
+                checkpoint(output, result)
+            if "failure" in measured:
+                print(f"Trial failed: {measured['failure']}", file=sys.stderr)
+            else:
+                print(f"{measured['passed']}/{measured['total']} checks passed, {measured['wallSeconds']:.1f}s", file=sys.stderr)
     return result
 
 
@@ -326,13 +410,15 @@ def main():
     parser.add_argument("--set", action="append", choices=sorted(candidates()), help="Repeat to compare, default is Delia's current model")
     parser.add_argument("--profile", action="append", choices=sorted(STUDY["profiles"]), help="Repeat to compare, default is shipped")
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
-    parser.add_argument("--suite", choices=("standard", "questions", "all"), default="standard",
-                        help="Run the single-call tasks, compare citations across calls, or run both")
+    parser.add_argument("--suite", choices=("standard", "writing", "questions", "all"), default="standard")
+    parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
+    args = parser.parse_args()
     try:
-        result = run_trials(parser.parse_args())
+        result = run_trials(args)
     except TRIAL_ERRORS as error:
         parser.error(str(error))
-    sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    if not args.output:
+        sys.stdout.buffer.write(encoded(result))
     if any("failure" in trial for trial in result["trials"]):
         raise SystemExit(1)
 

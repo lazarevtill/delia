@@ -14,6 +14,15 @@ SPEC.loader.exec_module(bench)
 
 
 class ModelResearch(unittest.TestCase):
+    def test_each_trial_replaces_the_report_with_complete_utf8_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "trial.json"
+            for value in ({"answers": ["ответ"]}, {"answers": ["ответ", "reunión"]}):
+                bench.checkpoint(path, value)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), value)
+                self.assertIn("ответ".encode("utf-8"), path.read_bytes())
+                self.assertEqual(list(Path(folder).iterdir()), [path])
+
     # spec: summary R28. A server failure must leave earlier measurements and later trials available.
     def test_an_incompatible_profile_does_not_erase_the_working_one_or_rank_as_a_success(self):
         from types import SimpleNamespace
@@ -35,23 +44,27 @@ class ModelResearch(unittest.TestCase):
     # spec: ask R1 R6 R8
     def test_questions_suite_distinguishes_the_two_calls_and_keeps_the_summary_only_call_private(self):
         cases = list(bench.requests({}, "questions"))
-        self.assertEqual(len(cases), 15)
+        self.assertEqual(len(cases), 24)
         for language in ("en", "ru", "es"):
             group = [(case, task, user) for case, task, _, user in cases if case["language"] == language]
-            self.assertEqual(len(group), 5)
+            self.assertEqual(len(group), 8)
             for _, _, user in group:
                 self.assertIn("Call 1:", user)
                 self.assertEqual(user.count("Transcript:"), 1)
-            pair = {task: (case, user) for case, task, user in group if "Call 2:" in user}
-            self.assertEqual(set(pair), {"question", "unknown", "fromSummary"})
-            self.assertIn("Summary:", pair["question"][1].split("Call 2:")[0])
-            self.assertIn("Transcript:", pair["question"][1].split("Call 2:")[1])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 24)
+            for position in (1, 2):
+                pair = {task: user for case, task, user in group if case.get("transcriptCall") == position}
+                self.assertEqual(set(pair), {"question", "unknown", "fromSummary"})
+                for request in pair.values():
+                    parts = request.split("Call 2:")
+                    self.assertIn("Transcript:", parts[position - 1])
+                    self.assertIn("Summary:", parts[2 - position])
+        self.assertEqual(len(list(bench.requests({}, "all"))), 33)
+        self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: ask R8
     def test_answers_must_cite_the_right_call_and_quote_the_right_time(self):
         case = next(case for case, task, _, user in bench.requests({}, "questions")
-                    if case["language"] == "en" and "Call 2:" in user and task == "question")
+                    if case["language"] == "en" and case.get("transcriptCall") == 2 and task == "question")
         def check(task, answer):
             return bench.misses(case, task, answer, "stop")
         self.assertFalse(check("question", "They chose the library (6:05) [2]."))
@@ -61,7 +74,30 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(check("fromSummary", "The room holds 42 people (6:05) [1]."))
         self.assertTrue(check("fromSummary", "The room holds 42 people [2]."))
         self.assertFalse(check("unknown", "No budget appears in either call."))
+        self.assertFalse(check("unknown", "No price appears in either call [1, 2]."))
+        self.assertFalse(check("unknown", "Call 1 and Call 2 don't mention a price."))
+        self.assertFalse(check("question", "They chose the library because the museum was unavailable (6:05) [2]."))
+        self.assertTrue(check("unknown", "No price appears in the call [1, 3]."))
+        self.assertTrue(check("unknown", "They paid eight hundred dollars, not more."))
         self.assertTrue(check("unknown", "There's no stated limit, only 42."))
+        other = dict(case, transcriptCall=1)
+        self.assertFalse(bench.misses(other, "question", "They chose the library (6:05) [1].", "stop"))
+        self.assertFalse(bench.misses(other, "fromSummary", "It holds 42 people [2].", "stop"))
+        self.assertTrue(bench.misses(other, "fromSummary", "It holds 42 people [1].", "stop"))
+
+    # spec: summary R2, ask R8
+    def test_the_actual_language_instruction_and_local_inflections(self):
+        cases = {case["language"]: (case, system) for case, task, system, _ in bench.requests() if task == "summary"}
+        prompt = bench.SUMMARY["prompt"]
+        self.assertTrue(cases["ru"][1].endswith(prompt["named"].replace("{0}", "Russian")))
+        self.assertTrue(cases["es"][1].endswith(prompt["closing"]))
+        self.assertFalse(bench.misses(cases["ru"][0], "unknown", "В заметках отсутствуют сведения о бюджете.", "stop"))
+        self.assertFalse(bench.misses(cases["es"][0], "unknown", "En ninguna de las notas aparece el importe.", "stop"))
+        self.assertFalse(bench.misses(cases["ru"][0], "actions",
+                         "- [ ] Игорь закажет стенды к среде (1:15)\n- [ ] Анна разошлёт схему до пятницы (3:12)", "stop"))
+        self.assertTrue(bench.misses(cases["es"][0], "summary",
+                        "## Key points\n24 plazas.\n- [ ] Luis reservará la sala antes del martes (1:30)\n"
+                        "- [ ] Clara enviará el programa antes del jueves (2:21)", "stop"))
 
     # spec: summary R2 R28 R30, ask R8
     def test_trial_set_covers_all_languages_and_the_actual_prompts(self):
@@ -100,6 +136,27 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(check("title", '"Harbor pilot planning"'))
         self.assertTrue(check("actions", "Nora tests the form Thursday. Sam sends invitations Friday."))
         self.assertFalse(check("actions", "- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"))
+        self.assertTrue(check("actions", "- [ ] Nora sends invitations Thursday (1:20)\n- [ ] Sam tests the form Friday (2:40)"))
+        self.assertTrue(check("actions", "- [ ] Sam sends invitations Friday (2:40)\n- [ ] Nora tests the form Thursday (1:20)"))
+        self.assertTrue(check("actions", "# Notes\n- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"))
+
+    # spec: summary R28
+    def test_a_late_server_failure_keeps_the_earlier_answers_and_an_absent_sampler_is_harmless(self):
+        with patch.object(bench.subprocess, "check_output", side_effect=FileNotFoundError()):
+            self.assertIsNone(bench.rss(1))
+        response = {"choices": [{"message": {"content": "summary"}, "finish_reason": "stop"}],
+                    "usage": {"completion_tokens": 7}}
+        with patch.object(bench, "server") as server, patch.object(bench, "rss", return_value=None), \
+                patch.object(bench, "post", side_effect=[response, TimeoutError()]):
+            process = unittest.mock.Mock()
+            process.poll.return_value = None
+            server.return_value.__enter__.return_value = (1, process, 2.5, None)
+            trial = bench.trial(ROOT, bench.candidates()[bench.shipped()], ROOT, {}, {}, 1, 1, "all")
+        self.assertIn("failure", trial)
+        self.assertEqual(trial["total"], 1)
+        self.assertEqual(trial["answers"][0]["text"], "summary")
+        self.assertEqual(trial["tasks"]["summary"]["tokens"], 7)
+        self.assertIsNone(trial["sampledRssBytes"])
 
     # spec: summary R28 R30
     def test_shipped_and_trial_weights_have_immutable_independent_pins(self):
