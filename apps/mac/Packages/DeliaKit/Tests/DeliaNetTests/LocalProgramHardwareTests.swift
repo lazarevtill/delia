@@ -164,15 +164,14 @@ func anHourLongCallOnThisMacsProgram() async throws {
         struct Download: Decodable { let minMemoryBytes: UInt64 }
         let version: String, run: LocalProgramRun, download: Download
     }
-    struct OnThisPc: Decodable { let maxRequestChars: Int, requestSeconds: Double }
-    struct Summary: Decodable { let onThisPc: OnThisPc }
     struct Net: Decodable { let connectTimeoutSeconds: Double, userAgent: String }
     struct Row: Decodable { let name: String, size: Int }
     func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(contentsOf: checkout.appending(path: "shared/config/" + name)))
     }
     let shipped = try read(Shipped.self, "llama-server-mac.json"), config = try read(SummaryConfig.self, "summary.json")
-    let onThisPc = try read(Summary.self, "summary.json").onThisPc, net = try read(Net.self, "net.json")
+    let onThisPc = config.onThisPc, net = try read(Net.self, "net.json")
+    let scripts = try #require(try read(LlamaScripts.self, "llama-server.json").ranges)
     let gemma = try #require(try read([Row].self, "models.json").first { $0.name.hasPrefix("gemma-4-e4b-it/") })
     let size = try #require(try FileManager.default.attributesOfItem(atPath: model.path)[.size] as? Int)
     try #require(size == gemma.size, "DELIA_GEMMA_PATH is the pinned file of \(gemma.size) bytes")
@@ -192,7 +191,8 @@ func anHourLongCallOnThisMacsProgram() async throws {
         return try await local.send(request)
     }
     func requests(_ words: CallWords) throws -> (SummaryNote, EngineRequest)? {
-        let note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: words.call(maxChars: onThisPc.maxRequestChars - 2000))
+        var note = SummaryNote(title: words.title, people: words.people, myNotes: "", lines: words.call(maxChars: onThisPc.maxRequestChars - 2000))
+        note.language = transcriptLanguage(note.lines, cyrillicShare: config.cyrillicShare).flatMap { config.title.languages[$0] }
         guard case .single(let request) = try summaryPlan(note, instructions: general, prompt: config.prompt, maxRequestChars: onThisPc.maxRequestChars,
                                                          partShare: config.partShare) else { return nil }
         return (note, request)
@@ -209,8 +209,9 @@ func anHourLongCallOnThisMacsProgram() async throws {
         do {
             measured = try await watched { port, key in
                 let started = ContinuousClock.now - asked
-                let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:\(port)/v1", model: "", key: key, config: config)
-                let answer = await postEngine(URL(string: wire.url)!, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
+                guard let wire = localWireRequest(request, port: port, key: key, config: config, scripts: scripts),
+                      let url = URL(string: wire.url) else { throw URLError(.badURL) }
+                let answer = await postEngine(url, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
                 let pid = await local.pid
                 return (started, answer, pid.flatMap(peakFootprint))
             }
@@ -254,9 +255,10 @@ func anHourLongCallOnThisMacsProgram() async throws {
         let sent = Mutex(false)
         let cut = Task {
             try await watched { port, key in
-                let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:\(port)/v1", model: "", key: key, config: config)
+                guard let wire = localWireRequest(request, port: port, key: key, config: config, scripts: scripts),
+                      let url = URL(string: wire.url) else { throw URLError(.badURL) }
                 sent.withLock { $0 = true }
-                _ = await postEngine(URL(string: wire.url)!, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
+                _ = await postEngine(url, headers: wire.headers, body: wire.body, userAgent: net.userAgent, limits: limits, direct: true)
             }
         }
         // Up to both starts' time for the request to be sent.
@@ -284,9 +286,9 @@ func anHourLongCallOnThisMacsProgram() async throws {
     ]
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
     print("local-program wrote \(out.path): processorFallback \(processor)")
-    // The synthetic call repeats each fact many times and the prompt asks for times, so an answer may reach `-n` and be cut;
-    // that is a measurement of the program, not a failure of it. Anything else is.
+    // R6: length is a refusal. Keep the timing and partial text above for diagnosis, but
+    // require a complete summary for each language before accepting this configuration.
     #expect(runs.count == 2 && runs.allSatisfy {
-        $0["summary"] != nil || ($0["failure"] as? String == "cut" && $0["finishReason"] as? String == "length")
+        $0["summary"] is String && $0["finishReason"] as? String == "stop"
     })
 }

@@ -33,6 +33,7 @@ def config(name):
 
 STUDY = config("model-research")
 SUMMARY = config("summary")
+SCRIPTS = config("llama-server")["run"]["scripts"]
 LOCAL = SUMMARY["onThisPc"]
 ENDPOINT = urlsplit(LOCAL["baseUrl"])
 TRIAL_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError, http.client.HTTPException, subprocess.SubprocessError)
@@ -421,9 +422,29 @@ def server(program, run, model, cpus, profile):
                 process.wait()
 
 
+def script_grammar(text, scripts):
+    """Apply the local engine's script filter, including punctuation present in the input."""
+    def point(code):
+        return rf"\u{code:04X}" if code <= 0xFFFF else rf"\U{code:08X}"
+
+    letters = {ord(c) for c in text if c.isalpha()}
+    excluded = []
+    for name in sorted(scripts):
+        ranges = [tuple(int(end, 16) for end in pair.split("-")) for pair in scripts[name]]
+        if not any(low <= c <= high for low, high in ranges for c in letters):
+            excluded.extend(ranges)
+    if not excluded:
+        return None
+    blocked = "".join(point(low) + "-" + point(high) for low, high in excluded)
+    kept = "".join(point(c) for c in sorted(set(map(ord, text))) if any(low <= c <= high for low, high in excluded))
+    return f"root ::= ([^{blocked}] | [{kept}])*" if kept else f"root ::= [^{blocked}]*"
+
+
 def post(port, system, user, profile, key):
     client = http.client.HTTPConnection(ENDPOINT.hostname, port, timeout=LOCAL["requestSeconds"])
     request = {"model": LOCAL["model"], "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if grammar := script_grammar(system + "\n" + user, SCRIPTS):
+        request["grammar"] = grammar
     if "temperature" in profile:
         request["temperature"] = profile["temperature"]
     try:
@@ -556,11 +577,11 @@ def run_trials(args):
     for name in sets:
         verify(args.models / models[name]["name"], models[name])
     study = hashlib.sha256(Path(__file__).read_bytes())
-    study.update(json.dumps([STUDY, SUMMARY, config("ask"), run], sort_keys=True).encode())
+    study.update(json.dumps([STUDY, SUMMARY, config("ask"), SCRIPTS, run], sort_keys=True).encode())
     alternate = getattr(args, "alternate", False)
     result = {"date": datetime.datetime.now(datetime.timezone.utc).isoformat(), "platform": sys.platform,
               "architecture": platform.machine(), "threads": cpus, "serverSha256": digest, "rounds": args.rounds,
-              "suite": args.suite, "alternate": alternate, "studySha256": study.hexdigest(),
+              "suite": args.suite, "alternate": alternate, "studySha256": study.hexdigest(), "scriptFilter": True,
               "trials": []}
     grid = [(name, profile) for name in sets for profile in args.profile or ["shipped"]]
     starts = args.rounds if alternate else 1

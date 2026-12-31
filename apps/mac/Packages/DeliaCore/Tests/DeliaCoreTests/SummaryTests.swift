@@ -308,6 +308,19 @@ private func replay(_ f: RequestFixture) throws {
     #expect(scriptGrammar("Обсудили релиз.", scripts: ranges)?.hasPrefix(#"root ::= [^\u0600-\u06FF"#) == true, "Arabic first")
 }
 
+// spec: summary R28. The hardware test and the app use one request to the running program.
+@Test func theMeasuredLocalRequestUsesTheConfiguredModelAndBothMessagesForItsGrammar() throws {
+    var config = try shippedConfig()
+    config.onThisPc.model = "measured"
+    let scripts: [[ClosedRange<Unicode.Scalar>]] = [["\u{900}"..."\u{97f}"], ["\u{4e00}"..."\u{9fff}"]]
+    let request = EngineRequest(system: "会議", user: "Обсудили релиз ।")
+    let wire = try #require(localWireRequest(request, port: 55432, key: "", config: config, scripts: scripts))
+    #expect(wire.url == "http://127.0.0.1:55432/v1/chat/completions")
+    let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? [String: Any])
+    #expect(body["model"] as? String == "measured")
+    #expect(body["grammar"] as? String == #"root ::= ([^\u0900-\u097F] | [\u0964])*"#)
+}
+
 // spec: summary R5 R28: the grammar goes in the body of an `openai` request alone
 @Test func aRequestWithAGrammarCarriesItInItsBody() throws {
     let config = try shippedConfig(), request = EngineRequest(system: "s", user: "Обсудили релиз.")

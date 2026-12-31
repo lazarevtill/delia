@@ -35,11 +35,8 @@ struct LlamaTextModel: TextModel {
         let config = config, scripts = scripts, send = send
         do {
             return .success(try await serve { port, key in
-                guard var base = URLComponents(string: config.onThisPc.baseUrl) else { throw TextModelFailure.failed }
-                base.port = port
-                let wire = wireRequest(EngineRequest(system: system, user: user), engine: .openai, base: base.string ?? "", model: config.onThisPc.model,
-                                       key: key, config: config, grammar: scriptGrammar(system + "\n" + user, scripts: scripts))
-                guard let url = URL(string: wire.url) else { throw TextModelFailure.failed }
+                guard let wire = localWireRequest(EngineRequest(system: system, user: user), port: port, key: key, config: config, scripts: scripts),
+                      let url = URL(string: wire.url) else { throw TextModelFailure.failed }
                 switch await send(url, wire.headers, wire.body, limits, true) {
                 case .failure: throw TextModelFailure.failed
                 case .success(let answer):

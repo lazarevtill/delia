@@ -106,6 +106,16 @@ public struct WireRequest: Sendable {
     public var url: String, headers: [String: String], body: Data
 }
 
+/// R28. Send to the port held by this run, using the same script filter in the app and in hardware trials.
+public func localWireRequest(_ request: EngineRequest, port: Int, key: String, config: SummaryConfig,
+                             scripts: [[ClosedRange<Unicode.Scalar>]]) -> WireRequest? {
+    guard var base = URLComponents(string: config.onThisPc.baseUrl) else { return nil }
+    base.port = port
+    guard let address = base.string else { return nil }
+    return wireRequest(request, engine: .openai, base: address, model: config.onThisPc.model, key: key, config: config,
+                       grammar: scriptGrammar(request.system + "\n" + request.user, scripts: scripts))
+}
+
 /// R4, R5: `request` for an engine of `engine` at `base` with `model`, its key when it has one; R28: llama.cpp's `grammar`
 /// goes with an `openai` request to the program on this Mac alone.
 public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: String, model: String, key: String?,

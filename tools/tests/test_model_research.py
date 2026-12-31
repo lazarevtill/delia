@@ -616,6 +616,23 @@ class ModelResearch(unittest.TestCase):
                 self.assertFalse("LLAMA_ARG_THREADS" in options["env"])
                 self.assertTrue(bool(options["env"].get("LLAMA_API_KEY")))
 
+    # spec: summary R28. Same ranges, signs and ordering as scriptGrammar and script_grammar.
+    def test_benchmarks_apply_the_desktop_script_filter_to_the_whole_request(self):
+        scripts = {"Indic": ["0900-097F"], "Japanese": ["3040-30FF", "4E00-9FFF", "20000-2FA1F"]}
+        with patch.object(bench.http.client, "HTTPConnection") as http, patch.object(bench, "SCRIPTS", scripts, create=True):
+            response = http.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b"{}"
+
+            def sent(system, user):
+                bench.post(55432, system, user, {}, "")
+                return json.loads(http.return_value.request.call_args.kwargs["body"]).get("grammar")
+
+            self.assertEqual(sent("Write in Russian.", "Обсудили релиз । ・ ।"),
+                             r"root ::= ([^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F] | [\u0964\u30FB])*")
+            self.assertEqual(sent("会議", "Обсудили релиз."), r"root ::= [^\u0900-\u097F]*")
+            self.assertIsNone(sent("会議", "चर्चा"))
+
     # spec: summary R28
     def test_never_follows_redirects_or_sends_the_identity_of_a_caller(self):
         with patch.object(bench.http.client, "HTTPConnection") as http:
@@ -628,7 +645,8 @@ class ModelResearch(unittest.TestCase):
             request = http.return_value.request.call_args
             self.assertEqual(request.args[:2], ("POST", "/v1/chat/completions"))
             body = json.loads(request.kwargs["body"])
-            self.assertEqual(set(body), {"model", "messages"})
+            self.assertEqual(set(body), {"model", "messages", "grammar"})
+            self.assertTrue(body["grammar"].startswith(r"root ::= [^\u0600-\u06FF"))
             self.assertEqual(body["messages"][1]["content"], "synthetic")
             http.return_value.close.assert_called_once()
 
