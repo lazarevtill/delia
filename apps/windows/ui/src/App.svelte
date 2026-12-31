@@ -785,6 +785,8 @@
     top: 50%;
   }
   main {
+    /* Keep absolute screen-reader announcements inside the scrolling page. */
+    position: relative;
     flex: 1;
     overflow: auto;
     padding: 28px 40px 40px;

@@ -504,6 +504,8 @@ After a change to `shared/strings/catalog.json`, run `python tools/delia.py stri
 
 ### The UI run check
 
+Long pages scroll inside `main`, including their screen-reader announcements. Both UI checks verify that the document stays inside the window so reaching an answer keeps the navigation pane in view.
+
 The read-only assistant route check runs with `node scripts/ui-check.mjs --port 9333 --assistants --shot _prive/assistants.png`. Add `--first-run` for a fresh disposable profile: it reads the invitation in the initial draft, Home and Setup, then checks access off and unchanged. No Connect, Copy, switch or invitation answer is clicked.
 
 `scripts/ui-check.mjs` drives Delia's own page for one launch: it opens the Notes page, selects a note and waits for a line of its transcript, selecting the note's tab that holds the line, Transcript, as a click on it does, then takes a screenshot. With `--selected` it picks no page or note: it waits for the Notes page with the note already selected, as a window made again after a close shows it, then for the line, selecting its tab the same way. The clicks are DOM events sent through the WebView2 DevTools protocol, which answers only for a launch started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>`; no OS input is synthesized, and the script does not use UI Automation. The separate window checks below use UI Automation patterns.

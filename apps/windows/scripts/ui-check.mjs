@@ -105,6 +105,10 @@ function click(selector) {
 }
 
 await send("Runtime.enable");
+// A live region at the end of a long note must scroll with main. Otherwise that
+// region extends the window and bringing a reply into view scrolls navigation away.
+const fixedPane = "window.scrollY === 0 && document.documentElement.scrollHeight <= innerHeight + 1";
+
 if (assistants) {
   const nav = '[data-page="assistants"]';
   const settingsLink = 'main a[href="#assistants"]';
@@ -145,6 +149,7 @@ if (assistants) {
   await click('[data-page="home"]');
   await click(nav);
   await until(preserved, "The sidebar route did not preserve saved call access");
+  await until(fixedPane, "Assistant setup scrolled the navigation pane out of the window");
   const screenshot = await send("Page.captureScreenshot", { format: "png" });
   await mkdir(dirname(shot), { recursive: true });
   await writeFile(shot, Buffer.from(screenshot.result.data, "base64"));
@@ -190,6 +195,7 @@ if (!text.includes(waitedFor)) {
   process.exit(1);
 }
 
+await until(fixedPane, "The note extended the page outside its scroll area");
 const screenshot = await send("Page.captureScreenshot", { format: "png" });
 await mkdir(dirname(shot), { recursive: true });
 await writeFile(shot, Buffer.from(screenshot.result.data, "base64"));
