@@ -9,7 +9,9 @@
     "эм",
     "хм",
     "eh",
-    "er"
+    "er",
+    "ähm",
+    "μμς"
   ],
   "cases": [
     {
@@ -186,6 +188,16 @@
       "name": "an alphabetic combining mark is part of the word",
       "text": "um\u0345 two",
       "expected": "um\u0345 two"
+    },
+    {
+      "name": "comparison uses the configured spelling after lowercasing, without normalization",
+      "text": "a\u0308hm ähm done",
+      "expected": "a\u0308hm done"
+    },
+    {
+      "name": "lowercasing the whole word keeps a final Greek sigma",
+      "text": "μμΣ done",
+      "expected": "done"
     }
   ]
 }

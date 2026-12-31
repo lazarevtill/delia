@@ -152,6 +152,20 @@ private let live=liveSpeakers(me:"Me",others:"Others")
         #expect(previous == nil)
     }
 
+    // spec: fillers R1 R2. Exact lowercased spelling also applies to a cached word list.
+    @Test func aDifferentSpellingInTheFillerListChangesWhichWordsShow() {
+        var saved = note("1")
+        let text = "a\u{308}hm done"
+        saved.body.lines = [line("live-microphone-0", "me", 0, text)]
+        let model = TranscriptModel()
+        model.select(saved)
+        #expect(model.display(fillers: ["a\u{308}hm"], paragraphChars: 6).words == ["done"])
+        #expect(model.display(fillers: ["ähm"], paragraphChars: 6).words == [text])
+        saved.body.lines.append(line("live-microphone-1", "me", 1000, "yes"))
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.display(fillers: ["a\u{308}hm"], paragraphChars: 6).words == ["done", "yes"])
+    }
+
     // spec: recording R34
     @Test func followOnlyIfPreviouslyAtBottom() {
         let model=TranscriptModel(),epoch=model.select(note("1"))

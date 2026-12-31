@@ -103,7 +103,10 @@ private struct LineWords: IteratorProtocol {
         // These scalar ranges keep their length in lower case and cannot compose with one another.
         // Other scripts and combining marks need the full Unicode comparison.
         if core.count > longest, core.allSatisfy({ $0.isASCII || ("А"..."я").contains($0) }) { return nil }
-        guard fillers.contains(String(core).lowercased()) else { return nil }
+        // Rust and JavaScript compare the resulting spelling exactly. Use the same
+        // context-sensitive lowercase as search, including a final Greek sigma.
+        let lower = lowercasedText(String(core))
+        guard fillers.contains(where: { $0.utf8.elementsEqual(lower.utf8) }) else { return nil }
         if first != last, !core.contains(where: \.properties.isLowercase) { return nil }
         return first..<word.index(after: last)
     }

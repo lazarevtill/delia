@@ -21,12 +21,17 @@ public final class TranscriptDisplay: Sendable {
     fileprivate let fillers: [String]?
     fileprivate let paragraphChars: Int
 
+    fileprivate func uses(_ list: [String]?) -> Bool {
+        guard let fillers, let list else { return fillers == nil && list == nil }
+        return fillers.elementsEqual(list) { $0.utf8.elementsEqual($1.utf8) }
+    }
+
     fileprivate init(_ original: [NoteLine], fillers: [String]?, paragraphChars: Int, previous: TranscriptDisplay?) {
         self.fillers = fillers
         self.paragraphChars = paragraphChars
         let shown: [NoteLine]
         if let fillers {
-            let prior = previous?.fillers == fillers ? previous : nil
+            let prior = previous?.uses(fillers) == true ? previous : nil
             var kept: [NoteLine] = [], cleaned: [NoteLine] = []
             kept.reserveCapacity(original.count)
             cleaned.reserveCapacity(original.count)
@@ -68,7 +73,7 @@ public final class TranscriptDisplay: Sendable {
     /// keeps observing edits, live lines, a final transcript and a change of selection.
     public func display(fillers: [String]?, paragraphChars: Int) -> TranscriptDisplay {
         let original = lines
-        if let displayRows, displayRows.fillers == fillers, displayRows.paragraphChars == paragraphChars { return displayRows }
+        if let displayRows, displayRows.uses(fillers), displayRows.paragraphChars == paragraphChars { return displayRows }
         let rows = TranscriptDisplay(original, fillers: fillers, paragraphChars: paragraphChars, previous: previousLiveRows)
         previousLiveRows = nil
         displayRows = rows
