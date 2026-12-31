@@ -4702,13 +4702,30 @@
         "windows"
       ]
     },
+    "summary.use-model": {
+      "en": "Use {0}",
+      "ru": "Использовать {0}",
+      "es": "Usar {0}",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.key.optional": {
+      "en": "Key (optional)",
+      "ru": "Ключ (необязательно)",
+      "es": "Clave (opcional)",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.engine.details": {
       "platforms": [
         "windows"
       ],
-      "en": "Address, model and key",
-      "ru": "Адрес, модель и ключ",
-      "es": "Dirección, modelo y clave"
+      "en": "Address and model",
+      "ru": "Адрес и модель",
+      "es": "Dirección y modelo"
     },
     "summary.engine.anthropic": {
       "en": "Claude (Anthropic)",
@@ -4894,11 +4911,21 @@
         "mac"
       ]
     },
-    "summary.key.get-mac": {
+    "summary.key.cost": {
+      "en": "API access is billed separately from a chat subscription.",
+      "ru": "Доступ к API оплачивается отдельно от подписки на чат.",
+      "es": "El uso de la API se cobra aparte de la suscripción al chat.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.key.get": {
       "en": "Get a key",
       "ru": "Получить ключ",
       "es": "Obtener una clave",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
@@ -4942,6 +4969,23 @@
       "es": "Comprobar",
       "platforms": [
         "windows"
+      ]
+    },
+    "summary.check-with-key": {
+      "en": "Save key and check",
+      "ru": "Сохранить ключ и проверить",
+      "es": "Guardar clave y comprobar",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.check-with-key-named-mac": {
+      "en": "Save key and check {0}",
+      "ru": "Сохранить ключ и проверить {0}",
+      "es": "Guardar clave y comprobar {0}",
+      "platforms": [
+        "mac"
       ]
     },
     "summary.checking": {
@@ -5008,11 +5052,12 @@
         "mac"
       ]
     },
-    "summary.check.sends-mac": {
-      "en": "Sends one fixed line with none of your notes.",
-      "ru": "Отправит одну готовую строку, без ваших заметок.",
-      "es": "Envía una línea fija, sin nada de tus notas.",
+    "summary.check.sends": {
+      "en": "The check sends one fixed line with none of your notes.",
+      "ru": "Для проверки отправится одна готовая строка без ваших заметок.",
+      "es": "La prueba envía una línea fija sin incluir tus notas.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },

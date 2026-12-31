@@ -8,6 +8,8 @@ High and critical security fixes may use a stable upstream release without the 1
 
 The direct Cargo and npm versions below agree with their manifests and lockfiles. The date column records the upstream checks already attached to these pins; lockfiles do not establish release dates or prove that a pin is still the newest eligible release. A local inventory comparison is not a fresh upstream release check.
 
+The optional hosted engines in `shared/config/summary.json` use the provider APIs directly. Checked on 2026-12-31, [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) supports Chat Completions and suits the repeated summary and title requests. Delia fills `gpt-6-luna` on first choosing ChatGPT. A saved choice remains editable. [Claude Opus 5.5](https://platform.claude.com/docs/en/models/opus-5-5/overview) remains the Claude preset. [Claude Opus 5.6](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6) was announced on 2026-12-21 and is within the 14-day waiting period. The providers document their separate API billing for [ChatGPT](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) and [Claude](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan).
+
 | Name | Selected version | Why | Recorded upstream check |
 |---|---|---|---|
 | Rust toolchain | 1.101.0 | Builds and tests the Windows crates and the shell, and the Linux desktop. Pinned in `apps/windows/rust-toolchain.toml`. | 2026-12-28 |

@@ -36,6 +36,9 @@ struct Config {
 #[serde(rename_all = "camelCase")]
 struct Preset {
     id: String,
+    /// A model filled only on a first explicit choice, and the provider's own page for creating a key.
+    first_model: Option<String>,
+    key_page: Option<String>,
     protocol: String,
     base_url: String,
     model: String,
@@ -155,6 +158,16 @@ impl Engine {
             .map(|base| format!("{base}{}", self.preset.path()))
     }
 
+    /// R12 R13: the fields at the click must still describe the saved engine after any waits.
+    /// A draft key requires a usable destination even when the saved address is also blank.
+    fn require_fields(&self, base: &str, model: &str) -> Result<String, String> {
+        let shown = base_url(base).map_err(url_words)?;
+        if base_url(&self.base).as_ref() != Ok(&shown) || self.model.trim() != model.trim() {
+            return Err(s::summary_error_engine_changed());
+        }
+        host(&shown).ok_or_else(s::summary_url_invalid)
+    }
+
     /// R14: refuses a click made while the page named another address: `shown` is the `endpoint` the page had, of
     /// `summary_engines`, so what the user sends goes only where the page said, also when the engine changed while the
     /// click waited for a save.
@@ -221,6 +234,8 @@ pub struct EngineView {
     model: String,
     key_needed: bool,
     key_saved: bool,
+    key_page_host: Option<String>,
+    suggested_model: Option<&'static str>,
     endpoint: Option<String>,
     auto: bool,
     /// R29: the engine on this PC, which has no address, AI or key to change.
@@ -260,6 +275,11 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
                 model: engine.model,
                 key_needed: p.key == "required",
                 key_saved,
+                key_page_host: p.key_page.as_ref().and_then(|_| host(&p.base_url)),
+                suggested_model: p
+                    .key_page
+                    .as_ref()
+                    .map(|_| p.first_model.as_deref().unwrap_or(&p.model)),
                 on_this_pc: p.program,
             })
         })
@@ -368,6 +388,17 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
         changed.summary_auto_waiting.clear();
     }
     if let Some(id) = &engine {
+        let provider = preset(id)?;
+        // An existing address and AI (even a deliberately empty one) stay unchanged.
+        if let Some(model) = &provider.first_model {
+            changed
+                .summary_engines
+                .entry(id.clone())
+                .or_insert_with(|| EngineChoice {
+                    base_url: provider.base_url.clone(),
+                    model: model.clone(),
+                });
+        }
         changed = consented(changed, id);
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
@@ -549,15 +580,23 @@ pub fn summary_key_set(
     state: State<NotesState>,
     preset: String,
     key: String,
+    base_url: String,
+    model: String,
 ) -> Result<(), String> {
-    let engine = engine(&state.settings.lock().unwrap(), &preset)?;
+    let settings = state.settings.lock().unwrap();
+    let engine = engine(&settings, &preset)?;
     // R29: the engine on this PC takes no key; each start of its program has its own.
     if engine.on_this_pc() {
         return Err(s::summary_error_on_this_pc());
     }
-    let host = host(&engine.base).unwrap_or_default();
+    let host = if key.trim().is_empty() {
+        String::new()
+    } else {
+        engine.require_fields(&base_url, &model)?
+    };
     credentials::save(&credentials::target(&engine.preset.id), &key, &host)
         .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    drop(settings);
     // R25: a run going on with the key it read stops; the next one reads the new key.
     crate::summary_run::cancel_autos();
     crate::summary_auto::resume(&app);
@@ -714,8 +753,11 @@ pub async fn summary_check(
     app: AppHandle,
     state: State<'_, NotesState>,
     id: String,
+    base_url: String,
+    model: String,
 ) -> Result<String, String> {
     let engine = engine(&state.settings.lock().unwrap(), &id)?;
+    engine.require_fields(&base_url, &model)?;
     tauri::async_runtime::spawn_blocking(move || {
         let key = credentials::read(&credentials::target(&engine.preset.id))
             .map_err(|e| s::summary_error_key(&e.to_string()))?;
@@ -793,6 +835,20 @@ static MAIL: std::sync::LazyLock<MailConfig> = std::sync::LazyLock::new(|| {
         .expect("shared/config/summary.json is valid; a test parses it")
 });
 
+/// R12: only the bundled page for this provider, never an address supplied by the window.
+fn key_page(id: &str) -> Result<&'static str, String> {
+    preset(id)?
+        .key_page
+        .as_deref()
+        .filter(|url| url.starts_with("https://"))
+        .ok_or_else(|| s::error_unexpected(id))
+}
+
+#[tauri::command]
+pub fn summary_open_key_page(id: String) -> Result<(), String> {
+    crate::system::open_uri(key_page(&id)?)
+}
+
 /// R21: opens a follow-up email as a draft in the user's mail app; only a `mailto:` link within `mailto.maxChars` is
 /// opened, so no other kind of address can be handed to Windows. On the main thread, whose COM the shell call may
 /// need.
@@ -832,6 +888,42 @@ mod tests {
         for other in ["", "Anthropic", "../anthropic", "anthropic.cloud"] {
             assert!(preset(other).is_err(), "{other}");
         }
+    }
+
+    // spec: summary R12
+    #[test]
+    fn get_a_key_opens_only_the_two_bundled_provider_pages() {
+        for p in presets() {
+            let page = super::key_page(&p.id);
+            assert_eq!(
+                page.is_ok(),
+                matches!(p.id.as_str(), "anthropic" | "openai")
+            );
+            if let Ok(url) = page {
+                assert_eq!(Some(url), p.key_page.as_deref());
+            }
+        }
+        assert!(super::key_page("https://example.com/").is_err());
+    }
+
+    // spec: summary R9 R12 R13
+    #[test]
+    fn a_key_and_check_require_the_address_and_model_shown_at_the_click() {
+        let settings = Settings::default();
+        let blank = engine(&settings, "custom").unwrap();
+        assert!(blank.require_fields("", "").is_err());
+        let hosted = engine(&settings, "anthropic").unwrap();
+        assert!(
+            hosted
+                .require_fields(&format!(" {}/ ", hosted.base), &hosted.model)
+                .is_ok()
+        );
+        assert!(
+            hosted
+                .require_fields("https://another.example.com", &hosted.model)
+                .is_err()
+        );
+        assert!(hosted.require_fields(&hosted.base, "changed").is_err());
     }
 
     // spec: summary R29
@@ -1089,6 +1181,33 @@ mod tests {
             (ollama.base.as_str(), ollama.model.as_str()),
             ("http://localhost:11434/v1", "llama3")
         );
+    }
+
+    // spec: summary R12 R25
+    #[test]
+    fn a_first_chatgpt_choice_includes_a_model_without_changing_a_saved_one() {
+        use crate::summary_run::Host;
+        let _one = crate::local_engine::tests::one();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("first-model", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        let chosen = || engine(&state.settings.lock().unwrap(), "openai").unwrap();
+        assert!(chosen().model.is_empty());
+        super::choose_engine(&host, Some("openai".into())).unwrap();
+        assert_eq!(chosen().model, "gpt-6-luna");
+        let address = "https://gateway.example.com/v1";
+        state.settings.lock().unwrap().summary_engines.insert(
+            "openai".into(),
+            EngineChoice {
+                base_url: address.into(),
+                model: String::new(),
+            },
+        );
+        super::choose_engine(&host, Some("openai".into())).unwrap();
+        assert_eq!(chosen().base, address);
+        assert!(chosen().model.is_empty());
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // spec: summary R25

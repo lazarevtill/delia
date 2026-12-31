@@ -109,6 +109,23 @@ private final class Keychains: Sendable {
     #expect(engines.chosen.id == "openai" && !engines.chosen.keySaved)
 }
 
+// spec: summary R12 R25: fill a model on a first choice, never on reading settings or over a saved engine.
+@MainActor @Test(.timeLimit(.minutes(1))) func aFirstChatGPTChoiceIncludesAModelAndKeepsAnySavedChoice() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try engines(dir), engines = runtime.engines
+    try await runtime.appSettings.update { $0.summaryEngine = "openai" }
+    #expect(engines.chosen.model.isEmpty)
+    #expect(await engines.choose("openai"))
+    #expect(engines.chosen.model == "gpt-6-luna")
+    #expect(runtime.appSettings.value.summaryEngines["openai"]?.model == engines.chosen.model)
+    #expect(await engines.setAuto("openai", on: false))
+    let custom = "https://gateway.example.com/v1"
+    #expect(await engines.save("openai", base: custom, model: ""))
+    #expect(await engines.choose("apple"))
+    #expect(await engines.choose("openai"))
+    #expect(engines.chosen.base == custom && engines.chosen.model.isEmpty && !engines.auto(engines.chosen))
+}
+
 // spec: summary R12 R16: "Requests go to" shows the address a request is sent to
 @MainActor @Test(.timeLimit(.minutes(1))) func theEndpointShownIsTheOneSentTo() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -119,6 +136,32 @@ private final class Keychains: Sendable {
     await engines.check("openai", base: engines.chosen.base, model: engines.chosen.model).value
     #expect(engine.sent.map(\.url.absoluteString) == [engines.chosen.endpoint] && engines.answer == "OK")
     #expect(try shown(engines, "custom").endpoint.isEmpty, "no address, nowhere to send")
+}
+
+// spec: summary R9 R12 R13: Save key and check sends nothing on a failed save, even with an older key.
+@MainActor @Test(.timeLimit(.minutes(1))) func aCheckNeverFallsBackToTheOldKeyWhenSavingFails() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine { _ in (200, "OK") }, keychains = Keychains()
+    let service = try engines(dir, engine, keychains: keychains).engines
+    await service.choose("openai")
+    let choice = service.chosen
+    #expect(await service.saveKey(choice.id, UUID().uuidString, base: choice.base, model: choice.model))
+    var cleared = false
+    let draft = UUID().uuidString
+    await service.check(choice.id, base: " ", model: choice.model, key: draft) { cleared = true }.value
+    #expect(!cleared && engine.sent.isEmpty && service.chosen.base == choice.base && service.chosen.keySaved)
+    #expect(await !service.saveKey(choice.id, draft, base: " ", model: choice.model))
+    #expect(service.chosen.base == choice.base && service.chosen.keySaved)
+    keychains.failDelete.value = true
+    await service.check(choice.id, base: choice.base, model: choice.model, key: draft) { cleared = true }.value
+    #expect(!cleared && engine.sent.isEmpty && service.problem == .keychain)
+    keychains.failDelete.value = false
+    await service.check(choice.id, base: choice.base, model: choice.model, key: draft) { cleared = true }.value
+    #expect(cleared && engine.sent.count == 1 && service.answer == "OK")
+    #expect(try keychains.keys(choice.id).read()?.address == draft)
+    await service.check(choice.id, base: choice.base, model: choice.model, key: "   ").value
+    #expect(engine.sent.count == 2 && service.answer == "OK")
+    #expect(try keychains.keys(choice.id).read()?.address == draft)
 }
 
 // spec: summary R13: Check sends the engine one fixed line with no call content, and shows its word or why not, with the

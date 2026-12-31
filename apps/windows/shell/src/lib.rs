@@ -146,6 +146,7 @@ pub fn run() {
             webhook::webhook_test,
             webhook::notes_webhook,
             summary::summary_open_mail,
+            summary::summary_open_key_page,
             templates::summary_templates,
             templates::summary_template_add,
             templates::summary_template_edit,

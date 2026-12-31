@@ -2804,6 +2804,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryUseModel(_ a0: String) -> String {
+        let en = "Use {0}"
+        let ru = "Использовать {0}"
+        let es = "Usar {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func summaryEngineAnthropic() -> String {
         let en = "Claude (Anthropic)"
         let ru = "Claude (Anthropic)"
@@ -2923,7 +2930,14 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func summaryKeyGetMac() -> String {
+    static func summaryKeyCost() -> String {
+        let en = "API access is billed separately from a chat subscription."
+        let ru = "Доступ к API оплачивается отдельно от подписки на чат."
+        let es = "El uso de la API se cobra aparte de la suscripción al chat."
+        return pick(en, ru, es)
+    }
+
+    static func summaryKeyGet() -> String {
         let en = "Get a key"
         let ru = "Получить ключ"
         let es = "Obtener una clave"
@@ -2941,6 +2955,20 @@ enum S {
         let en = "Requests go to {0}"
         let ru = "Запросы идут на {0}"
         let es = "Las solicitudes van a {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func summaryCheckWithKey() -> String {
+        let en = "Save key and check"
+        let ru = "Сохранить ключ и проверить"
+        let es = "Guardar clave y comprobar"
+        return pick(en, ru, es)
+    }
+
+    static func summaryCheckWithKeyNamedMac(_ a0: String) -> String {
+        let en = "Save key and check {0}"
+        let ru = "Сохранить ключ и проверить {0}"
+        let es = "Guardar clave y comprobar {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -2986,10 +3014,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryCheckSendsMac() -> String {
-        let en = "Sends one fixed line with none of your notes."
-        let ru = "Отправит одну готовую строку, без ваших заметок."
-        let es = "Envía una línea fija, sin nada de tus notas."
+    static func summaryCheckSends() -> String {
+        let en = "The check sends one fixed line with none of your notes."
+        let ru = "Для проверки отправится одна готовая строка без ваших заметок."
+        let es = "La prueba envía una línea fija sin incluir tus notas."
         return pick(en, ru, es)
     }
 

@@ -13,6 +13,8 @@ public struct SummaryConfig: Sendable, Decodable {
     /// `optional`) and the most characters a request's user text may hold (R3).
     public struct Preset: Sendable, Decodable {
         public var id: String, `protocol`: EngineProtocol, baseUrl: String, model: String, key: String, maxRequestChars: Int
+        /// A model filled only on a first explicit choice, and the provider's page for creating a key.
+        public var firstModel: String?, keyPage: String?
     }
     public struct Anthropic: Sendable, Decodable {
         public struct Fallback: Sendable, Decodable { public var beta: String, value: String, models: [String] }

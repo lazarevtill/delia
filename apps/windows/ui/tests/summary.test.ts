@@ -5,6 +5,8 @@ import {
   type EngineView,
   type EnginesView,
   autoDestination,
+  offersKeyPage,
+  saveEngineFields,
   keepsFields,
   latestRead,
   type LocalView,
@@ -17,6 +19,46 @@ import {
 } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 import { S } from "../src/lib/strings.ts";
+
+// spec: summary R12 R13
+test("offer the provider's key page only at its own address", () => {
+  const provider = { ...engine("openai", "https://api.example.com/v1", false), keyPageHost: "api.example.com" };
+  assert.ok(offersKeyPage(provider, provider.baseUrl));
+  for (const address of ["", "invalid", "https://other.example.com/v1", "http://api.example.com/v1"]) {
+    assert.ok(!offersKeyPage(provider, address));
+  }
+  assert.ok(!offersKeyPage(engine("custom", provider.baseUrl, false), provider.baseUrl));
+});
+
+// spec: summary R12 R13
+test("save the shown address and model before a typed key, stop on failure and never clear a saved key with blanks", async () => {
+  const provider = engine("openai", "https://api.example.com/v1", false);
+  const calls: string[] = [];
+  const send = async (name: string, args: Record<string, string>) => {
+    calls.push(name);
+    if (name === "summary_key_set") {
+      assert.equal(args.baseUrl, changed);
+      assert.equal(args.model, "new");
+    }
+  };
+  const typed = crypto.randomUUID();
+  const changed = "https://another.example.com/v1";
+  await assert.rejects(saveEngineFields(provider, "  ", "new", typed, send));
+  assert.equal(calls.length, 0, "a key without a destination cannot erase the previous address or key");
+  assert.equal(await saveEngineFields(provider, changed, "new", typed, send), true);
+  assert.deepEqual(calls, ["summary_engine_edit", "summary_key_set"]);
+  calls.length = 0;
+  assert.equal(await saveEngineFields(provider, provider.baseUrl, provider.model, "   ", send), false);
+  assert.equal(await saveEngineFields({ ...provider, onThisPc: true }, changed, "new", typed, send), false);
+  assert.equal(calls.length, 0);
+  await assert.rejects(
+    saveEngineFields(provider, changed, "new", typed, async (name) => {
+      calls.push(name);
+      throw new Error("save failed");
+    }),
+  );
+  assert.deepEqual(calls, ["summary_engine_edit"]);
+});
 
 /** A load whose calls each answer, or fail, when the test says so. */
 function loads() {

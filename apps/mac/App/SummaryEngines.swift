@@ -102,8 +102,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     @ObservationIgnored var chose: (String) -> Void = { _ in }
     let config: SummaryConfig
     let limits: EngineLimits
-    /// Apple Intelligence's pane in System Settings, and the page where a person gets a key, by engine (`summary-mac.json`).
-    let appleSettingsURL: String, keyPages: [String: String]
+    /// Apple Intelligence's pane in System Settings (`summary-mac.json`).
+    let appleSettingsURL: String
     private let settings: AppSettings
     /// Where a save Check makes runs, so Quit waits for it.
     private let work: SettingsWork
@@ -112,10 +112,9 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
 
     /// `keys` opens an engine's Keychain service by its id, once.
     init(settings: AppSettings, config: SummaryConfig, model: any TextModel, local: (model: any TextModel, listed: @MainActor () -> Bool)? = nil,
-         limits: EngineLimits, appleSettingsURL: String, keyPages: [String: String], work: SettingsWork, keys: @escaping (String) -> WebhookKeys,
+         limits: EngineLimits, appleSettingsURL: String, work: SettingsWork, keys: @escaping (String) -> WebhookKeys,
          send: @escaping EngineSend) {
         self.settings = settings; self.config = config; self.model = model; self.local = local; self.limits = limits; self.appleSettingsURL = appleSettingsURL
-        self.keyPages = keyPages
         self.work = work; makeKeys = keys; self.send = send
     }
 
@@ -134,6 +133,16 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         id == Self.delia && listsLocal ? local?.model : preset(id) == nil ? model : nil
     }
     private func preset(_ id: String) -> SummaryConfig.Preset? { config.presets.first { $0.id == id } }
+    /// Offer the provider's key only while the address shown still points at that provider.
+    func keyPage(for engine: EngineView) -> URL? {
+        guard let preset = preset(engine.id), let page = preset.keyPage, let host = engine.host,
+              host == engineHost(preset.baseUrl), URL(string: engine.base)?.scheme?.lowercased() == "https" else { return nil }
+        return URL(string: page)
+    }
+    func suggestedModel(for engine: EngineView) -> String? {
+        guard keyPage(for: engine) != nil, let provider = preset(engine.id) else { return nil }
+        return provider.firstModel ?? provider.model
+    }
     private func view(_ id: String) -> EngineView {
         let set = settings.value.summaryEngines[id], preset = preset(id)
         return view(id, base: set?.baseUrl ?? preset?.baseUrl ?? "", model: set?.model ?? preset?.model ?? "")
@@ -213,10 +222,15 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         clear()
         var changed = false
         let consent = consentEntry(id)
+        let provider = preset(id)
         do {
             try await settings.update {
                 let before = $0
                 $0.summaryEngine = id
+                // Older settings keep the model they had, even an empty one, until an explicit choice.
+                if $0.summaryEngines[id] == nil, let provider, let first = provider.firstModel {
+                    $0.summaryEngines[id] = EngineSetting(baseUrl: provider.baseUrl, model: first)
+                }
                 if let consent { $0.setAuto(id, consent) } // R25: choosing an engine is consent, in the same save
                 changed = $0 != before
             }
@@ -237,7 +251,12 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     func saveKey(_ id: String, _ typed: String, base: String, model: String) async -> Bool {
         await turn(); defer { done() }
         clear()
+        guard !whiteSpaceTrimmed(base).isEmpty else { failed(.url(.invalid), id); return false }
         guard await edit(id, base: base, model: model) else { return false }
+        return await storeKey(id, typed)
+    }
+    /// The address was saved in this turn. Never send a check using an older key if its replacement failed.
+    private func storeKey(_ id: String, _ typed: String) async -> Bool {
         guard let host = view(id).host else { failed(.url(.invalid), id); return false }
         do { try await keychain(id) { try saveSummaryKey($0, typed, host: host) } }
         catch {
@@ -260,15 +279,22 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     /// R13: `check.system` and `check.user` to engine `id`, its address and AI shown saved first, a settings change Quit waits
     /// for; its one word, or why not. Quit does not wait for the request.
     /// Quit's wait starts at the click, before anything else runs, and ends once the save has ended.
-    @discardableResult func check(_ id: String, base: String, model: String) -> Task<Void, Never> {
+    @discardableResult func check(_ id: String, base: String, model: String, key: String = "",
+                                  keySaved: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
         let (saved, saving) = AsyncStream.makeStream(of: Never.self)
         work.run { for await _ in saved {} }
         return Task {
             await turn(); defer { done() }
             clear()
-            let edited = preset(id) == nil ? true : await edit(id, base: base, model: model)
+            if preset(id) != nil {
+                guard !whiteSpaceTrimmed(base).isEmpty else { failed(.url(.invalid), id); saving.finish(); return }
+                guard await edit(id, base: base, model: model) else { saving.finish(); return }
+                if !whiteSpaceTrimmed(key).isEmpty {
+                    guard await storeKey(id, key) else { saving.finish(); return }
+                    keySaved()
+                }
+            }
             saving.finish()
-            guard edited else { return }
             await sendCheck(id)
         }
     }

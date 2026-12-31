@@ -2862,10 +2862,24 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_use_model(a0: &str) -> String {
+        let en = "Use {0}";
+        let ru = "Использовать {0}";
+        let es = "Usar {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_key_optional() -> String {
+        let en = "Key (optional)";
+        let ru = "Ключ (необязательно)";
+        let es = "Clave (opcional)";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_engine_details() -> String {
-        let en = "Address, model and key";
-        let ru = "Адрес, модель и ключ";
-        let es = "Dirección, modelo y clave";
+        let en = "Address and model";
+        let ru = "Адрес и модель";
+        let es = "Dirección y modelo";
         pick(en, ru, es).to_string()
     }
 
@@ -2960,6 +2974,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_key_cost() -> String {
+        let en = "API access is billed separately from a chat subscription.";
+        let ru = "Доступ к API оплачивается отдельно от подписки на чат.";
+        let es = "El uso de la API se cobra aparte de la suscripción al chat.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_key_get() -> String {
+        let en = "Get a key";
+        let ru = "Получить ключ";
+        let es = "Obtener una clave";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_key_none() -> String {
         let en = "No key saved.";
         let ru = "Ключ не сохранён.";
@@ -2995,6 +3023,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_check_with_key() -> String {
+        let en = "Save key and check";
+        let ru = "Сохранить ключ и проверить";
+        let es = "Guardar clave y comprobar";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_checking() -> String {
         let en = "Checking… This can take a few minutes while the AI loads.";
         let ru = "Проверяю… Пока ИИ загружается, это может занять несколько минут.";
@@ -3007,6 +3042,13 @@ pub mod s {
         let ru = "Сервис ответил: {0}";
         let es = "El motor respondió: {0}";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_check_sends() -> String {
+        let en = "The check sends one fixed line with none of your notes.";
+        let ru = "Для проверки отправится одна готовая строка без ваших заметок.";
+        let es = "La prueba envía una línea fija sin incluir tus notas.";
+        pick(en, ru, es).to_string()
     }
 
     pub fn summary_write() -> String {

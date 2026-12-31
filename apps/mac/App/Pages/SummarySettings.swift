@@ -29,6 +29,7 @@ struct SummariesSection: View {
     /// Advanced as the user left it for the engine shown; nil is its start, open for a server the user runs and closed for
     /// Claude and ChatGPT. Never saved.
     @State private var advanced: Bool?
+    @FocusState private var editingModel: Bool
     /// Test runs, from its click until its answer or why not.
     @State private var testing = false
     /// The service's own message, folded until opened, and folded again for the next one.
@@ -74,21 +75,26 @@ struct SummariesSection: View {
             }
             // R13: Test, with a model on this Mac only while it can write, as the sentence above is the answer otherwise.
             if !chosen.onDevice || local == .ready {
+                let typed = chosen.onDevice ? "" : whiteSpaceTrimmed(drafts.keys[chosen.id] ?? "")
+                let testName = chosen.id == SummaryEngines.delia ? S.summaryCheckNamedLocalMac() : S.summaryCheckNamedMac(engineName(chosen.id))
                 HStack {
-                    Button(S.summaryCheckMac()) {
-                        let shown = fields(chosen), test = engines.check(chosen.id, base: shown.base, model: shown.model)
+                    Button(typed.isEmpty ? S.summaryCheckMac() : S.summaryCheckWithKey()) {
+                        let shown = fields(chosen)
+                        let test = engines.check(chosen.id, base: shown.base, model: shown.model, key: typed) {
+                            if whiteSpaceTrimmed(drafts.keys[chosen.id] ?? "") == typed { drafts.keys[chosen.id] = nil }
+                        }
                         testing = true
                         Task { await test.value; testing = false }
                     }
-                    .disabled(engines.busy)
+                    .disabled(engines.busy || testing)
                     // Webhook has a Test of its own; On this Mac is a place, not who writes.
-                    .accessibilityLabel(chosen.id == SummaryEngines.delia ? S.summaryCheckNamedLocalMac() : S.summaryCheckNamedMac(engineName(chosen.id)))
+                    .accessibilityLabel(typed.isEmpty ? testName : S.summaryCheckWithKeyNamedMac(engineName(chosen.id)))
                     if testing {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
                         Text(S.summaryCheckingMac())
                     }
                 }
-                if !chosen.onDevice { Text(S.summaryCheckSendsMac()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if !chosen.onDevice { Text(S.summaryCheckSends()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             if engines.answer != nil { // never the AI's own word
                 Text(chosen.id == SummaryEngines.delia ? S.summaryCheckOkLocalMac() : S.summaryCheckOkMac(engineName(chosen.id)))
@@ -148,13 +154,19 @@ struct SummariesSection: View {
             }
             if let unsaved = unsaved(engine, typed: shown.base) { Text(unsaved).fixedSize(horizontal: false, vertical: true) }
             // Open for a server the user runs, and around an address or AI its latest Test or run went wrong on.
-            let open = advanced ?? (engine.ownServer || engines.addressFailed.contains(engine.id))
+            let open = advanced ?? (engine.ownServer || engine.base.isEmpty || engine.model.isEmpty || engines.addressFailed.contains(engine.id))
             Unfold(title: S.summaryAdvancedMac(), open: open) { advanced = !open }
             if open {
                 TextField(S.summaryBaseUrlMac(), text: Binding(get: { fields(engine).base }, set: { drafts.typed = (engine.id, $0, fields(engine).model) }))
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
                 TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { drafts.typed = (engine.id, fields(engine).base, $0) }))
-                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.model")
+                    .textFieldStyle(.roundedBorder).focused($editingModel).accessibilityIdentifier("external.model")
+                if whiteSpaceTrimmed(shown.model).isEmpty, let model = engines.suggestedModel(for: preview) {
+                    Button(S.summaryUseModel(model)) {
+                        drafts.typed = (engine.id, shown.base, model)
+                        editingModel = true
+                    }
+                }
                 if !preview.endpoint.isEmpty {
                     Text(S.summaryEndpoint(preview.endpoint)).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.endpoint")
@@ -183,14 +195,13 @@ struct SummariesSection: View {
                     .disabled(typed.isEmpty && shown.base == engine.base && shown.model == engine.model)
                 }
             }
-            if engine.needsKey {
+            if let page = engines.keyPage(for: preview) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(S.summaryKeyHintMac(engineName(engine.id))).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                    if let page = engines.keyPages[engine.id].flatMap(URL.init(string:)) {
-                        Button(S.summaryKeyGetMac()) { runtime.noteSummary.openLink(page) } // the service's own page, on this click only
-                    }
+                    Button(S.summaryKeyGet()) { runtime.noteSummary.openLink(page) } // the service's own page, on this click only
                 }
+                Text(S.summaryKeyCost()).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if preview.keySaved {
                 HStack {

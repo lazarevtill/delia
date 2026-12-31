@@ -592,7 +592,7 @@ struct UICheckConfig: Decodable {
                    S.summaryCheckNamedMac(S.summaryEngineApple()), S.summaryTemplatesHeading(), S.summaryTemplatesDefaultMac(), builtIn, S.summaryTemplatesAdd()])
         }
         try require(all().contains { $0.role == "AXPopUpButton" && $0.label == S.summaryEngineMac() }, "summaries-picker-label")
-        try require(!shows([S.summaryCheckSendsMac()]), "summaries-apple-sends-nothing")
+        try require(!shows([S.summaryCheckSends()]), "summaries-apple-sends-nothing")
         try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedMac(S.summaryEngineApple()), after: summaries), "summaries-check-apple")
         try await until("summaries-check-apple-answer") { engines.answer != nil && shows([S.summaryCheckOkMac(S.summaryEngineApple())]) }
         guard let model = engines.model as? FakeTextModel else { throw UICheckFailure.step("summaries-fake-model") }
@@ -606,7 +606,7 @@ struct UICheckConfig: Decodable {
         runtime.settingsWork.run { await engines.choose("anthropic") }
         let claude = engineName("anthropic")
         try await until("summaries-anthropic") {
-            shows([claude, S.summaryAutoSendsMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGetMac(), S.summarySave()])
+            shows([claude, S.summaryAutoSendsMac(claude), S.summaryAdvancedMac(), S.summaryKey(), S.summaryKeyHintMac(claude), S.summaryKeyGet(), S.summarySave()])
                 && !shows([S.summaryKeySavedMac()])
         }
         try require(!all().contains { $0.label == S.summaryBaseUrlMac() }, "summaries-advanced-closed")
@@ -615,10 +615,10 @@ struct UICheckConfig: Decodable {
         var opened: [String] = []
         runtime.noteSummary.openLink = { opened.append($0.absoluteString) }
         await frame(settings)
-        try require(pressAccessibilityElement(settings, label: S.summaryKeyGetMac(), after: summaries), "summaries-get-key")
+        try require(pressAccessibilityElement(settings, label: S.summaryKeyGet(), after: summaries), "summaries-get-key")
         try await until("summaries-key-opened") { !opened.isEmpty } // the press's action can come a turn later
         runtime.noteSummary.openLink = { _ in }
-        try require(opened == [engines.keyPages["anthropic"]], "summaries-key-page")
+        try require(opened == [engines.keyPage(for: engines.chosen)?.absoluteString], "summaries-key-page")
         try require(pressAccessibilityElement(settings, label: S.summaryAdvancedMac(), after: summaries), "summaries-advanced")
         try await until("summaries-advanced-open") {
             shows([S.summaryEndpoint(engines.chosen.endpoint)]) && all().contains { $0.label == S.summaryAdvancedMac() && $0.value == S.settingsExpandedMac() }
@@ -633,7 +633,7 @@ struct UICheckConfig: Decodable {
             shows([S.summaryKeySavedMac(), S.summaryKeyRemove()]) && (try? engines.keys("anthropic").read())?.address == "ui-check-key"
         }
         try require(!shows(["ui-check-key"]), "summaries-key-hidden")
-        try require(shows([S.summaryCheckSendsMac()]), "summaries-check-sends")
+        try require(shows([S.summaryCheckSends()]), "summaries-check-sends")
         try require(pressAccessibilityElement(settings, label: S.summaryCheckNamedMac(claude), after: summaries), "summaries-check")
         try await until("summaries-check-answer") { engines.answer == "OK" && shows([S.summaryCheckOkMac(claude)]) }
         try accessibilityTree(settings).write(to: report.appending(path: "settings-summaries-tree.txt"), atomically: true, encoding: .utf8)

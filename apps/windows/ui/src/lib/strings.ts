@@ -2440,10 +2440,22 @@ export const S = {
     const es = "Ninguno";
     return pick(en, ru, es);
   },
+  summaryUseModel(a0: string): string {
+    const en = "Use {0}";
+    const ru = "Использовать {0}";
+    const es = "Usar {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  summaryKeyOptional(): string {
+    const en = "Key (optional)";
+    const ru = "Ключ (необязательно)";
+    const es = "Clave (opcional)";
+    return pick(en, ru, es);
+  },
   summaryEngineDetails(): string {
-    const en = "Address, model and key";
-    const ru = "Адрес, модель и ключ";
-    const es = "Dirección, modelo y clave";
+    const en = "Address and model";
+    const ru = "Адрес и модель";
+    const es = "Dirección y modelo";
     return pick(en, ru, es);
   },
   summaryEngineAnthropic(): string {
@@ -2524,6 +2536,18 @@ export const S = {
     const es = "Hay una clave guardada para esta dirección.";
     return pick(en, ru, es);
   },
+  summaryKeyCost(): string {
+    const en = "API access is billed separately from a chat subscription.";
+    const ru = "Доступ к API оплачивается отдельно от подписки на чат.";
+    const es = "El uso de la API se cobra aparte de la suscripción al chat.";
+    return pick(en, ru, es);
+  },
+  summaryKeyGet(): string {
+    const en = "Get a key";
+    const ru = "Получить ключ";
+    const es = "Obtener una clave";
+    return pick(en, ru, es);
+  },
   summaryKeyNone(): string {
     const en = "No key saved.";
     const ru = "Ключ не сохранён.";
@@ -2554,6 +2578,12 @@ export const S = {
     const es = "Comprobar";
     return pick(en, ru, es);
   },
+  summaryCheckWithKey(): string {
+    const en = "Save key and check";
+    const ru = "Сохранить ключ и проверить";
+    const es = "Guardar clave y comprobar";
+    return pick(en, ru, es);
+  },
   summaryChecking(): string {
     const en = "Checking… This can take a few minutes while the AI loads.";
     const ru = "Проверяю… Пока ИИ загружается, это может занять несколько минут.";
@@ -2565,6 +2595,12 @@ export const S = {
     const ru = "Сервис ответил: {0}";
     const es = "El motor respondió: {0}";
     return fill(pick(en, ru, es), [a0]);
+  },
+  summaryCheckSends(): string {
+    const en = "The check sends one fixed line with none of your notes.";
+    const ru = "Для проверки отправится одна готовая строка без ваших заметок.";
+    const es = "La prueba envía una línea fija sin incluir tus notas.";
+    return pick(en, ru, es);
   },
   summaryWrite(): string {
     const en = "Write summary";

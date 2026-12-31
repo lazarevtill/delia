@@ -11,10 +11,50 @@ export interface EngineView {
   model: string;
   keyNeeded: boolean;
   keySaved: boolean;
+  keyPageHost?: string | null;
+  suggestedModel?: string | null;
   endpoint: string | null;
   auto: boolean;
   /** R29: the engine on this PC, which has no address, AI or key to change. */
   onThisPc: boolean;
+}
+
+/** R12: a key made at the provider's site belongs to that provider, never a custom gateway. */
+export function offersKeyPage(engine: EngineView, address: string): boolean {
+  if (!engine.keyPageHost) {
+    return false;
+  }
+  try {
+    const url = new URL(address);
+    return url.protocol === "https:" && url.hostname === engine.keyPageHost && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+/** R12 R13: Save key and Check use the fields as they were at the click. A failed save stops the check.
+ * Returns true only once the typed key is saved for the shown address. */
+export async function saveEngineFields(
+  engine: EngineView,
+  baseUrl: string,
+  model: string,
+  key: string,
+  send: (name: string, args: Record<string, string>) => Promise<unknown>,
+): Promise<boolean> {
+  if (engine.onThisPc) {
+    return false;
+  }
+  if (key.trim() && !baseUrl.trim()) {
+    throw new Error(S.summaryUrlInvalid());
+  }
+  if (baseUrl !== engine.baseUrl || model !== engine.model) {
+    await send("summary_engine_edit", { id: engine.id, baseUrl, model });
+  }
+  if (!key.trim()) {
+    return false;
+  }
+  await send("summary_key_set", { preset: engine.id, key, baseUrl, model });
+  return true;
 }
 
 /** R30: what the download for the engine on this PC is doing, as `summary_local` gives it: one sentence, the share

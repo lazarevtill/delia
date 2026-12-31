@@ -23,30 +23,34 @@
     type EnginesView,
     autoDestination,
     engineName,
+    hostOf,
     keepsFields,
     latestRead,
+    offersKeyPage,
+    saveEngineFields,
   } from "../lib/summary.ts";
 
   let view = $state<EnginesView | null>(null);
   let baseUrl = $state("");
   let model = $state("");
   let key = $state("");
+  let modelField = $state<HTMLInputElement>();
   let error = $state<string | null>(null);
   let busy = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
+  const hasKeyDraft = $derived(!!chosen && !chosen.onThisPc && key.trim() !== "");
   // A check can end once another engine is chosen: what it said shows only with the engine it asked.
   const checked = $derived(check.engine === view?.chosen);
   // R25: the switch's sentence names the host of the address shown, which the switch saves first.
   // R25: where ready calls go without a click is the saved address's host; one typed and not saved is named as such.
   const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { sends: null, unsaved: null });
 
-  // The address, model and key: open by themselves while the engine cannot be asked without one of them, and folded
-  // only by the user, so a save never hides the button that has the focus.
+  // The key stays in reach. Open the settings for missing fields and paused engines.
   let fields = $state(false);
   // By the engine's id, so a read that changes nothing never opens what the user folded.
   const lacking = $derived(
-    chosen && ((chosen.keyNeeded && !chosen.keySaved) || chosen.baseUrl === "" || (view?.autoPaused ?? null) !== null)
+    chosen && (chosen.baseUrl === "" || (chosen.keyNeeded && !chosen.model.trim()) || (view?.autoPaused ?? null) !== null)
       ? chosen.id
       : null,
   );
@@ -69,6 +73,9 @@
       // Typed fields stay only for the engine they were typed for: the first read, and one that shows another engine,
       // fill them whatever asked for the read, a pause heard meanwhile included.
       const keep = keepsFields(view, answer, keepFields);
+      if (view?.chosen !== answer.chosen) {
+        key = "";
+      }
       view = answer;
       if (keep) {
         return;
@@ -94,7 +101,7 @@
     try {
       await action();
     } catch (e) {
-      error = String(e);
+      error = e instanceof Error ? e.message : String(e);
       refused = true;
     } finally {
       await load(refused || keepFields); // the fields stay read-only until then, so the reload replaces nothing typed
@@ -114,29 +121,30 @@
     void act(() => invoke("summary_engine_choose", { engine })).then(showSaved);
   }
 
-  function saveEngine(id: string) {
-    void act(() => invoke("summary_engine_edit", { id, baseUrl, model }));
-  }
-
-  // Save key and Check act on the address and model the page shows: those are saved first when they were changed,
-  // so a key is never bound to, or sent to, a host other than the one on screen (R12).
+  // Saving succeeded even if the check afterwards fails. Never put a saved key back into the field.
   async function saveShown(engine: EngineView) {
-    if (!engine.onThisPc && (baseUrl !== engine.baseUrl || model !== engine.model)) {
-      await invoke("summary_engine_edit", { id: engine.id, baseUrl, model });
+    const typed = key;
+    if ((await saveEngineFields(engine, baseUrl, model, typed, invoke)) && key === typed) {
+      key = "";
     }
   }
 
-  // An empty field never saves: an empty key would remove the saved one, which Remove key does on purpose.
-  function saveKey(engine: EngineView) {
-    const typed = key; // what was typed at the click, whatever happens to the field while the address saves
-    if (typed.trim() === "") {
+  async function openKeyPage(engine: EngineView) {
+    if (busy) {
       return;
     }
-    void act(async () => {
-      await saveShown(engine);
-      await invoke("summary_key_set", { preset: engine.id, key: typed });
-      key = "";
-    });
+    error = null;
+    check.error = null;
+    try {
+      await invoke("summary_open_key_page", { id: engine.id });
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function useModel(name: string) {
+    model = name;
+    modelField?.focus();
   }
 
   function removeKey(id: string) {
@@ -166,12 +174,20 @@
     void act(async () => {
       check.engine = engine.id;
       check.running = true;
+      const shown = { id: engine.id, baseUrl, model };
+      let saved = false;
       try {
+        if (!engine.onThisPc && !baseUrl.trim()) {
+          throw new Error(S.summaryUrlInvalid());
+        }
         await saveShown(engine);
-        check.answer = await invoke<string>("summary_check", { id: engine.id });
+        saved = true;
+        check.answer = await invoke<string>("summary_check", shown);
       } catch (e) {
-        check.error = String(e);
-        throw e; // so an address typed and refused stays
+        check.error = e instanceof Error ? e.message : String(e);
+        if (!saved) {
+          throw e; // keep any refused fields, reload the canonical values after a successful save
+        }
       } finally {
         check.running = false;
       }
@@ -203,19 +219,8 @@
           <option value={engine.id}>{engineName(engine.id)}</option>
         {/each}
       </select>
-      {#if chosen}
-        {@const engine = chosen}
-        <button type="button" onclick={() => runCheck(engine)} aria-disabled={busy || check.running}>{S.summaryCheck()}</button>
-      {/if}
     </span>
   </div>
-  <!-- R13: a check can take minutes, as a server or this PC loads its model. -->
-  {#if check.running && checked}
-    <p class="detail" role="status">{S.summaryChecking()}</p>
-  {/if}
-  {#if check.answer !== null && checked}
-    <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
-  {/if}
   {#if chosen}
     {@const engine = chosen}
     {@const sends = destination.sends}
@@ -230,36 +235,80 @@
         <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
       {/if}
     {/if}
+    {@const provider = offersKeyPage(engine, baseUrl)}
+    {@const canSave = !busy && (hasKeyDraft || baseUrl !== engine.baseUrl || model !== engine.model)}
+    {@const savedHere = engine.keySaved && hostOf(baseUrl) !== null && hostOf(baseUrl) === hostOf(engine.baseUrl)}
     {#if !engine.onThisPc}
-      <!-- What is set once, folded. -->
       <details bind:open={fields}>
-        <summary>{S.summaryEngineDetails()}</summary>
+        <summary>
+          {S.summaryEngineDetails()}
+          {#if !fields && model}<bdi class="detail">{model}</bdi>{/if}
+        </summary>
         <label class="field">
           {S.summaryBaseUrl()}
           <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
         </label>
         <label class="field">
           {S.summaryModel()}
-          <input type="text" bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
+          <input type="text" bind:this={modelField} bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
         </label>
-        <button type="button" onclick={() => saveEngine(engine.id)} aria-disabled={busy}>{S.summarySave()}</button>
-        {#if engine.endpoint}
+        {#if provider && engine.suggestedModel && !model.trim()}
+          {@const suggested = engine.suggestedModel}
+          <button type="button" disabled={busy} onclick={() => useModel(suggested)}>
+            {S.summaryUseModel(suggested)}
+          </button>
+        {/if}
+        {#if engine.endpoint && baseUrl === engine.baseUrl}
           <p class="detail">{S.summaryEndpoint(engine.endpoint)}</p>
         {/if}
-        <label class="field">
-          {S.summaryKey()}
-          <input type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
-        </label>
-        <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
-        <div class="row">
-          <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
-            {S.summaryKeySave()}
-          </button>
-          {#if engine.keySaved}
-            <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+      </details>
+      {#if !fields && baseUrl !== engine.baseUrl}
+        <p class="detail">{S.summaryBaseUrl()} <bdi>{baseUrl}</bdi></p>
+      {/if}
+      <div class="field">
+        <div class="key-label">
+          <label for="summary-key">{engine.keyNeeded ? S.summaryKey() : S.summaryKeyOptional()}</label>
+          {#if provider}
+            <button type="button" onclick={() => openKeyPage(engine)} aria-disabled={busy} aria-describedby="summary-key-cost">
+              {S.summaryKeyGet()}
+            </button>
           {/if}
         </div>
-      </details>
+        <input id="summary-key" type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
+        <div class="detail">
+          {savedHere ? S.summaryKeySaved() : S.summaryKeyNone()}
+          {#if provider}
+            <span id="summary-key-cost">{S.summaryKeyCost()}</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    <div class="row">
+      <button
+        type="button"
+        onclick={() => runCheck(engine)}
+        aria-disabled={busy || check.running}
+        aria-describedby={engine.onThisPc ? undefined : "summary-check-detail"}
+      >
+        {hasKeyDraft ? S.summaryCheckWithKey() : S.summaryCheck()}
+      </button>
+      {#if !engine.onThisPc}
+        <button type="button" onclick={() => canSave && act(() => saveShown(engine))} aria-disabled={!canSave}>
+          {hasKeyDraft ? S.summaryKeySave() : S.summarySave()}
+        </button>
+        {#if savedHere}
+          <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+        {/if}
+      {/if}
+    </div>
+    {#if !engine.onThisPc}
+      <p class="detail" id="summary-check-detail">{S.summaryCheckSends()}</p>
+    {/if}
+    {#if check.running && checked}
+      <p class="detail" role="status">{S.summaryChecking()}</p>
+    {/if}
+    {#if check.answer !== null && checked}
+      <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
     {/if}
     <label>
       <input
@@ -288,6 +337,17 @@
     gap: 4px;
     margin: 8px 0;
     max-width: 480px;
+  }
+  .key-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  summary bdi {
+    margin-inline-start: 8px;
+    overflow-wrap: anywhere;
   }
   .row {
     display: flex;
