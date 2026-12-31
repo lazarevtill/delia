@@ -1,7 +1,8 @@
 // The sources of an answer across calls (docs/specs/ask.md R8), against shared/fixtures/ask-sources/marks.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cites, splitSources } from "../src/lib/sources.ts";
+import { runs } from "../src/lib/markdown.ts";
+import { citedRuns, cites, splitSources } from "../src/lib/sources.ts";
 import fixture from "../../../../shared/fixtures/ask-sources/marks.json" with { type: "json" };
 
 // spec: ask R8
@@ -26,4 +27,16 @@ test("links are never sources and a range starts at its first moment", () => {
     { text: "Agreed (0:04–0:50) " },
     { call: 1, time: "0:04", ms: 4000 },
   ]);
+});
+
+// spec: ask R8, summary R16 R22
+test("a source keeps its sentence across emphasis, code and literal links", () => {
+  for (const c of fixture.formatted) {
+    const line = runs(c.text);
+    for (const style of ["strong", "em", "code"] as const) {
+      const words = line.filter((r) => r[style]).map((r) => r.text).join("");
+      assert.equal(words, c[style], c.name);
+    }
+    assert.deepEqual(citedRuns(line, c.calls).flatMap((r) => r.source ? [r.source] : []), c.sources, c.name);
+  }
 });

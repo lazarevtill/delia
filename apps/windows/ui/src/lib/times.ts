@@ -6,6 +6,8 @@ type Moment = { time: string; ms: number; listed?: true };
 export type TimePart = { text: string } | Moment;
 
 const GROUP = /\(([^()]*)\)/g;
+// An explicit AM or PM (including Spanish a. m. or p. m.) identifies a wall clock, including both ends of a range.
+const WALL_CLOCK = /[0-9]:[0-9]{2}\s*[ap]\.?\s*m\b/i;
 const CLOCK = /(?<![0-9:])(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})(?![0-9:])/g;
 
 /** R22: a time on its own takes its enclosing parentheses. In a list or a range only the clocks become buttons. */
@@ -15,6 +17,7 @@ export function splitTimes(text: string): TimePart[] {
   let at = 0;
   for (const group of text.matchAll(GROUP)) {
     const inside = group[1];
+    if (WALL_CLOCK.test(inside)) continue;
     let from = group.index;
     for (const match of inside.matchAll(CLOCK)) {
       const [time, h, m, sec] = match;

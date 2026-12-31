@@ -96,12 +96,11 @@ struct AnswerRowView: View {
                 if source != nil { piece.link = sourceLink(sources) }
                 sources += 1
             }
-            switch run.style {
-            case .bold: piece.inlinePresentationIntent = .stronglyEmphasized
-            case .emphasis: piece.inlinePresentationIntent = .emphasized
-            case .code: piece.inlinePresentationIntent = .code
-            case .plain: break
-            }
+            var intent: InlinePresentationIntent = []
+            if run.style.contains(.bold) { intent.insert(.stronglyEmphasized) }
+            if run.style.contains(.emphasis) { intent.insert(.emphasized) }
+            if run.style.contains(.code) { intent.insert(.code) }
+            if !intent.isEmpty { piece.inlinePresentationIntent = intent }
             if let ms = run.ms {
                 if links { piece.link = timeLink(ms) }
                 if !run.listed { piece = AttributedString("(") + piece + AttributedString(")") }

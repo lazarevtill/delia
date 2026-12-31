@@ -8,7 +8,14 @@ import Foundation
 
 /// R16: a run of text in a block: plain, bold, emphasis or code, and, outside code, a transcript time (R22).
 public struct SummaryRun: Sendable, Equatable {
-    public enum Style: Sendable, Equatable { case plain, bold, emphasis, code }
+    public struct Style: OptionSet, Sendable {
+        public let rawValue: UInt8
+        public init(rawValue: UInt8) { self.rawValue = rawValue }
+        public static let plain: Style = []
+        public static let bold = Style(rawValue: 1)
+        public static let emphasis = Style(rawValue: 2)
+        public static let code = Style(rawValue: 4)
+    }
     public var text: String
     public var style: Style
     /// R22: the time this run shows, `text` being its `m:ss` or `h:mm:ss`; nil for text.
@@ -93,7 +100,9 @@ public func timeParts(_ text: String) -> [SummaryRun] {
     for group in groupPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let whole = Range(group.range, in: text) else { continue }
         let inside = text.unicodeScalars.index(after: whole.lowerBound)..<text.unicodeScalars.index(before: whole.upperBound)
-        let times = clockPattern.matches(in: text, range: NSRange(inside, in: text)).compactMap { match -> (Range<String.Index>, Int64)? in
+        let contents = NSRange(inside, in: text)
+        guard wallClock.firstMatch(in: text, range: contents) == nil else { continue }
+        let times = clockPattern.matches(in: text, range: contents).compactMap { match -> (Range<String.Index>, Int64)? in
             let number = { (g: Int) in Range(match.range(at: g), in: text).map { Int64(text[$0]) } }
             // Hours of any length, as `clockText` writes them; a time too large for a whole number of ms stays text.
             guard let range = Range(match.range, in: text), let minutes = number(2) ?? nil, let seconds = number(3) ?? nil,
@@ -294,8 +303,10 @@ private func withoutClosingHashes(_ words: Substring.UnicodeScalarView) -> Strin
 // underscore inside a word. ICU's `\s` and `\w` are not JavaScript's, so the classes are spelled out.
 private let space = #"\t\n\u000B\f\r    -     　﻿"#
 // Constant patterns: they always compile.
-private let runPattern = try! NSRegularExpression(pattern: "`([^`]+)`|\\*\\*([^*]+)\\*\\*|\\*([^*" + space + "][^*]*)\\*"
+private let runPattern = try! NSRegularExpression(pattern: "\\*\\*([^*]+)\\*\\*|\\*([^*" + space + "][^*]*)\\*"
     + "|(?<![A-Za-z0-9_])_([^_" + space + "][^_]*)_(?![A-Za-z0-9_])")
+// A clock suffix, including Spanish a. m. or p. m., makes the whole appointment a wall time.
+private let wallClock = try! NSRegularExpression(pattern: #"(?i)[0-9]:[0-9]{2}\s*[ap]\.?\s*m\b"#)
 // R22: a pair of parentheses with no other inside, and in it a time as the transcript writes it, not part of a longer one.
 private let groupPattern = try! NSRegularExpression(pattern: #"\([^()]*\)"#)
 private let clockPattern = try! NSRegularExpression(pattern: #"(?<![0-9:])(?:([0-9]+):)?([0-9]{1,3}):([0-9]{2})(?![0-9:])"#)
@@ -310,11 +321,36 @@ private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) 
     return a || b ? nil : total
 }
 
-/// R16, R22: the runs of one line, its times split out of every run but code; no run is empty. A code span and a link or an
-/// image are each taken whole, whichever opens first, and neither is searched for times or marks: a code span is code, and a
-/// link, `[text](address)` or `![text](address)`, its text with no bracket and its address's parentheses balanced to any
-/// depth, is text as written. Where each mark's partner is comes from one pass, so no text, however many marks it holds,
-/// costs more than its length. Ask R8: with `sources`, the marks of every run but code and a link.
+/// R16: a code span or a literal link, whichever opens first. Index parentheses once so nested addresses
+/// and many unclosed links still cost only a scan. Each search for a tick or bracket ends at the next one.
+private func literals(_ line: [UInt16]) -> [(range: Range<Int>, code: Bool)] {
+    let tick = "`".utf16.first!, open = "[".utf16.first!, close = "]".utf16.first!
+    let left = "(".utf16.first!, right = ")".utf16.first!
+    var pairs: [Int: Int] = [:], stack: [Int] = []
+    if line.contains(open) {
+        for i in line.indices {
+            if line[i] == left { stack.append(i) }
+            if line[i] == right, let start = stack.popLast() { pairs[start] = i }
+        }
+    }
+    var spans: [(Range<Int>, Bool)] = [], i = 0
+    while i < line.count {
+        if line[i] == tick, let end = line[(i + 1)...].firstIndex(of: tick), end > i + 1 {
+            spans.append((i..<(end + 1), true))
+            i = end + 1
+        } else if line[i] == open, let label = line[(i + 1)...].firstIndex(where: { $0 == open || $0 == close }),
+                  line[label] == close, let end = pairs[label + 1] {
+            spans.append((i..<(end + 1), false))
+            i = end + 1
+        } else {
+            i += 1
+        }
+    }
+    return spans
+}
+
+/// R16, R22, Ask R8: read emphasis around code and links, never inside them. The mask keeps the UTF-16
+/// offsets of the original. Only ASCII delimiters split a run, so even a combining mark keeps its place.
 private func runs(_ text: String, _ sources: Int?) -> [SummaryRun] {
     guard text.utf8.contains(where: {
         switch $0 {
@@ -322,66 +358,59 @@ private func runs(_ text: String, _ sources: Int?) -> [SummaryRun] {
         default: false
         }
     }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
-    let line = Array(text.unicodeScalars), count = line.count
-    func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(line[range])) }
-    // The next backtick, and the next bracket of either kind, after each place; each opening parenthesis's closing one.
-    var tick = [Int?](repeating: nil, count: count + 1), bracket = tick, closing: [Int: Int] = [:], opened: [Int] = []
-    for i in stride(from: count - 1, through: 0, by: -1) {
-        tick[i] = line[i] == "`" ? i : tick[i + 1]
-        bracket[i] = line[i] == "[" || line[i] == "]" ? i : bracket[i + 1]
+    let line = Array(text.utf16), held = literals(line)
+    func part(_ range: Range<Int>) -> String { String(decoding: line[range], as: UTF16.self) }
+    var mask = line
+    for span in held {
+        for i in span.range { mask[i] = 0xFFFC } // object replacement character
     }
-    for i in 0..<count {
-        if line[i] == "(" { opened.append(i) } else if line[i] == ")", let o = opened.popLast() { closing[o] = i }
-    }
-    var out: [SummaryRun] = [], plain = 0, i = 0
-    while i < count {
-        if line[i] == "`", let close = tick[i + 1] {
-            // A span is a mark, text with no mark, and a mark; with no text between, the second mark may open one.
-            guard close > i + 1 else { i = close; continue }
-            out += marked(part(plain..<i), sources)
-            out.append(SummaryRun(part((i + 1)..<close), style: .code))
-            i = close + 1; plain = i
-        } else if line[i] == "[", let end = bracket[i + 1], line[end] == "]", end + 1 < count, line[end + 1] == "(", let last = closing[end + 1] {
-            out += marked(part(plain..<i), sources)
-            out.append(SummaryRun(part(i..<(last + 1))))
-            i = last + 1; plain = i
-        } else {
-            i += 1
-        }
-    }
-    out += marked(part(plain..<count), sources)
-    // The text beside a link is one run with it, as it was written.
-    return out.reduce(into: []) { joined, run in
-        func text(_ run: SummaryRun) -> Bool { run.style == .plain && run.ms == nil && run.source == nil }
-        if let last = joined.last, text(last), text(run) { joined[joined.count - 1].text += run.text }
-        else { joined.append(run) }
-    }
-}
-/// R16, R22: the runs of text with no link: bold, emphasis and code, and the times of every run but code; Ask R8: with
-/// `sources`, a run's marks are split out first, each mark's time read in the run it ends, as Windows' page reads a run.
-private func marked(_ text: String, _ sources: Int?) -> [SummaryRun] {
-    var out: [SummaryRun] = [], at = text.startIndex
-    func push(_ part: String, _ style: SummaryRun.Style) {
-        let split: [AskSourcePart] = style == .code ? [.text(part)] : sources.map { askSources(part, calls: $0) } ?? [.text(part)]
+    var out: [SummaryRun] = [], before: [Unicode.Scalar] = [], next = 0
+    func marked(_ range: Range<Int>, _ style: SummaryRun.Style) {
+        guard !range.isEmpty else { return }
+        let value = part(range)
+        let split = sources.map { askSources(value, calls: $0, before: &before) } ?? [.text(value)]
         for piece in split {
             switch piece {
             case .source(let source): out.append(SummaryRun(String(source.call), style: style, source: source))
-            case .text(let text):
-                let pieces = style == .code ? [SummaryRun(text)] : timeParts(text)
-                out += pieces.filter { !$0.text.isEmpty }.map { var run = $0; run.style = style; return run }
+            case .text(let words):
+                for var run in timeParts(words) where !run.text.isEmpty {
+                    run.style = style
+                    out.append(run)
+                }
             }
         }
     }
-    for match in runPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-        guard let whole = Range(match.range, in: text) else { continue }
-        push(scalars(text, at..<whole.lowerBound), .plain)
-        for (group, style) in [(1, SummaryRun.Style.code), (2, .bold), (3, .emphasis), (4, .emphasis)] {
-            if let range = Range(match.range(at: group), in: text) { push(scalars(text, range), style) }
+    func push(_ range: Range<Int>, _ style: SummaryRun.Style) {
+        var start = range.lowerBound
+        while next < held.count, held[next].range.lowerBound < range.upperBound {
+            let (span, code) = held[next]
+            marked(start..<span.lowerBound, style)
+            if sources != nil { before.append("\u{FFFC}") }
+            if code {
+                out.append(SummaryRun(part((span.lowerBound + 1)..<(span.upperBound - 1)), style: style.union(.code)))
+            } else {
+                out.append(SummaryRun(part(span), style: style))
+            }
+            start = span.upperBound
+            next += 1
         }
-        at = whole.upperBound
+        marked(start..<range.upperBound, style)
     }
-    push(scalars(text, at..<text.endIndex), .plain)
-    return out
+    var at = 0
+    for match in runPattern.matches(in: String(decoding: mask, as: UTF16.self), range: NSRange(location: 0, length: mask.count)) {
+        push(at..<match.range.location, .plain)
+        let bold = match.range(at: 1).location != NSNotFound, width = bold ? 2 : 1
+        at = NSMaxRange(match.range)
+        push((match.range.location + width)..<(at - width), bold ? .bold : .emphasis)
+    }
+    push(at..<line.count, .plain)
+    // The text beside a link is one run with it, as it was written.
+    guard !held.isEmpty else { return out }
+    func plain(_ run: SummaryRun) -> Bool { run.style == .plain && run.ms == nil && run.source == nil }
+    return out.reduce(into: []) { joined, run in
+        if plain(run), joined.last.map(plain) == true { joined[joined.count - 1].text += run.text }
+        else { joined.append(run) }
+    }
 }
 
 /// The scalars of `text` in `range`: a match can end inside a Character, as before a combining mark, which a String slice

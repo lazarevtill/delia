@@ -6,7 +6,7 @@
   // level `under`.
   import { type Block, type Item, type Run, blocks, headingLevel } from "../lib/markdown.ts";
   import { splitTimes } from "../lib/times.ts";
-  import { splitSources } from "../lib/sources.ts";
+  import { citedRuns, type CitedRun } from "../lib/sources.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -50,29 +50,25 @@
   }
 </script>
 
-{#snippet cited(text: string, sources: Sources)}
-  {#each splitSources(text, sources.count) as part, k (k)}{#if "call" in part}<button
-        type="button"
-        class="source"
-        onclick={() => sources.open(part.call, part.ms)}
-        aria-label={sources.name(part.call, part.time)}
-        title={sources.name(part.call, part.time)}>{part.call}</button
-      >{:else}{part.text}{/if}{/each}
-{/snippet}
-
-{#snippet timed(text: string)}
-  {#if sources}{@render cited(text, sources)}{:else if ontime}{#each splitTimes(text) as part, k (k)}{#if "time" in part}<button
+{#snippet words(run: CitedRun)}
+  {#if run.code}<code>{run.text}</code>{:else if run.literal}{run.text}{:else if sources && run.source}{@const ref = run.source}<button
+      type="button"
+      class="source"
+      onclick={() => sources?.open(ref.call, ref.ms)}
+      aria-label={sources.name(ref.call, ref.time)}
+      title={sources.name(ref.call, ref.time)}>{ref.call}</button
+    >{:else if ontime && !sources}{#each splitTimes(run.text) as part, k (k)}{#if "time" in part}<button
           type="button"
           class="time link"
           onclick={() => ontime(part.ms)}
           aria-label={S.summaryTimeShow(part.time)}>{part.time}</button
-        >{:else}{part.text}{/if}{/each}{:else}{text}{/if}
+        >{:else}{part.text}{/if}{/each}{:else}{run.text}{/if}
 {/snippet}
 
 {#snippet line(runs: Run[])}
-  {#each runs as run, i (i)}{#if run.code}<code>{run.text}</code>{:else if run.literal}{run.text}{:else if run.strong}<strong
-        >{@render timed(run.text)}</strong
-      >{:else if run.em}<em>{@render timed(run.text)}</em>{:else}{@render timed(run.text)}{/if}{/each}
+  {#each citedRuns(runs, sources?.count) as run, i (i)}{#if run.strong}<strong
+        >{@render words(run)}</strong
+      >{:else if run.em}<em>{@render words(run)}</em>{:else}{@render words(run)}{/if}{/each}
 {/snippet}
 
 {#each shown as block, i (i)}

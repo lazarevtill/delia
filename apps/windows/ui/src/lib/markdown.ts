@@ -79,16 +79,10 @@ export function blocks(text: string): Block[] {
   return out;
 }
 
-/** R16: the runs of one line: `**strong**`, `*em*` or `_em_`, and `` `code` ``; any other mark stays as text. */
-export function runs(text: string): Run[] {
-  const out: Run[] = [];
-  const push = (part: string, mark: Partial<Run> = {}) => {
-    if (part !== "") {
-      out.push({ text: part, strong: false, em: false, code: false, ...mark });
-    }
-  };
-  // Read code spans and links first. A mark, a time or a call number inside one stays literal. Index the
-  // closing parentheses once, so nested addresses and many incomplete links still take a single scan.
+/** Locate code spans and literal links before reading formatting. Index the closing parentheses once, so
+ * nested addresses and many incomplete links still take a single scan. */
+function literals(text: string) {
+  const held: { start: number; end: number; code: boolean }[] = [];
   const closes = new Map<number, number>();
   if (text.includes("](")) {
     const stack: number[] = [];
@@ -97,37 +91,58 @@ export function runs(text: string): Run[] {
       else if (stack.length) closes.set(stack.pop()!, paren.index);
     }
   }
-  const marked = (part: string) => {
-    const pattern = /\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])/g;
-    let at = 0;
-    for (const match of part.matchAll(pattern)) {
-      push(part.slice(at, match.index));
-      if (match[1] !== undefined) push(match[1], { strong: true });
-      else push(match[2] ?? match[3], { em: true });
-      at = match.index + match[0].length;
-    }
-    push(part.slice(at));
-  };
-  const span = /`([^`]+)`|\[[^\[\]]*\]\(/g;
-  let at = 0;
+  const span = /`([^`]+)`|\[[^[\]]*\]\(/g;
   for (let match; (match = span.exec(text)); ) {
-    if (match[1] !== undefined) {
-      marked(text.slice(at, match.index));
-      push(match[1], { code: true });
-    } else {
+    const code = match[1] !== undefined;
+    if (!code) {
       const end = closes.get(span.lastIndex - 1);
       if (end === undefined) {
         // An unclosed link is ordinary text. Its label may still contain a code span.
         span.lastIndex = match.index + 1;
         continue;
       }
-      marked(text.slice(at, match.index));
       span.lastIndex = end + 1;
-      push(text.slice(match.index, span.lastIndex), { literal: true });
     }
-    at = span.lastIndex;
+    held.push({ start: match.index, end: span.lastIndex, code });
   }
-  marked(text.slice(at));
+  return held;
+}
+
+/** R16: read emphasis around code and links, never inside them. The mask preserves UTF-16 offsets. */
+export function runs(text: string): Run[] {
+  const held = literals(text);
+  let at = 0;
+  const pieces: string[] = [];
+  for (const { start, end } of held) {
+    pieces.push(text.slice(at, start), "\uFFFC".repeat(end - start));
+    at = end;
+  }
+  pieces.push(text.slice(at));
+  const out: Run[] = [];
+  let next = 0;
+  function push(start: number, end: number, strong = false, em = false) {
+    const plain = (to: number) => {
+      if (to > start) out.push({ text: text.slice(start, to), strong, em, code: false });
+    };
+    while (next < held.length && held[next].start < end) {
+      const span = held[next++];
+      plain(span.start);
+      if (span.code) out.push({ text: text.slice(span.start + 1, span.end - 1), strong, em, code: true });
+      else out.push({ text: text.slice(span.start, span.end), strong, em, code: false, literal: true });
+      start = span.end;
+    }
+    plain(end);
+  }
+  const pattern = /\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|(?<![\w])_([^_\s][^_]*)_(?![\w])/g;
+  at = 0;
+  for (const match of pieces.join("").matchAll(pattern)) {
+    push(at, match.index);
+    const strong = match[1] !== undefined;
+    const width = strong ? 2 : 1;
+    at = match.index + match[0].length;
+    push(match.index + width, at - width, strong, !strong);
+  }
+  push(at, text.length);
   return out;
 }
 

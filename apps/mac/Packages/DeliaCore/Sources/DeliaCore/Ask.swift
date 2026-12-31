@@ -337,6 +337,12 @@ public enum AskSourcePart: Sendable, Equatable { case text(String), source(AskSo
 /// text from the mark before it, or from the start, back to the last full stop, question or exclamation mark followed by white
 /// space. Characters are Unicode scalars and white space JavaScript's `\s`, as Windows' page reads them.
 public func askSources(_ text: String, calls: Int) -> [AskSourcePart] {
+    var before: [Unicode.Scalar] = []
+    return askSources(text, calls: calls, before: &before)
+}
+
+/// R8: carry the preceding text of the current sentence through changes of style, up to the next source.
+func askSources(_ text: String, calls: Int, before: inout [Unicode.Scalar]) -> [AskSourcePart] {
     let s = Array(text.unicodeScalars)
     func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(s[range])) }
     var parts: [AskSourcePart] = [], at = 0, start = 0
@@ -346,11 +352,16 @@ public func askSources(_ text: String, calls: Int) -> [AskSourcePart] {
         guard numbers.allSatisfy({ $0 >= 1 && $0 <= calls }) else { continue }
         if start > at { parts.append(.text(part(at..<start))) }
         // Only a mark of one call takes a time: a sentence of several calls does not say whose moment it is.
-        let time = numbers.count == 1 ? firstTime(s[at..<start]) : nil
+        before.append(contentsOf: s[at..<start])
+        let time = numbers.count == 1 ? firstTime(before[...]) : nil
+        before.removeAll(keepingCapacity: true)
         parts += numbers.map { .source(AskSource(call: $0, time: time?.text, ms: time?.ms)) }
         at = end
     }
-    if at < s.count || parts.isEmpty { parts.append(.text(part(at..<s.count))) }
+    if at < s.count || parts.isEmpty {
+        before.append(contentsOf: s[at...])
+        parts.append(.text(part(at..<s.count)))
+    }
     return parts
 }
 

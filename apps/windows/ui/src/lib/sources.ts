@@ -5,7 +5,9 @@
 import { blocks, type Run } from "./markdown.ts";
 import { splitTimes } from "./times.ts";
 
-export type SourcePart = { text: string } | { call: number; time: string | null; ms: number | null };
+type Source = { call: number; time: string | null; ms: number | null };
+export type SourcePart = { text: string } | Source;
+export type CitedRun = Run & { source?: Source };
 
 const MARK = /\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g;
 // A sentence ends at a full stop, a question or an exclamation mark followed by white space.
@@ -13,6 +15,25 @@ const END = /[.!?]\s/g;
 
 /** R8: `text` split into its plain text and its marks, each number of a mark from 1 to `calls` a source. */
 export function splitSources(text: string, calls: number): SourcePart[] {
+  return splitRun(text, calls, []);
+}
+
+/** One block of the answer. Formatting can split a sentence, so carry the preceding text up to its next mark. */
+export function citedRuns(runs: Run[], calls?: number): CitedRun[] {
+  if (calls === undefined) return runs;
+  const before: string[] = [];
+  return runs.flatMap((run) => {
+    if (run.code || run.literal) {
+      before.push("\uFFFC");
+      return [run];
+    }
+    return splitRun(run.text, calls, before).map((part) =>
+      "call" in part ? { ...run, text: String(part.call), source: part } : { ...run, text: part.text },
+    );
+  });
+}
+
+function splitRun(text: string, calls: number, before: string[]): SourcePart[] {
   const parts: SourcePart[] = [];
   let at = 0;
   for (const match of text.matchAll(MARK)) {
@@ -25,13 +46,16 @@ export function splitSources(text: string, calls: number): SourcePart[] {
       parts.push({ text: text.slice(at, start) });
     }
     // Only a mark of one call takes a time: a sentence of several calls does not say whose moment it is.
-    const time = numbers.length === 1 ? firstTime(text.slice(at, start)) : null;
+    before.push(text.slice(at, start));
+    const time = numbers.length === 1 ? firstTime(before.join("")) : null;
+    before.length = 0;
     for (const call of numbers) {
       parts.push({ call, time: time?.time ?? null, ms: time?.ms ?? null });
     }
     at = start + match[0].length;
   }
   if (at < text.length || parts.length === 0) {
+    before.push(text.slice(at));
     parts.push({ text: text.slice(at) });
   }
   return parts;

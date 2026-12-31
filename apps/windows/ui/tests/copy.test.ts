@@ -91,3 +91,12 @@ test("a later copy takes the clipboard's turn", () => {
   assert.equal(first(), false, "a copy started since");
   assert.equal(second(), true);
 });
+
+// spec: note R27, summary R16
+test("copy preserves bold around code and keeps a Markdown address literal", () => {
+  const plain = "**Open [file](0:32) with `<run>`**";
+  assert.deepEqual(copySummary(plain), {
+    plain,
+    html: "<p><strong>Open </strong><strong>[file](0:32)</strong><strong> with </strong><strong><code>&lt;run&gt;</code></strong></p>",
+  });
+});

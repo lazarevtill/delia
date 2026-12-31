@@ -194,6 +194,33 @@
           "text": ")"
         }
       ]
+    },
+    {
+      "name": "an appointment is not a transcript time",
+      "text": "Next call (Tuesday 10:30 AM)",
+      "parts": [
+        {
+          "text": "Next call (Tuesday 10:30 AM)"
+        }
+      ]
+    },
+    {
+      "name": "an afternoon range in the agenda stays text",
+      "text": "(1:30–2:30 p. m.)",
+      "parts": [
+        {
+          "text": "(1:30–2:30 p. m.)"
+        }
+      ]
+    },
+    {
+      "name": "a suffix without a space identifies a clock",
+      "text": "(9:15am)",
+      "parts": [
+        {
+          "text": "(9:15am)"
+        }
+      ]
     }
   ],
   "lines": [

@@ -182,7 +182,12 @@ private struct MarksFixture: Decodable {
     }
     struct Case: Decodable { let name, text: String; let calls: Int; let parts: [Part] }
     struct Cite: Decodable { let name, text: String; let calls: Int; let cites: Bool }
-    let rules: [String]; let cases: [Case]; let cites: [Cite]
+    struct Formatted: Decodable {
+        let name, text, strong, em, code: String
+        let calls: Int
+        let sources: [Part]
+    }
+    let rules: [String]; let cases: [Case]; let cites: [Cite]; let formatted: [Formatted]
 }
 
 // spec: ask R8
@@ -200,7 +205,7 @@ private struct MarksFixture: Decodable {
 }
 
 // spec: ask R8: an answer across calls shows each mark as a source run with its call's number, the time its sentence gives
-// read from the run's whole text, as Windows reads a run; the same text with no sources, as a summary is read, keeps the
+// read across changes of style within the block; the same text with no sources, as a summary is read, keeps the
 // mark as text, and a source never joins the text of a link beside it
 @Test func anAnswersBlocksCarryItsSourcesOnlyWhenAskedFor() {
     let source = AskSource(call: 2, time: "12:05", ms: 725000)
@@ -211,4 +216,20 @@ private struct MarksFixture: Decodable {
         == [.list(ordered: false, items: [SummaryItem(runs: [SummaryRun("Prices rise ", style: .bold), SummaryRun("1", style: .bold, source: AskSource(call: 1))])])])
     #expect(summaryBlocks("See [notes](https://x.test) [1]", sources: 1)
         == [.paragraph([SummaryRun("See [notes](https://x.test) "), SummaryRun("1", source: AskSource(call: 1))])])
+}
+
+// spec: ask R8, summary R16 R22
+@Test func aSourceKeepsItsSentenceAcrossEmphasisCodeAndLinks() throws {
+    let f: MarksFixture = try sourcesFixture("marks.json")
+    #expect(!f.formatted.isEmpty)
+    for c in f.formatted {
+        let blocks = summaryBlocks(c.text, sources: c.calls)
+        guard case .paragraph(let runs) = blocks.first else { Issue.record("No paragraph: \(c.name)"); continue }
+        let actual = runs.compactMap(\.source).map(AskSourcePart.source)
+        #expect(actual == c.sources.map(\.part), "\(c.name)")
+        func styled(_ style: SummaryRun.Style) -> String { runs.filter { $0.style.contains(style) }.map(\.text).joined() }
+        #expect(styled(.bold) == c.strong, "\(c.name)")
+        #expect(styled(.emphasis) == c.em, "\(c.name)")
+        #expect(styled(.code) == c.code, "\(c.name)")
+    }
 }

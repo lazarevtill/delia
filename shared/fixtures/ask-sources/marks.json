@@ -165,6 +165,118 @@
       ]
     }
   ],
+  "formatted": [
+    {
+      "name": "a link in a sentence keeps the source moment",
+      "text": "At (0:04) we opened [the plan](https://x.test) and agreed [1]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 1,
+          "time": "0:04",
+          "ms": 4000
+        }
+      ],
+      "strong": "",
+      "em": "",
+      "code": ""
+    },
+    {
+      "name": "code and link text stay literal inside a bold point",
+      "text": "**Open [the plan](https://x.test) with `go (0:43) [2]` now** [1]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 1,
+          "time": null,
+          "ms": null
+        }
+      ],
+      "strong": "Open [the plan](https://x.test) with go (0:43) [2] now",
+      "em": "",
+      "code": "go (0:43) [2]"
+    },
+    {
+      "name": "emphasis across an image and code keeps the earlier time",
+      "text": "См. (0:03) _документ ![1](0:09) и `команду`_ [2]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 2,
+          "time": "0:03",
+          "ms": 3000
+        }
+      ],
+      "strong": "",
+      "em": "документ ![1](0:09) и команду",
+      "code": "команду"
+    },
+    {
+      "name": "the sentence and last source both reset the time",
+      "text": "A (0:03) **sí** [1] y [datos](0:07) [2]. B (0:02). **Otra** [2]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 1,
+          "time": "0:03",
+          "ms": 3000
+        },
+        {
+          "call": 2,
+          "time": null,
+          "ms": null
+        },
+        {
+          "call": 2,
+          "time": null,
+          "ms": null
+        }
+      ],
+      "strong": "síOtra",
+      "em": "",
+      "code": ""
+    },
+    {
+      "name": "a protected time and reference never override the real evidence",
+      "text": "At (0:04) `[1] (0:10)` [notes](a(b(0:45))) [1, 2] then (0:08) **ok** [1]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 1,
+          "time": null,
+          "ms": null
+        },
+        {
+          "call": 2,
+          "time": null,
+          "ms": null
+        },
+        {
+          "call": 1,
+          "time": "0:08",
+          "ms": 8000
+        }
+      ],
+      "strong": "ok",
+      "em": "",
+      "code": "[1] (0:10)"
+    },
+    {
+      "name": "unicode beside a literal and a marker-like character survives",
+      "text": "🗓️ (0:12) *🎧 [file](a(b)🎶) ￼ `é`* [1]",
+      "calls": 2,
+      "sources": [
+        {
+          "call": 1,
+          "time": "0:12",
+          "ms": 12000
+        }
+      ],
+      "strong": "",
+      "em": "🎧 [file](a(b)🎶) ￼ é",
+      "code": "é"
+    }
+  ],
   "cites": [
     {
       "name": "an answer with a mark cites its calls",

@@ -1146,3 +1146,24 @@ extension FocusedPageTests {
     for url in others { _ = row.follow(url, in: runs) }
     #expect(opened.value == [first, second])
 }
+
+// spec: ask R8, summary R16 R22
+@MainActor @Test func aCitedPointKeepsTheSourceTimeAndCodeInsideEmphasis() throws {
+    let answer = "At (0:04) **open [notes](0:32) with `run [2]`** [1]"
+    guard case .paragraph(let runs)? = summaryBlocks(answer, sources: 2).first else {
+        Issue.record("No paragraph")
+        return
+    }
+    let opened = Shared<[AskSource]>([])
+    let row = AnswerRowView(row: AnswerRow(id: 0, kind: .paragraph(runs)), tick: nil, time: nil,
+                            source: AnswerSources(name: { _ in "" }, open: { opened.value.append($0) }))
+    let text = row.shown(runs, links: false)
+    #expect(String(text.characters) == "At (0:04) open [notes](0:32) with run [2] [1]")
+    let code = try #require(text.runs.first { $0.inlinePresentationIntent?.contains(.code) == true })
+    #expect(code.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+    #expect(String(text[code.range].characters) == "run [2]")
+    let links = text.runs.compactMap(\.link)
+    #expect(links.count == 1)
+    for url in links { _ = row.follow(url, in: runs) }
+    #expect(opened.value == [AskSource(call: 1, time: "0:04", ms: 4000)])
+}
