@@ -191,6 +191,15 @@ def commitments():
                        tasks=[c["spokenTask"], *extra], expect={"actions": []}, reject={})
 
 
+def additional_summaries():
+    # A fresh summary never sees the saved one. A statement of an earlier plan is
+    # allowed in meeting notes even when it must be excluded from a list of tasks.
+    for case in STUDY["notes"] + STUDY["followups"]:
+        if case["scenario"] in ("typed", "mixed", "declined", "reassigned"):
+            yield dict(case, summary="", expect={"summary": []}, reject={})
+    yield from STUDY["updates"]
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
@@ -228,11 +237,24 @@ def requests(profile=None, suite="standard"):
     if suite in ("commitments", "all"):
         for case in commitments():
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+    if suite in ("summaries", "all"):
+        originals = STUDY["scenarios"] if suite == "summaries" else []
+        for case in [*originals, *additional_summaries()]:
+            yield from (row for row in writing_requests(case, profile) if row[1] == "summary")
+
+
+STAMP = r"(?:[0-9]+:)?[0-9]{1,3}:[0-9]{2}"
+
+
+def cited_times(text):
+    # Include list entries, ranges and times beside words that a reader can open.
+    for group in re.findall(r"\(([^()]*)\)", text):
+        yield re.findall(rf"(?<![0-9:]){STAMP}(?![0-9:])", group)
 
 
 def unsupported_time(case, text):
-    stamp = r"\((?:\d+:)?\d+:\d\d\)"
-    return set(re.findall(stamp, text)).difference(re.findall(stamp, "\n".join(case["lines"])))
+    supported = set(re.findall(rf"\(({STAMP})\)", "\n".join(case["lines"])))
+    return {time for group in cited_times(text) for time in group if time not in supported}
 
 
 def source_problems(case, task, text):
@@ -306,6 +328,11 @@ def writing_problems(case, task, text):
                 yield "citation: time for an untimed note"
         elif not any(re.findall(r"\(((?:\d+:)?\d+:\d\d)\)", item) == [action["time"]] for item in matching):
             yield "citation: missing task time for " + action["words"][0]
+    if task == "summary" and case["lines"]:
+        if not re.search(rf"\({STAMP}\)", text):
+            yield "citation: missing transcript time"
+        if any(len(group) > 1 for group in cited_times(text)) or re.search(rf"\({STAMP}\)\s*,?\s*\({STAMP}\)", text):
+            yield "citation: grouped times"
     if case.get("scenario") in ("undated", "aside-undated") and re.search(r"\d", re.sub(r"\((?:\d+:)?\d+:\d\d\)", "", text)):
         yield "content: date without support"
     if unsupported_time(case, text):
@@ -569,7 +596,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
-                                            "languages", "notes", "commitments", "all"), default="standard")
+                                            "languages", "notes", "commitments", "summaries", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

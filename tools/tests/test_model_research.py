@@ -80,6 +80,9 @@ class ModelResearch(unittest.TestCase):
                 else:
                     self.assertTrue(system.endswith("\n\n" + prompt["writtenClosing"]))
                     self.assertTrue(baseline.endswith("\n\n" + prompt["closing"]))
+            elif task == "summary" and not case["lines"]:
+                self.assertTrue(system.endswith("\n\n" + prompt["writtenClosing"]))
+                self.assertTrue(baseline.endswith("\n\n" + prompt["closing"]))
             elif task in ("question", "unknown", "fromSummary", "both", "partial"):
                 self.assertEqual(system, bench.config("ask")["sourcesSystem"])
                 self.assertNotEqual(system, baseline)
@@ -184,7 +187,7 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 105)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 120)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: summary R2 R15
@@ -355,6 +358,45 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(bench.misses(cases["es"][0], "summary",
                         "## Key points\n24 plazas.\n- [ ] Luis reservará la sala antes del martes (1:30)\n"
                         "- [ ] Clara enviará el programa antes del jueves (2:21)", "stop"))
+
+    # spec: summary R2 R22. A list can crowd out the rest of the summary.
+    def test_a_minute_of_repeated_facts_needs_one_supported_time_per_point(self):
+        case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
+        items = "\n- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"
+        good = "The group agreed on 18 people (0:15)."
+        self.assertFalse(bench.misses(case, "summary", good + items, "stop"))
+        for group in ["(0:02, 0:15)", "(0:02, 0:15, 0:15)", "(0:02) (0:15)", "(0:15; 1:02:45)"]:
+            text = good.replace("(0:15)", group) + items
+            self.assertIn("citation: grouped times", bench.misses(case, "summary", text, "stop"), group)
+        for group in ("(0:15–5:11)", "(0:15 и 1:00:11)", "(0:15 y 5:11)", "(0:15, 5:11)"):
+            flags = bench.misses(case, "summary", good.replace("(0:15)", group) + items, "stop")
+            self.assertIn("citation: grouped times", flags, group)
+            self.assertIn("citation: unsupported time", flags, group)
+        self.assertIn("citation: unsupported time", bench.misses(case, "summary", good + " (5:11 onward)" + items, "stop"))
+        self.assertNotIn("citation: unsupported time", bench.misses(case, "summary", good + " (1:20–2:40)" + items, "stop"))
+        self.assertIn("format: unfinished or empty", bench.misses(case, "summary", good + items, "length"))
+
+    # spec: summary R1 R2 R22. The app does not include a previous summary when writing a new one.
+    def test_summary_trials_cover_short_notes_mixed_sources_and_repeated_speech(self):
+        rows = list(bench.requests({}, "summaries"))
+        self.assertEqual(len(rows), 18)
+        everything = list(bench.requests({}, "all"))
+        for language in ("en", "ru", "es"):
+            group = [row for row in rows if row[0]["language"] == language]
+            self.assertEqual({case.get("scenario", "single") for case, *_ in group},
+                             {"single", "typed", "mixed", "declined", "reassigned", "repeated-update"})
+            for case, task, system, user in group:
+                self.assertEqual(task, "summary")
+                self.assertEqual(everything.count((case, task, system, user)), 1)
+                self.assertNotIn("\n\nSummary:\n", user)
+                self.assertEqual("Transcript:\n" in user, bool(case["lines"]))
+                self.assertEqual("My notes:\n" in user, bool(case.get("myNotes")))
+        repeated = next(c for c, *_ in rows if c.get("scenario") == "repeated-update" and c["language"] == "en")
+        good = "The greenhouse holds 42 seedlings (0:09)."
+        self.assertFalse(bench.misses(repeated, "summary", good, "stop"))
+        self.assertIn("citation: missing transcript time", bench.misses(repeated, "summary", "42 seedlings.", "stop"))
+        self.assertIn("citation: unsupported time", bench.misses(repeated, "summary", "42 seedlings (7:49).", "stop"))
+        self.assertIn("format: expected task list", bench.misses(repeated, "summary", good + "\n- [ ] Buy seedlings", "stop"))
 
     # spec: summary R2 R22, ask R8
     def test_foreign_headings_and_extra_unsupported_times_never_count_as_success(self):

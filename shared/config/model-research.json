@@ -283,6 +283,47 @@
       "reject": {"actions":["lunes|martes|miércoles|jueves|viernes|sábado|domingo|hoy|mañana|semana"]}
     }
   ],
+  "updates": [
+    {
+      "language": "en", "scenario": "repeated-update", "title": "Greenhouse",
+      "people": ["June", "Ian"], "summary": "", "tasks": [],
+      "lines": [
+        "June (0:03): What's the final count?",
+        "Ian (0:09): The greenhouse holds 42 seedlings.",
+        "June (0:17): That's 42 altogether, right?",
+        "Ian (0:26): Yes, 42 in the greenhouse. We used the new trays.",
+        "June (0:47): It would be nice to label them one day.",
+        "Ian (1:12): No changes for now. The count remains 42."
+      ],
+      "expect": {"summary": ["\\b42\\b|forty.two", "seedling|plant"]}, "reject": {}
+    },
+    {
+      "language": "ru", "scenario": "repeated-update", "title": "Теплица",
+      "people": ["Ирина", "Егор"], "summary": "", "tasks": [],
+      "lines": [
+        "Ирина (0:12): Сколько получилось в итоге?",
+        "Егор (0:18): В теплице 37 саженцев.",
+        "Ирина (0:29): То есть всего 37?",
+        "Егор (0:46): Да, все 37 саженцев уже в новых лотках.",
+        "Ирина (1:04): Хорошо бы их как-нибудь подписать.",
+        "Егор (1:25): Пока ничего не меняем. В теплице всё так же 37 саженцев."
+      ],
+      "expect": {"summary": ["\\b37\\b|тридцать семь", "сажен|растен"]}, "reject": {}
+    },
+    {
+      "language": "es", "scenario": "repeated-update", "title": "Invernadero",
+      "people": ["Inés", "Saúl"], "summary": "", "tasks": [],
+      "lines": [
+        "Inés (0:04): ¿Cuántas plantas hay al final?",
+        "Saúl (0:12): Hay 28 plantas en el invernadero.",
+        "Inés (0:27): ¿Son 28 en total?",
+        "Saúl (0:38): Sí, las 28 plantas están en las bandejas nuevas.",
+        "Inés (1:01): Estaría bien ponerles etiquetas algún día.",
+        "Saúl (1:23): Por ahora no cambiamos nada. Sigue habiendo 28 plantas."
+      ],
+      "expect": {"summary": ["\\b28\\b|veintiocho", "planta"]}, "reject": {}
+    }
+  ],
   "scenarios": [
     {
       "language": "en",

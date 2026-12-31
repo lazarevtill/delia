@@ -125,7 +125,12 @@ general summary and action list instructions. Scoring rejects unsupported transc
 - `commitments` checks 18 task lists. A pending question, completed work or a withdrawn promise should
   leave no tasks. The same promise repeated in speech, typed notes and a summary should appear once, with
   the time of the spoken commitment. Additional written tasks need a separate line even for the same owner.
-- `all` runs the union, 105 requests per round.
+- `summaries` asks for 18 meeting summaries. Three are shared with `standard`. The others cover
+  typed tasks, mixed sources, a declined or reassigned task and a repeated update in each language.
+  Aim for a single supporting time per spoken point. Lists of times can crowd out the answer on long calls.
+  Flag grouped or consecutive times and a spoken meeting without a single stand-alone transcript time.
+  Inspect each citation against the actual line and check the meaning, order and completeness by hand.
+- `all` runs the union, 120 requests per round.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed
