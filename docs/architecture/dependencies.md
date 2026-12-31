@@ -129,6 +129,16 @@ The complete dependency closure is locked with wheel SHA-256 values in `shared/c
 |---|---|---|---|
 | FFmpeg | 9.0.2 | Decodes the pinned public corpus inputs to mono 16 kHz PCM16 for `tools/meetings-fetch.sh`. The version and each platform's build and arguments are recorded in `shared/config/meetings.json`; every rebuilt WAV must match its platform's exact SHA-256. [Upstream](https://ffmpeg.org/download.html) lists 9.0.2, released 2026-09-18, as the latest stable release; it meets the 14-day rule, and `n9.0.2` was still the newest release tag on 2026-11-06. On the Mac it comes from Homebrew. On Windows it is gyan.dev's `ffmpeg-9.0.2-essentials_build.zip` from the GyanD/codexffmpeg GitHub release 9.0.2, published 2026-09-20: 114,768,076 bytes, SHA-256 `60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba`, the digest GitHub publishes. The tool reports the local converter version and rejects differing output bytes. | 2026-11-06 |
 
+## Local model trials
+
+The [local comparison](../development/hardware-tests.md#local-model-comparison) uses the Python standard library and
+the same pinned llama.cpp runtime as the app. Its baseline is the Gemma 4 E4B file from `shared/config/models.json`.
+For smaller and larger comparisons, `shared/config/models-research.json` pins Google's Apache-2.0 QAT q4_0 GGUF
+weights by revision, size and SHA-256. Checked against the publisher on 2026-12-31, the revisions are
+[Gemma 4 E2B IT](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93)
+and [Gemma 4 12B IT](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/tree/29d097773436b69ff9feafd636ab4cf873786537).
+Both are optional developer downloads and stay outside app packages.
+
 ## Pin boundaries
 
 Cargo dependencies use exact `=x.y.z` versions; npm direct dependencies use exact versions. The local deepmerge override is a file dependency. Transitive resolutions are recorded in both lockfiles, not independently chosen by the direct-version rule. Mac DeliaKit selects FluidAudio with `exact: "0.18.2"` and only the `Diarizer` trait; `Package.resolved` locks revision `e396cf780c4abf8e395087467c0585d3b0d17f68`. DeliaCore and DeliaNet have no package dependency. The app links six local products: DeliaCore, DeliaStore, DeliaAudio, DeliaSpeech, DeliaNotes and DeliaNet, and so FluidAudio, which Xcode builds without its traits, and the sherpa-onnx static libraries. The bench and `DeliaFluidDiarizer` remain unlinked by the app.

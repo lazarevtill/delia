@@ -1,0 +1,20 @@
+[
+  {
+    "name": "gemma-4-e2b-it/gemma-4-E2B_q4_0-it.gguf",
+    "url": "https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/675cff42a74c774d6cb76f76d8eacb49b48c9b93/gemma-4-E2B_q4_0-it.gguf",
+    "size": 3349516256,
+    "sha256": "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634",
+    "license": "Apache-2.0",
+    "origin": "Google Gemma 4 E2B IT, official QAT q4_0, https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf",
+    "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]
+  },
+  {
+    "name": "gemma-4-12b-it/gemma-4-12b-it-qat-q4_0.gguf",
+    "url": "https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf",
+    "size": 6975879296,
+    "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+    "license": "Apache-2.0",
+    "origin": "Google Gemma 4 12B IT, official QAT q4_0, https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf",
+    "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]
+  }
+]

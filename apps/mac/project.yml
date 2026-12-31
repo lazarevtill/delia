@@ -20,6 +20,7 @@ targets:
       - path: App
       # Shared data straight from shared/, never copied (Mac design 2).
       - path: ../../shared/config
+        excludes: [model-research.json, models-research.json]
         group: Shared
         buildPhase: resources
       - path: ../../shared/brand/tray/delia-tray-solid-18.png

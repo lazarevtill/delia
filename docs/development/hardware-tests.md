@@ -65,6 +65,47 @@ On the Mac the accuracy tests are Swift Testing tests enabled only with `DELIA_H
 
 The playback tests use the default output, while capture prefers the communications output. Both must resolve to the intended device. Temporary recordings can remain if a test panics before cleanup. The multipart test uses 60 s parts in its body; its ignore message says 30 s. These are test assertions and prerequisites, not results from a current hardware run.
 
+## Local model comparison
+
+`tools/model-research.py` runs a finite set of local trials on demand. It uses Delia's pinned llama.cpp server and
+synthetic English, Russian and Spanish meetings from `shared/config/model-research.json`. It never opens a note,
+reads the user's settings, contacts a model provider or changes the app. The download step below needs a connection.
+Allow room for each selected file and the server's full context in memory. Run the trials on an otherwise idle host.
+
+On the Mac, prepare the [server](../operations/build.md#mac) and run from the checkout root. On Windows or Linux use
+the matching build's `llama` directory with its executable and libraries. Use `python` on Windows.
+
+```sh
+models="$PWD/_prive/model-trials"
+mkdir -p "$models"
+python3 tools/delia.py models gemma-4-e4b-it --dir "$models" --manifest shared/config/models.json
+python3 tools/delia.py models gemma-4-e2b-it --dir "$models" --manifest shared/config/models-research.json
+python3 -I tools/model-research.py --server-dir apps/mac/Vendor/llama --models "$models" \
+  --set gemma-4-e4b-it --set gemma-4-e2b-it --profile shipped --profile compact \
+  --suite all --rounds 2 > "$models/comparison.json"
+```
+
+To include the larger candidate, fetch `gemma-4-12b-it` from the research manifest and add that set to the command.
+The tool verifies the size and SHA-256 of every selected weight and server file before starting. Each set and profile
+gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
+and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
+the two. `evidence` and `grounded` try alternative prompts for questions across calls.
+
+- `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript
+  in each language, 15 requests per round.
+- `questions` runs those six questions and nine questions over pairs of related calls. Each pair offers a saved
+  summary of one call and the transcript of the other. A correct answer cites the right call, quotes the transcript
+  time only when applicable and never treats an unrelated count as a price.
+- `all` runs the union, 24 requests per round.
+
+The UTF-8 report includes artifact and study hashes, every reply and failed check, counts by language and task,
+server startup and request times. RSS sampled after replies on Mac and Linux can miss peaks and device allocations.
+A failed trial records a failure and the tool continues with the remaining combinations, then exits nonzero.
+A missed content check is a measurement. Read the replies, including passing ones. The checks look for particular
+facts and formatting and can miss errors or reject good paraphrases. Before changing a shipping model, compare
+repeated runs on the same hardware, check long calls and supported languages, and review memory use, download
+size, redistribution terms and each platform's runtime. There is no automatic selection or background job.
+
 ## Windows sleep and wake
 
 A sleep in the middle of a call ([Recording and transcription](../specs/recording.md) R38, R39) needs a real sleep, which no test and no agent starts: the owner runs it by hand. On a Modern Standby PC, where `powercfg /a` lists "Standby (S0 Low Power Idle)", the sleep is Modern Standby; on another PC it is S3. Use the normal Delia with Parakeet installed, on AC power, with nothing else playing, and write what each step shows, with the PC's sleep state, in `_prive/capture/windows-sleep.md`. A and B below are the elapsed times the window or the tray menu shows; the silence check reads a WAV of the note's folder, `%LOCALAPPDATA%\cloud.lazarev.delia\notes\<id>\`, with this command, where `<from>` and `<to>` are seconds on the recording:

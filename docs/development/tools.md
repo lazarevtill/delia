@@ -21,6 +21,9 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py outline <doc>` | Prints the `#`, `##` and `###` headings of one doc, in order, so a reader can pick a section without opening the file. |
 | `python tools/delia.py note-handoff <note.json> <new-local.json> --line ID` | Development-only selected structured export; exact terminal preview and digest confirmation. See Local note handoff below. |
 
+For on-demand comparisons of local models using pinned weights and synthetic calls, see
+[Local model comparison](hardware-tests.md#local-model-comparison).
+
 ## Local note handoff (development tool)
 
 `tools/delialib/note_handoff.py` creates a reviewed JSON-only projection from one

@@ -1,0 +1,187 @@
+"""Local model trials use pinned files, product prompts and synthetic calls only."""
+import hashlib
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("model_research", ROOT / "tools/model-research.py")
+bench = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(bench)
+
+
+class ModelResearch(unittest.TestCase):
+    # spec: summary R28. A server failure must leave earlier measurements and later trials available.
+    def test_an_incompatible_profile_does_not_erase_the_working_one_or_rank_as_a_success(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=1, suite="all",
+                               profile=["shipped", "compact", "greedy"])
+        results = [{"passed": 19, "total": 24, "wallSeconds": 21}, ValueError("model did not load"),
+                   {"passed": 20, "total": 24, "wallSeconds": 25}]
+        with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
+                patch.object(bench, "threads", return_value=2), patch.object(bench, "trial", side_effect=results), \
+                patch.object(bench.sys, "stderr"):
+            report = bench.run_trials(args)
+        self.assertEqual(report["suite"], "all")
+        self.assertEqual([t["profile"] for t in report["trials"]], args.profile)
+        self.assertEqual(report["trials"][0]["passed"], 19)
+        self.assertIn("failure", report["trials"][1])
+        self.assertNotIn("passed", report["trials"][1])
+        self.assertEqual(report["trials"][2]["passed"], 20)
+
+    # spec: ask R1 R6 R8
+    def test_questions_suite_distinguishes_the_two_calls_and_keeps_the_summary_only_call_private(self):
+        cases = list(bench.requests({}, "questions"))
+        self.assertEqual(len(cases), 15)
+        for language in ("en", "ru", "es"):
+            group = [(case, task, user) for case, task, _, user in cases if case["language"] == language]
+            self.assertEqual(len(group), 5)
+            for _, _, user in group:
+                self.assertIn("Call 1:", user)
+                self.assertEqual(user.count("Transcript:"), 1)
+            pair = {task: (case, user) for case, task, user in group if "Call 2:" in user}
+            self.assertEqual(set(pair), {"question", "unknown", "fromSummary"})
+            self.assertIn("Summary:", pair["question"][1].split("Call 2:")[0])
+            self.assertIn("Transcript:", pair["question"][1].split("Call 2:")[1])
+        self.assertEqual(len(list(bench.requests({}, "all"))), 24)
+
+    # spec: ask R8
+    def test_answers_must_cite_the_right_call_and_quote_the_right_time(self):
+        case = next(case for case, task, _, user in bench.requests({}, "questions")
+                    if case["language"] == "en" and "Call 2:" in user and task == "question")
+        def check(task, answer):
+            return bench.misses(case, task, answer, "stop")
+        self.assertFalse(check("question", "They chose the library (6:05) [2]."))
+        self.assertTrue(check("question", "They chose the library (6:05) [1]."))
+        self.assertTrue(check("question", "They chose the library (0:45) [2]."))
+        self.assertFalse(check("fromSummary", "The room holds 42 people [1]."))
+        self.assertTrue(check("fromSummary", "The room holds 42 people (6:05) [1]."))
+        self.assertTrue(check("fromSummary", "The room holds 42 people [2]."))
+        self.assertFalse(check("unknown", "No budget appears in either call."))
+        self.assertTrue(check("unknown", "There's no stated limit, only 42."))
+
+    # spec: summary R2 R28 R30, ask R8
+    def test_trial_set_covers_all_languages_and_the_actual_prompts(self):
+        calls = list(bench.requests())
+        config = bench.config("summary")
+        self.assertEqual(len(calls), 15)
+        for lang in ("en", "ru", "es"):
+            group = {task: (system, user) for case, task, system, user in calls if case["language"] == lang}
+            self.assertEqual(set(group), {"summary", "actions", "title", "question", "unknown"})
+            self.assertTrue(group["summary"][0].startswith(config["prompt"]["system"] + "\n\n"))
+            self.assertIn(config["prompt"]["followUps"][0]["instructions"], group["actions"][0])
+            self.assertIn(config["title"]["languages"][lang], group["title"][0])
+            self.assertEqual(group["question"][0], bench.config("ask")["sourcesSystem"])
+            self.assertIn("Transcript:\n", group["question"][1])
+            self.assertNotIn("Transcript:", group["title"][1])
+            self.assertLess(len(group["summary"][1]), config["onThisPc"]["maxRequestChars"])
+
+    # spec: summary R27 R28, ask R8
+    def test_missing_facts_wrong_sources_invented_money_and_cut_answers_fail(self):
+        case = next(bench.requests())[0]
+        def check(task, text, finish="stop"):
+            return bench.misses(case, task, text, finish)
+        self.assertFalse(check("title", "Harbor pilot planning"))
+        self.assertTrue(check("title", "Harbor pilot " * 6))
+        self.assertTrue(check("title", "Harbor pilot", "length"))
+        self.assertFalse(check("question", "Nora by Thursday (2:40) [1]."))
+        self.assertTrue(check("question", "Nora by Thursday (2:40) [2]."))
+        self.assertTrue(check("question", "Sam and Nora by Thursday (2:40) [1]."))
+        self.assertFalse(check("unknown", "No amount was given."))
+        self.assertTrue(check("unknown", "No more than $800 was approved."))
+        self.assertTrue(check("unknown", "No more than 800 was approved."))
+        self.assertTrue(check("unknown", ""))
+        self.assertFalse(check("unknown", "No budget appears in these notes [1]."))
+        self.assertTrue(check("question", "Nora by Thursday (2:40) [1]. Also (1:20) [2]."))
+        self.assertTrue(check("question", "Nora by Thursday [1]. The time is (2:40)."))
+        self.assertTrue(check("title", '"Harbor pilot planning"'))
+        self.assertTrue(check("actions", "Nora tests the form Thursday. Sam sends invitations Friday."))
+        self.assertFalse(check("actions", "- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"))
+
+    # spec: summary R28 R30
+    def test_shipped_and_trial_weights_have_immutable_independent_pins(self):
+        models = bench.candidates()
+        self.assertEqual(models[bench.shipped()]["name"], bench.config("llama-server")["run"]["model"])
+        shipped = {v["name"] for v in bench.config("models")}
+        for item in bench.config("models-research"):
+            self.assertNotIn(item["name"], shipped)
+            self.assertRegex(item["url"], r"^https://huggingface\.co/google/[^/]+/resolve/[a-f0-9]{40}/[^/]+\.gguf$")
+            self.assertRegex(item["sha256"], r"^[a-f0-9]{64}$")
+            self.assertEqual(item, models[item["name"].split("/")[0]])
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "file.gguf"
+            file.write_bytes(b"model")
+            expected = {"sha256": hashlib.sha256(b"model").hexdigest(), "size": 5}
+            bench.verify(file, expected)
+            for other in (b"short", b"longer"):
+                file.write_bytes(other)
+                with self.assertRaises(ValueError):
+                    bench.verify(file, expected)
+
+    # spec: summary R28
+    def test_trial_follows_platform_launch_and_the_compact_profile_keeps_the_context(self):
+        run = bench.config("llama-server-mac")["run"]
+        plain = bench.arguments(run, 5678, "/fake model", 4, {})
+        self.assertEqual(plain[plain.index("--host") + 1], "127.0.0.1")
+        self.assertEqual(plain[plain.index("-m") + 1], "/fake model")
+        self.assertIn("--offline", plain)
+        self.assertIn("--no-ui", plain)
+        self.assertNotIn("{threads}", plain)
+        compact = bench.arguments(run, 5678, "/fake model", 4, {"cache": "q8_0"})
+        self.assertEqual(compact[compact.index("-c") + 1], plain[plain.index("-c") + 1])
+        self.assertIn("q8_0", compact)
+        for flag in ("--offline", "--no-ui"):
+            with self.assertRaises(ValueError):
+                bench.arguments(dict(run, arguments=[a for a in run["arguments"] if a != flag]), 1, "m", 1, {})
+
+    # spec: summary R28
+    def test_probe_failure_stops_our_server_even_if_shutdown_stalls(self):
+        with patch.object(bench.subprocess, "Popen") as start, patch.object(bench, "probe", side_effect=ValueError("refused")):
+            process = start.return_value
+            process.poll.return_value = None
+            process.wait.side_effect = [bench.subprocess.TimeoutExpired(["llama-server"], 1), 1]
+            with self.assertRaisesRegex(ValueError, "refused"):
+                with bench.server(Path("/test/llama-server"), bench.config("llama-server-mac")["run"], Path("m"), 1, {}):
+                    self.fail("failed probe must not send a prompt")
+            process.terminate.assert_called_once()
+            process.kill.assert_called_once()
+            self.assertEqual(process.wait.call_count, 2)
+
+    # spec: summary R28
+    def test_each_platform_can_shut_down_and_uses_an_isolated_local_session(self):
+        import os
+        for spec in ("llama-server", "llama-server-mac"):
+            with self.subTest(spec=spec), patch.object(bench.subprocess, "Popen") as start, patch.object(bench, "probe"):
+                process = start.return_value
+                process.poll.return_value = None
+                with patch.dict(os.environ, {"LLAMA_ARG_THREADS": "13"}):
+                    with bench.server(Path("/test/llama-server"), bench.config(spec)["run"], Path("m"), 1, {}):
+                        pass
+                process.terminate.assert_called_once()
+                process.wait.assert_called_once()
+                options = start.call_args.kwargs
+                self.assertFalse("LLAMA_ARG_THREADS" in options["env"])
+                self.assertTrue(bool(options["env"].get("LLAMA_API_KEY")))
+
+    # spec: summary R28
+    def test_never_follows_redirects_or_sends_the_identity_of_a_caller(self):
+        with patch.object(bench.http.client, "HTTPConnection") as http:
+            response = http.return_value.getresponse.return_value
+            response.status = 307
+            with self.assertRaises(ValueError):
+                bench.post(55432, "system", "synthetic", {}, bench.secrets.token_hex(32))
+            self.assertEqual(http.call_count, 1)
+            self.assertEqual(http.call_args.args[:2], ("127.0.0.1", 55432))
+            request = http.return_value.request.call_args
+            self.assertEqual(request.args[:2], ("POST", "/v1/chat/completions"))
+            body = json.loads(request.kwargs["body"])
+            self.assertEqual(set(body), {"model", "messages"})
+            self.assertEqual(body["messages"][1]["content"], "synthetic")
+            http.return_value.close.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

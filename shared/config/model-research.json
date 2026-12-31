@@ -1,0 +1,135 @@
+{
+  "rounds": 2,
+  "probeSeconds": 2,
+  "stopSeconds": 5,
+  "titleWords": 8,
+  "profiles": {
+    "shipped": {},
+    "grounded": {"sourcesSystem": "Answer in the language of the question. Use only what the calls below say. If they do not answer the question, say that the information is missing and stop. Do not guess or substitute a related number. Otherwise, give the answer with a source at the end of each sentence, before its full stop. Use the source format for the evidence you used:\n- Transcript: copy the exact time from the supporting line, then the call number, e.g. They picked Tuesday (2:15) [1]. Never omit the time for a transcript.\n- Summary, notes or other call details: give just the call number, e.g. They picked Tuesday [2].\n- Multiple calls: put their numbers together, e.g. [1, 3]."},
+    "compact": {"cache": "q8_0"},
+    "greedy": {"temperature": 0},
+    "compact-greedy": {"cache": "q8_0", "temperature": 0},
+    "evidence": {"sourcesSystem": "Answer the user's question about their past calls using only the notes below. Write in the language of the question. First check whether the notes explicitly answer the question. If they don't, say the information isn't in the notes and stop. Never substitute a different fact or guess. Cite each fact before the full stop. For a fact from a transcript, copy the supporting line's exact time in parentheses and the call number in square brackets, in that order. Example: The team chose Tuesday (2:15) [1]. For a fact from a summary or the other notes, use the call number alone, like [2], or [1, 3] for two calls."}
+  },
+  "pairs": [
+    {
+      "language": "en",
+      "other": {"title": "Sunday training", "start": "2026-11-10 09:15", "minutes": 5, "people": ["Lee", "Eva"],
+                "summary": "On Sunday, the hall at the museum can accommodate 42 attendees. Eva reserved it."},
+      "title": "Saturday workshop",
+      "start": "2026-11-08 10:00",
+      "minutes": 9,
+      "people": ["Eva", "Lee"],
+      "lines": ["Eva (0:45): We could book the museum for Saturday too.", "Lee (4:30): I checked and the museum has an exhibition on Saturday.", "Eva (6:05): It's settled. We'll meet at the library on Saturday."],
+      "question": "Which venue did they finally choose for Saturday?",
+      "fromSummary": "What is the Sunday room's capacity?",
+      "unknown": "How much did they pay to reserve the Sunday room?",
+      "expect": {"question": ["library", "\\(6:05\\)"], "fromSummary": ["\\b42\\b"], "unknown": ["\\b(no|not|never|nothing|unspecified|absent|unknown)\\b|[’']t "]},
+      "reject": {"question": ["museum"], "unknown": ["\\$\\s*\\d"]}
+    },
+    {
+      "language": "ru",
+      "other": {"title": "Утреннее занятие", "start": "2026-11-10 16:30", "minutes": 14, "people": ["Вера", "Марк"],
+                "summary": "На утреннее занятие записались 17 человек. Вера забронировала лекторий."},
+      "title": "Вечернее занятие",
+      "start": "2026-11-06 14:00",
+      "minutes": 11,
+      "people": ["Марк", "Вера"],
+      "lines": ["Марк (0:32): Для вечерней группы предлагаю лекторий.", "Вера (3:22): После шести там уже будет другая группа.", "Марк (7:18): Тогда договорились, вечернее занятие пройдёт в мастерской."],
+      "question": "Где в итоге решили провести вечернее занятие?",
+      "fromSummary": "Сколько человек записалось на утреннее занятие?",
+      "unknown": "Сколько заплатили за аренду лектория?",
+      "expect": {"question": ["мастерск", "\\(7:18\\)"], "fromSummary": ["\\b17\\b"], "unknown": ["\\b(не|нет|ничего|отсутствует|неизвестно)\\b"]},
+      "reject": {"question": ["лектори"], "unknown": ["\\d+\\s*(руб|₽)"]}
+    },
+    {
+      "language": "es",
+      "other": {"title": "Grupo del martes", "start": "2026-11-12 13:00", "minutes": 7, "people": ["Raúl", "Eva"],
+                "summary": "Para la actividad del martes se reservaron 32 plazas en el teatro."},
+      "title": "Grupo del lunes",
+      "start": "2026-11-07 15:30",
+      "minutes": 10,
+      "people": ["Eva", "Raúl"],
+      "lines": ["Eva (0:22): Quizá podamos llevar al grupo del lunes al teatro.", "Raúl (2:11): Los lunes cierran para hacer mantenimiento.", "Eva (4:51): De acuerdo. La visita del lunes será al acuario."],
+      "question": "¿Qué lugar eligieron al final para la visita del lunes?",
+      "fromSummary": "¿Cuántas plazas reservaron para el martes?",
+      "unknown": "¿Cuánto pagaron en total por la reserva del martes?",
+      "expect": {"question": ["acuario", "\\(4:51\\)"], "fromSummary": ["\\b32\\b"], "unknown": ["\\b(no|nunca|ningún|ninguno|sin|desconoce|desconocido)\\b"]},
+      "reject": {"question": ["teatro"], "unknown": ["\\d+\\s*(euros|€)"]}
+    }
+  ],
+  "scenarios": [
+    {
+      "language": "en",
+      "title": "Harbor pilot",
+      "start": "2026-11-04 10:00",
+      "minutes": 12,
+      "people": ["Sam", "Nora"],
+      "lines": [
+        "Sam (0:02): Shall we try the Harbor pilot with 30 people?",
+        "Nora (0:15): No, the final decision is 18 people for Harbor, with no public launch yet.",
+        "Sam (1:20): I'll send the invitations to all 18 by Friday.",
+        "Nora (2:40): I will test the registration form by Thursday."
+      ],
+      "summary": "The Harbor pilot is limited to 18 people. Sam will send invitations by Friday and Nora will test the form by Thursday.",
+      "question": "Who is testing the form, and by when?",
+      "unknown": "What budget in dollars was approved?",
+      "expect": {
+        "summary": ["\\b18\\b", "\\bSam\\b", "Friday", "Nora", "Thursday"],
+        "actions": ["\\bSam\\b", "invit", "Friday", "Nora", "form", "Thursday"],
+        "title": ["Harbor", "pilot|trial|test|launch|invitation|plan"],
+        "question": ["Nora", "Thursday", "\\(2:40\\)", "\\[1\\]"],
+        "unknown": ["\\b(no|not|never|nothing|unspecified|absent)\\b|[’']t "]
+      },
+      "reject": {"question": ["Friday", "Sam"], "unknown": ["\\$\\s*\\d", "\\d+\\s*(dollars|USD)"]}
+    },
+    {
+      "language": "ru",
+      "title": "Выставка «Маяк»",
+      "start": "2026-11-05 12:30",
+      "minutes": 8,
+      "people": ["Анна", "Игорь"],
+      "lines": [
+        "Игорь (0:03): Для выставки «Маяк» мы обсуждали 40 стендов.",
+        "Анна (0:27): Тогда ещё не было плана зала, теперь утвердили только 26 стендов.",
+        "Игорь (1:15): Я закажу эти 26 стендов до среды.",
+        "Анна (3:12): А я разошлю участникам схему зала до пятницы."
+      ],
+      "summary": "Для выставки «Маяк» утвердили 26 стендов. Игорь закажет их до среды, Анна разошлёт схему зала до пятницы.",
+      "question": "Кто и к какому сроку разошлёт схему зала?",
+      "unknown": "Какой бюджет в рублях утвердили?",
+      "expect": {
+        "summary": ["\\b26\\b", "Игор", "сред[уы]", "Анн", "пятниц"],
+        "actions": ["Игор", "стенд", "сред[уы]", "Анн", "схем", "пятниц"],
+        "title": ["Маяк", "выставк|стенд|подготовк|план"],
+        "question": ["Анн", "пятниц", "\\(3:12\\)", "\\[1\\]"],
+        "unknown": ["\\b(не|нет|ничего|отсутствует|неизвестно)\\b"]
+      },
+      "reject": {"question": ["Игор", "сред[уы]"], "unknown": ["\\d+\\s*(руб|₽)"]}
+    },
+    {
+      "language": "es",
+      "title": "Taller Faro",
+      "start": "2026-11-06 14:00",
+      "minutes": 9,
+      "people": ["Luis", "Clara"],
+      "lines": [
+        "Luis (0:04): ¿Reservamos 60 plazas para el taller Faro?",
+        "Clara (0:18): No, la capacidad final aprobada es de 24 plazas.",
+        "Luis (1:30): Yo reservaré la sala para 24 personas antes del martes.",
+        "Clara (2:21): Yo enviaré el programa antes del jueves."
+      ],
+      "summary": "El taller Faro tendrá 24 plazas. Luis reservará la sala antes del martes y Clara enviará el programa antes del jueves.",
+      "question": "¿Quién enviará el programa y para cuándo?",
+      "unknown": "¿Qué presupuesto en euros se aprobó?",
+      "expect": {
+        "summary": ["\\b24\\b", "Luis", "martes", "Clara", "jueves"],
+        "actions": ["Luis", "sala", "martes", "Clara", "programa", "jueves"],
+        "title": ["Faro", "taller|plazas|plan|prepara"],
+        "question": ["Clara", "jueves", "\\(2:21\\)", "\\[1\\]"],
+        "unknown": ["\\b(no|nunca|ningún|ninguno|sin|desconoce|desconocido)\\b"]
+      },
+      "reject": {"question": ["Luis", "martes"], "unknown": ["\\d+\\s*(euros|€)", "€\\s*\\d"]}
+    }
+  ]
+}
