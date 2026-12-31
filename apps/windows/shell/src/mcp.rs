@@ -256,7 +256,8 @@ pub async fn mcp_connect(
                 .map_err(|e| e.to_string())?
                 .map_err(|e| s::error_unexpected(&e.to_string()))?
                 {
-                    Some(program) => program,
+                    Some(program) if is_program(&program) => program,
+                    Some(_) => return Ok(Connected::NotFound),
                     None => return Ok(Connected::Cancelled),
                 }
             } else {
@@ -768,6 +769,14 @@ fn registered(scheme: &str) -> bool {
 #[cfg(target_os = "linux")]
 fn run(program: &Path, arguments: &[String]) -> Connected {
     let mut command = Command::new(program);
+    // A desktop launcher may not see the user's runtime manager. Let an env shebang find the
+    // runtime beside the chosen program, without changing Delia's own search path.
+    if let Some(folder) = program.parent().filter(|p| p.is_absolute()) {
+        let folders = std::iter::once(folder.to_path_buf()).chain(search_folders());
+        if let Ok(path) = std::env::join_paths(folders) {
+            command.env("PATH", path);
+        }
+    }
     command
         .args(arguments)
         .stdin(Stdio::null())
@@ -813,6 +822,25 @@ mod tests {
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    // spec: mcp R1. A user-picked CLI may use an interpreter installed alongside it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_picked_cli_finds_its_sibling_runtime() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("delia picked cli {}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let client = folder.join("test-client");
+        let runtime = folder.join("delia-test-runtime");
+        std::fs::write(&client, "#!/usr/bin/env delia-test-runtime\n").unwrap();
+        std::fs::write(&runtime, "#!/bin/sh\ntest \"$2\" = add\n").unwrap();
+        for file in [&client, &runtime] {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let outcome = super::run(&client, &["add".into()]);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(outcome, super::Connected::Added);
+    }
 
     // spec: mcp R1
     #[cfg(target_os = "linux")]

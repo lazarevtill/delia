@@ -217,3 +217,37 @@ test("a failed retry clears the previous success in that row", async () => {
     assert.match(state.error ?? "", /unavailable/);
   }
 });
+
+// spec: mcp R1
+test("turning access off never hides a removal the client already made", async () => {
+  for (const afterOff of [false, true]) {
+    const { state, row, io, actions } = assistants();
+    await actions.refresh();
+    io.connect = async () => "failed";
+    await actions.connect(row);
+    let confirm!: (result: Connected) => void;
+    const removal = new Promise<Connected>((resolve) => { confirm = resolve; });
+    const started = new Promise<void>((resolve) => {
+      io.connect = async () => { resolve(); return removal; };
+    });
+    const pending = actions.connect(row, false, true);
+    await started;
+    if (afterOff) await actions.change(false);
+    confirm("removed");
+    await pending;
+    if (!afterOff) await actions.change(false);
+    assert.equal(state.on, false);
+    assert.equal(state.outcomes[row.id], "removed");
+  }
+});
+
+// spec: mcp R1
+test("a repeat action leaves the confirmed access status in place", async () => {
+  const { state, row, actions } = assistants();
+  await actions.refresh();
+  await actions.change(true);
+  const pending = actions.copy(row);
+  assert.equal(state.saving, 0);
+  await pending;
+  assert.equal(state.on, true);
+});

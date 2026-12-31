@@ -115,7 +115,10 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
     async (on) => {
       await io.save(on);
       if (!on) {
-        state.outcomes = {};
+        // Revocation stops access. It cannot undo a removal the client has already confirmed.
+        for (const id of Object.keys(state.outcomes)) {
+          if (state.outcomes[id] !== "removed") delete state.outcomes[id];
+        }
         chosen.clear();
       }
     },
@@ -127,11 +130,12 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
     if (on && !state.helperReady) return false;
     if (!on) revocation++;
     state.error = null;
-    state.saving++;
+    const changing = !state.known || state.on !== on || state.saving > 0;
+    if (changing) state.saving++;
     try {
       return await saved.change(on);
     } finally {
-      state.saving--;
+      if (changing) state.saving--;
     }
   }
 
@@ -141,12 +145,17 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
     if (replace && (row.kind !== "command" || state.outcomes[id] !== "failed")) return;
     const token = revocation;
     const pick = choose || (replace && chosen.has(id));
-    // Cancellation keeps the picker's guidance. A retry must never inherit an earlier success.
-    if (!choose || state.outcomes[id] !== "notFound") delete state.outcomes[id];
+    const previous = state.outcomes[id];
+    const keep = previous === "notFound" || previous === "failed" || previous === "removed" || previous === "slow";
+    if (!keep) delete state.outcomes[id];
     state.running[id] = replace ? "replace" : choose ? "choose" : "connect";
     try {
       if (!(await change(true)) || token !== revocation || !state.helperReady || !state.on) return;
       const result = await io.connect(id, pick, replace);
+      if (result === "removed") {
+        state.outcomes[id] = result;
+        return;
+      }
       if (token !== revocation || result === "cancelled") return;
       if (pick) chosen.add(id);
       else chosen.delete(id);
@@ -164,10 +173,12 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
     const token = revocation;
     // The clipboard turn starts at the click, so a later copy anywhere wins (note R27).
     const current = io.clipboardTurn();
-    delete state.outcomes[row.id];
     state.running[row.id] = "copy";
     try {
-      if (!(await change(true)) || token !== revocation || !current() || !state.helperReady || !state.on) return;
+      if (!(await change(true)) || token !== revocation || !current() || !state.helperReady || !state.on) {
+        if (token === revocation && state.outcomes[row.id] !== "removed") delete state.outcomes[row.id];
+        return;
+      }
       await io.write(text);
       if (token === revocation && current()) state.outcomes[row.id] = entry ? "copiedEntry" : "copied";
     } catch {

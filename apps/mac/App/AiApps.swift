@@ -179,8 +179,9 @@ func aiAppName(_ id: String) -> String {
     @ObservationIgnored private var revocation = 0
     /// The switch could not be saved.
     private(set) var notSaved = false
-    /// The program chosen with Choose…, by row, while Delia runs, and the `PATH` the last Connect's shell gave.
+    /// Reuse a successful choice. A failed add's program belongs only to an explicit Replace.
     @ObservationIgnored private var chosen: [String: URL] = [:]
+    @ObservationIgnored private var failedProgram: [String: URL] = [:]
     @ObservationIgnored private var shellPath: String?
 
     /// `launch` is the launch's arguments: a check launch holds every outside step, also those `outside` sets first, as a
@@ -231,15 +232,18 @@ func aiAppName(_ id: String) -> String {
         do {
             try await settings.update { $0.mcpServer = on }
             notSaved = false
-            if !on { outcomes.removeAll() }
-        } catch { appLog.error("settings-save-failed"); notSaved = true }
+            if !on {
+                outcomes = outcomes.filter { $0.value == .removed }
+                chosen.removeAll(); failedProgram.removeAll()
+            }
+        } catch { saveFailed() }
     }
 
     // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
     // An ordinary Connect never removes a working entry. Only an explicit Replace after an add failed may do that.
     @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
         guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
-              !replace || (client.kind == .command && client.before != nil && outcomes[id] == .failed) else { return Task {} }
+              !replace || (client.kind == .command && client.before != nil && outcomes[id] == .failed && failedProgram[id] != nil) else { return Task {} }
         running.insert(id)
         let saving = quitWaits(), token = revocation
         return Task {
@@ -250,11 +254,14 @@ func aiAppName(_ id: String) -> String {
                 outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
                 return
             }
-            if chosen[id] == nil {
+            let previous = replace ? failedProgram[id] : chosen[id]
+            if previous == nil {
                 shellPath = await loginPath()
                 guard token == revocation else { return }
             }
-            guard let program = chosen[id] ?? find(client.program) else { outcomes[id] = .notFound; return }
+            guard let program = previous ?? find(client.program), isProgram(program) else {
+                chosen[id] = nil; failedProgram[id] = nil; outcomes[id] = .notFound; return
+            }
             await install(client, program, token: token, replace: replace)
         }
     }
@@ -268,11 +275,14 @@ func aiAppName(_ id: String) -> String {
             defer { running.remove(id) }
             guard token == revocation, checkHelper() else { saving.finish(); return }
             choosing += 1
-            let picked = await choose(S.mcpNotFound(aiAppName(id)))
+            let name = aiAppName(id)
+            let picked = await choose(outcomes[id] == .notFound ? S.mcpNotFound(name) : S.mcpChooseLabel(name))
             choosing -= 1
             guard let program = picked, token == revocation else { saving.finish(); return }
-            chosen[id] = program; outcomes[id] = nil
+            chosen[id] = nil; failedProgram[id] = nil; outcomes[id] = nil
             guard await turnOn(saving, token) else { return }
+            guard isProgram(program) else { outcomes[id] = .notFound; return }
+            chosen[id] = program
             await install(client, program, token: token, replace: false)
         }
     }
@@ -300,16 +310,23 @@ func aiAppName(_ id: String) -> String {
     private func turnOn(_ saving: AsyncStream<Never>.Continuation, _ token: Int) async -> Bool {
         defer { saving.finish() }
         guard token == revocation, checkHelper() else { return false }
-        if on && helperReads() { return true }
+        if on && helperReads() { notSaved = false; return true }
         do {
             try await settings.update { if token == revocation { $0.mcpServer = true } }
             guard token == revocation else { return false }
-            notSaved = !helperReads()
-            return !notSaved
-        } catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+            guard helperReads() else { saveFailed(); return false }
+            notSaved = false
+            return true
+        } catch { if token == revocation { saveFailed() }; return false }
+    }
+    private func saveFailed() {
+        appLog.error("settings-save-failed")
+        notSaved = true
+        announce(S.mcpNotSaved())
     }
     private func checkHelper() -> Bool {
         helperReady = helperAvailable(helper)
+        if !helperReady { announce(S.mcpHelperMissing()) }
         return helperReady
     }
     /// Quit's wait, taken now and held until the returned end is finished.
@@ -340,14 +357,23 @@ func aiAppName(_ id: String) -> String {
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
         if replace, let before = client.before {
             let removal = await run(program, filled(before), path, home, config.commandSeconds, limit)
-            guard token == revocation else { return }
+            guard token == revocation else {
+                if removal == .ended(0) { outcomes[client.id] = .removed }
+                return
+            }
             guard removal == .ended(0) else {
                 outcomes[client.id] = removal == .timedOut ? .slow : .failed
                 return
             }
+            guard checkHelper() else { outcomes[client.id] = .removed; return }
         }
         let result = await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds, limit)
-        guard token == revocation else { return }
+        guard token == revocation else {
+            if replace && result != .ended(0) { outcomes[client.id] = .removed }
+            return
+        }
+        failedProgram[client.id] = result == .ended(0) ? nil : program
+        if result != .ended(0) { chosen[client.id] = nil }
         outcomes[client.id] = switch result {
         case .ended(0): .added
         case .timedOut: replace ? .removed : .slow

@@ -69,7 +69,7 @@ private struct AiAppRow: View {
             }
             if let message { line(message) }
             if !running {
-                if outcome == .notFound && client.kind == .command {
+                if client.kind == .command && (outcome == .notFound || outcome == .failed || outcome == .slow || outcome == .removed) {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
                         .accessibilityLabel(S.mcpChooseLabel(name))
                 }

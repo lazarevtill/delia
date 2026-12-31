@@ -182,6 +182,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         apps = AiApps(settings: settings, config: config, work: SettingsWork(), launch: [], helperReads: { mcpServerOn(root: data.root) })
         apps.helper = root.appending(path: #"My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#)
         apps.home = root; apps.helperAvailable = { _ in true }
+        apps.announce = { _ in }
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
         apps.open = { [weak self] in self?.opened.append($0); return true }; apps.reveal = { [weak self] in self?.revealed.append($0) }
         apps.copy = { [weak self] in self?.copied.append($0); return true }; apps.choose = { _ in nil }
@@ -720,4 +721,70 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     bench.apps.refresh()
     #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode"])
     #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
+}
+
+// spec: mcp R1. Access may be withdrawn while the client is removing its old entry.
+@MainActor @Test(.timeLimit(.minutes(1))) func interruptedReplacementStillReportsTheRemovedEntry() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let removing = Shared(false), answer = Shared(false), adds = Shared(0)
+    bench.apps.isProgram = { _ in true }
+    bench.apps.run = { _, words, _, _, _, _ in
+        if words.contains("remove") {
+            removing.value = true
+            while !answer.value { await Task.yield() }
+            return .ended(0)
+        }
+        adds.value += 1
+        return .ended(1)
+    }
+    await bench.apps.connect("codex").value
+    let task = bench.apps.connect("codex", replace: true)
+    try await waitUntil { removing.value }
+    await bench.apps.setSwitch(false)
+    answer.value = true
+    await task.value
+    #expect(!bench.apps.on && adds.value == 1 && bench.apps.outcomes["codex"] == .removed)
+    await bench.apps.setSwitch(false)
+    #expect(bench.apps.outcomes["codex"] == .removed)
+}
+
+// spec: mcp R1. A wrong program may be picked again, and an ordinary retry looks for the app anew.
+@MainActor @Test func choosingAgainAfterTheWrongProgramNeverNeedsARelaunch() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let wrong = try bench.program(bench.root, "another-program", "exit 1")
+    bench.apps.choose = { _ in wrong }
+    await bench.apps.chooseProgram("codex").value
+    #expect(bench.apps.outcomes["codex"] == .failed)
+    let good = try bench.program(bench.bin, "codex", "exit 0")
+    await bench.apps.connect("codex").value
+    #expect(bench.apps.outcomes["codex"] == .added)
+    let missing = bench.root.appending(path: "missing")
+    bench.apps.choose = { _ in missing }
+    await bench.apps.chooseProgram("codex").value
+    #expect(bench.apps.outcomes["codex"] == .notFound)
+    bench.apps.choose = { _ in good }
+    await bench.apps.chooseProgram("codex").value
+    #expect(bench.apps.outcomes["codex"] == .added)
+}
+
+// spec: mcp R1. Successful setup supersedes an earlier save failure. VoiceOver hears a new failure.
+@MainActor @Test func stepErrorsAreAnnouncedAndASuccessfulRetryClearsTheFailure() async throws {
+    let fail = Shared(false)
+    let bench = try Bench(write: { data, file in
+        if fail.value { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: file)
+    })
+    defer { bench.remove() }
+    var notices: [String] = []
+    bench.apps.announce = { notices.append($0) }
+    await bench.apps.setSwitch(true)
+    fail.value = true
+    await bench.apps.setSwitch(false)
+    #expect(bench.apps.notSaved && notices == [S.mcpNotSaved()])
+    fail.value = false
+    await bench.apps.connect("cursor").value
+    #expect(!bench.apps.notSaved && bench.apps.outcomes["cursor"] == .finishIn)
+    bench.apps.helperAvailable = { _ in false }
+    await bench.apps.connect("cursor").value
+    #expect(notices.last == S.mcpHelperMissing())
 }

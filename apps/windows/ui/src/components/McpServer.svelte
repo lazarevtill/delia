@@ -16,11 +16,21 @@
 
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { appName, setupMessage } from "../lib/ai-apps.ts";
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
+
+  // When a recovery action goes away, keep the keyboard in its row. Leave a user who moved on alone.
+  async function recover(event: MouseEvent, work: Promise<void>) {
+    const button = event.currentTarget as HTMLButtonElement;
+    const focused = button === document.activeElement;
+    const first = button.closest("li")?.querySelector<HTMLButtonElement>(".row button");
+    await work;
+    await tick();
+    if (focused && !button.isConnected && document.activeElement === document.body) first?.focus();
+  }
 </script>
 
 <label>
@@ -91,28 +101,30 @@
         <div role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
         </div>
-        {#if outcome === "notFound" && row.kind === "command"}
-          <button
-            type="button"
-            aria-label={S.mcpChooseLabel(name)}
-            aria-disabled={!!action}
-            onclick={() => actions.connect(row, true)}>{S.mcpChoose()}</button
-          >
-        {:else if outcome === "failed" && row.kind === "command"}
+        {#if outcome === "failed" && row.kind === "command"}
           <p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>
           <button
             type="button"
             aria-label={S.mcpReplaceLabel(name)}
             aria-describedby={"replace-" + row.id}
             aria-disabled={!!action}
-            onclick={() => actions.connect(row, false, true)}>{S.mcpReplace()}</button
+            onclick={(event) => recover(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
+          >
+        {/if}
+        {#if row.kind === "command" && (outcome === "notFound" || outcome === "failed" || outcome === "slow" || outcome === "removed")}
+          <button
+            type="button"
+            aria-label={S.mcpChooseLabel(name)}
+            aria-describedby={detail}
+            aria-disabled={!!action}
+            onclick={(event) => recover(event, actions.connect(row, true))}>{S.mcpChoose()}</button
           >
         {:else if row.kind === "prompt" && row.entry && outcome}
           <button
             type="button"
             aria-label={S.mcpCopyEntryLabel(name)}
             aria-disabled={!!action}
-            onclick={() => actions.copy(row, true)}>{S.mcpCopyEntry()}</button
+            onclick={(event) => recover(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
           >
         {/if}
       </li>
