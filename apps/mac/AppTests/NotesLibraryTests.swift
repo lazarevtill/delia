@@ -3,6 +3,8 @@ import AppKit
 import DeliaCore
 import DeliaStore
 import Foundation
+import Observation
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -10,6 +12,42 @@ import Testing
 actor AsyncGate { private var opened = false; private var waiters: [CheckedContinuation<Void, Never>] = []
     func wait() async { if opened { return }; await withCheckedContinuation { waiters.append($0) } }
     func open() { opened = true; waiters.forEach { $0.resume() }; waiters.removeAll() } }
+
+// spec: note R7 R17. A menu that is not open must not read all the chosen notes for each row on screen.
+@MainActor @Test func closedRowMenusDoNotObserveTheWholeSelection() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    for ms in 1...3 {
+        _ = try await store.create(startMs: Int64(ms), title: "call", startLocal: "2026-11-11 10:00", status: .ready)
+    }
+    await library.reload()
+    library.listShows(["3", "2", "1"]); library.chosen = ["3", "2"]
+    let row = try #require(library.rows.first), invalid = Mutex(false)
+    withObservationTracking {
+        _ = Text(row.header.title).noteActions(row, library: library)
+    } onChange: { invalid.withLock { $0 = true } }
+    library.chosen = ["3", "1"]
+    #expect(!invalid.withLock { $0 })
+    #expect(library.trashTargets(row).map(\.id) == ["3", "1"])
+    #expect(library.trashTargets(library.rows[1]).map(\.id) == ["2"])
+}
+
+// spec: note R7. Reappearing with the same visible notes leaves the selection and its observers alone.
+@MainActor @Test func aListThatKeepsTheSelectionDoesNotPublishItAgain() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    library.listShows(["2", "1"]); library.chosen = ["2"]
+    let invalid = Mutex(false)
+    withObservationTracking { _ = library.chosen } onChange: { invalid.withLock { $0 = true } }
+    library.listShows(["1", "2"])
+    library.listShows(["2", "3"])
+    #expect(!invalid.withLock { $0 })
+    library.listShows(["3"])
+    #expect(invalid.withLock { $0 })
+    #expect(library.chosen.isEmpty)
+}
 
 // spec: note R7 R17, search R2
 @MainActor @Test func simultaneousStartsAndBulkUndoKeepTheListingOrder() async throws {

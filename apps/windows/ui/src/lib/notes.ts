@@ -265,12 +265,17 @@ export function canTrash(note: { status: NoteFile["status"] } | null): boolean {
  * in `notes`, the list as it is shown at the click, not deleted with it, else the one before, else none; none too
  * when the note shown stays. */
 export function afterTrash(notes: readonly { id: string }[], ids: readonly string[], shown: string | null): string | null {
+  if (shown === null || !ids.includes(shown)) return null;
   const at = notes.findIndex((n) => n.id === shown);
-  if (at < 0 || !ids.includes(notes[at].id)) {
-    return null;
+  if (at < 0) return null;
+  const removed = new Set(ids);
+  for (let i = at + 1; i < notes.length; i++) {
+    if (!removed.has(notes[i].id)) return notes[i].id;
   }
-  const kept = (n: { id: string }) => !ids.includes(n.id);
-  return notes.slice(at + 1).find(kept)?.id ?? notes.slice(0, at).reverse().find(kept)?.id ?? null;
+  for (let i = at - 1; i >= 0; i--) {
+    if (!removed.has(notes[i].id)) return notes[i].id;
+  }
+  return null;
 }
 
 /** Note R7: the rows Shift chooses, from the first of `from` that is listed to `to`, in the list's order, both

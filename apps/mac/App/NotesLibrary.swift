@@ -65,9 +65,18 @@ import Observation
     /// The notes the Notes list shows, as its search and filters leave them: only these can be chosen (note R7).
     private(set) var listShown: Set<String> = []
     /// The Notes list shows `ids`: a chosen note it no longer shows leaves the choice at once (note R7).
-    func listShows(_ ids: [String]) { listShown = Set(ids); chosen.formIntersection(listShown) }
+    func listShows(_ ids: [String]) {
+        let visible = Set(ids)
+        if listShown != visible { listShown = visible }
+        if !chosen.isSubset(of: visible) { chosen.formIntersection(visible) }
+    }
     /// The chosen notes the list shows, in its order: what the bar and File → Move to Trash take (note R7).
-    var chosenRows: [ListedNote] { rows.filter { chosen.contains($0.id) && listShown.contains($0.id) } }
+    var chosenRows: [ListedNote] {
+        let picked = chosen
+        guard !picked.isEmpty else { return [] }
+        let visible = listShown
+        return rows.filter { picked.contains($0.id) && visible.contains($0.id) }
+    }
     /// What a row's Move to Trash takes: the notes chosen, when the row is one of them, else its note (note R7).
     func trashTargets(_ row: ListedNote) -> [ListedNote] { chosen.contains(row.id) ? chosenRows : [row] }
     /// Notes moved to the Trash in this launch: a save of one that lands after its move never brings its row back.

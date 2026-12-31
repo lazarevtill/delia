@@ -377,6 +377,20 @@ test("a note goes to the Recycle Bin unless it records or is transcribed, and th
   assert.equal(afterTrash(list, ["4", "3", "2", "1"], "2"), null, "all of them");
 });
 
+// spec: note R7 R17. Count reads rather than timing the machine.
+test("deleting a large selection finds the nearest survivor without rescanning the selection for each row", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ id: String(i) }));
+  let reads = 0;
+  const ids = new Proxy(rows.slice(1).map((r) => r.id), {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assert.equal(afterTrash(rows, ids, "400"), "0");
+  assert.ok(reads <= 2 * ids.length, `read ${reads} IDs for ${ids.length} selected rows`);
+});
+
 // spec: note R7
 test("Shift chooses the rows between two, in the list's order", () => {
   const list = [{ id: "4" }, { id: "3" }, { id: "2" }, { id: "1" }];

@@ -118,8 +118,8 @@
     const shown = new Set(listed.map((n) => n.id));
     chosen = untrack(() => chosen.filter((id) => shown.has(id)));
   });
-  const picked = $derived(listed.filter((n) => chosen.includes(n.id)));
-  const pickedIds = $derived(new Set(picked.map((n) => n.id)));
+  const pickedIds = $derived(new Set(chosen));
+  const picked = $derived(pickedIds.size ? listed.filter((n) => pickedIds.has(n.id)) : []);
   const count = $derived(S.notesSelectionCount(String(picked.length)));
   // The list is one Tab stop, as a Windows list is: the row the focus was on last, else the note shown, else the first.
   let focusedRow = $state<string | null>(null);
@@ -168,7 +168,8 @@
   function remove(notes: readonly NoteListItem[], from: string) {
     const ids = notes.map((n) => n.id);
     const next = afterTrash(listed, ids, from);
-    chosen = chosen.filter((id) => !ids.includes(id));
+    const removed = new Set(ids);
+    chosen = chosen.filter((id) => !removed.has(id));
     choosing &&= chosen.length > 0;
     ondelete(ids);
     if (next !== null) {
