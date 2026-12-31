@@ -16,6 +16,16 @@ class DesktopUI(unittest.TestCase):
         self.assertEqual(ui.binaries(True), ui.APP / "target/debug")
         self.assertEqual(ui.binaries(False), ui.ROOT / "_prive/linux/target/debug")
 
+    # spec: mcp R1
+    def test_feedback_in_a_paragraph_can_have_text_but_no_accessible_name(self):
+        unnamed, paragraph = Mock(), Mock()
+        unnamed.get_text_iface.return_value = None
+        paragraph.get_text_iface.return_value.get_text.return_value = "Paste here."
+        items = [(unnamed, "Unrelated"), (paragraph, "")]
+        self.assertTrue(ui.has_text(items, "Unrelated"))
+        self.assertTrue(ui.has_text(items, "Paste here."))
+        self.assertFalse(ui.has_text(items, "Paste"))
+
     # spec: setup R7 R13 R18, summary R30, mcp R1
     def test_only_the_platform_check_and_assistant_invitation_are_left(self):
         with tempfile.TemporaryDirectory() as folder:

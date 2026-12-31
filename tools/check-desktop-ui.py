@@ -62,6 +62,18 @@ def webview2(app, step):
                     "-AppProcessId", str(app.pid), "-Step", step], check=True, timeout=190)
 
 
+def has_text(items, expected):
+    """WebKitGTK exposes some paragraphs as AT-SPI Text with an empty accessible name."""
+    if any(name == expected for _, name in items):
+        return True
+    for node, name in items:
+        if not name:
+            text = node.get_text_iface()
+            if text and text.get_text(0, -1) == expected:
+                return True
+    return False
+
+
 def webkitgtk(app, step):
     """Invoke Delia's own accessible actions on the private session bus."""
     import gi
@@ -123,9 +135,9 @@ def webkitgtk(app, step):
     if step == "copy":
         def feedback(items):
             error = label("mcp.copy-failed").replace("{0}", label("mcp.app.other"))
-            if any(name == error for _, name in items):
+            if has_text(items, error):
                 raise RuntimeError("WebKitGTK refused the setup copy")
-            return any(name == label("mcp.paste-other") for _, name in items)
+            return has_text(items, label("mcp.paste-other"))
 
         button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
         if not button.get_action_iface().do_action(0):
