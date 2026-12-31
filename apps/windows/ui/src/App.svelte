@@ -113,6 +113,9 @@
   const busy = $derived(activity(list.notes, progress, steps));
   // Recording R46: the recording, named at the sidebar's foot on every page but the one showing its note.
   const recordingFoot = $derived(recordingElsewhere(status, page, notesListAlone() ? null : (shownDetail?.id ?? null)));
+  // An elapsed-time update changes the button, but only a new recording or a new list needs a title lookup.
+  const recordingId = $derived(status.recording);
+  const recordingTitle = $derived(recordingId === null ? undefined : list.notes.find((note) => note.id === recordingId)?.title);
   // Setup R20: microphone access is off in Windows' privacy settings, as the last check found it.
   let micDenied = $state(false);
 
@@ -519,10 +522,12 @@
       type="button"
       class="recording"
       class:paused={status.paused}
-      title={[text, list.notes.find((n) => n.id === id)?.title].filter(Boolean).join("\n")}
+      title={recordingTitle ? text + "\n" + recordingTitle : text}
+      aria-describedby={recordingTitle ? "recording-note-title" : undefined}
       onclick={() => openNote(id)}
     >
       <span class="dot" aria-hidden="true"></span>{text}
+      {#if recordingTitle}<span id="recording-note-title" hidden>{recordingTitle}</span>{/if}
     </button>
   {/if}
   <!-- Note R24: at the pane's foot, opening the note it names; not a live region, so no stage is read out by itself. -->
