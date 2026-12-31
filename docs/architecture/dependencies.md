@@ -139,7 +139,10 @@ For smaller and larger comparisons, `shared/config/models-research.json` pins Go
 weights by revision, size and SHA-256. Checked against the publisher on 2026-12-31, the revisions are
 [Gemma 4 E2B IT](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93)
 and [Gemma 4 12B IT](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/tree/29d097773436b69ff9feafd636ab4cf873786537).
-Both are optional developer downloads and stay outside app packages.
+Two other Apache-2.0 instruction models test whether a smaller download or a different model family improves
+the answers. The manifest also pins Mistral AI's [Ministral 3 3B Instruct 2512](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/tree/eb599d408350ea2bb60452cb86be7c7b2fc28227)
+and [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) in [ggml.org's GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/tree/8d43d974efc48399cb58957ad49c8b26bf5a109c).
+Both use Q4_K_M, checked on 2026-12-31. All research downloads are optional and stay outside app packages.
 
 ## Pin boundaries
 

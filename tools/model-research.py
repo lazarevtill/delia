@@ -129,7 +129,7 @@ def requests(profile=None, suite="standard"):
     ask = config("ask")
     names = ask["labels"]
     system = profile.get("sourcesSystem", ask["sourcesSystem"])
-    for case in STUDY["scenarios"]:
+    for case in STUDY["scenarios"] if suite != "followups" else ():
         if suite != "questions":
             yield from writing_requests(case, profile)
         if suite != "writing":
@@ -142,6 +142,9 @@ def requests(profile=None, suite="standard"):
                 blocks = "\n\n".join(call_block(call, i, names) for i, call in enumerate(calls, 1))
                 for task in ("question", "fromSummary", "unknown"):
                     yield dict(case, transcriptCall=position), task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
+    if suite in ("followups", "all"):
+        for case in STUDY["followups"]:
+            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
 
 
 def unsupported_time(case, text):
@@ -177,7 +180,11 @@ def source_problems(case, task, text):
 def writing_problems(case, task, text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
-    if not items or (task == "actions" and len(items) != len(lines)):
+    if task == "actions" and not case["tasks"]:
+        if len(lines) != 1 or re.search(r"^[-*#•]|[.!?…]\s+\S|\d|\[", text):
+            yield "format: expected one sentence without a list"
+        return
+    if len(items) != len(case["tasks"]) or (task == "actions" and len(items) != len(lines)):
         yield "format: expected task list"
     foreign = {h for lang, words in STUDY["headings"].items() if lang != case["language"] for h in words}
     headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
@@ -187,8 +194,10 @@ def writing_problems(case, task, text):
         matching = [item for item in items if all(re.search(word, item, re.I) for word in action["words"])]
         if not matching:
             yield "content: missing task, owner or deadline for " + action["words"][0]
-        elif not any("(" + action["time"] + ")" in item for item in matching):
+        elif not any(re.findall(r"\(((?:\d+:)?\d+:\d\d)\)", item) == [action["time"]] for item in matching):
             yield "citation: missing task time for " + action["words"][0]
+    if case.get("scenario") == "undated" and re.search(r"\d", re.sub(r"\((?:\d+:)?\d+:\d\d\)", "", text)):
+        yield "content: date without support"
     if unsupported_time(case, text):
         yield "citation: unsupported time"
 
@@ -337,6 +346,7 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                     text = (response["message"]["content"] or "").strip()
                     errors = misses(case, task, text, response["finish_reason"])
                     answers.append({"round": index + 1, "language": case["language"], "task": task,
+                                    "scenario": case.get("scenario", "pair" if "other" in case else "single"),
                                     "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
                                     "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
                                     "tokens": data["usage"]["completion_tokens"], "text": text})
@@ -416,7 +426,7 @@ def main():
     parser.add_argument("--set", action="append", choices=sorted(candidates()), help="Repeat to compare, default is Delia's current model")
     parser.add_argument("--profile", action="append", choices=sorted(STUDY["profiles"]), help="Repeat to compare, default is shipped")
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
-    parser.add_argument("--suite", choices=("standard", "writing", "questions", "all"), default="standard")
+    parser.add_argument("--suite", choices=("standard", "writing", "questions", "followups", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

@@ -85,7 +85,9 @@ python3 -I tools/model-research.py --server-dir apps/mac/Vendor/llama --models "
   --suite all --rounds 2 --output "$models/comparison.json"
 ```
 
-To include the larger candidate, fetch `gemma-4-12b-it` from the research manifest and add that set to the command.
+To include other candidates, fetch `gemma-4-12b-it`, `ministral-3-3b` or `qwen-3.5-4b` from the research manifest
+and add each set to the command. The 12B model exhausted the available memory budget in a 16 GB M1 test with
+the full context even with the compact cache. Run that trial on a host with more available memory.
 The tool verifies the size and SHA-256 of every selected weight and server file before starting. Each set and profile
 gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
@@ -101,7 +103,10 @@ general summary and action list instructions. Scoring rejects unsupported transc
   the right call, quotes the transcript time only when applicable and never treats an unrelated count as a price.
   The study measures answer generation given a set of calls. Search ranking and the single-note Ask prompt have
   their own tests.
-- `all` runs the union, 33 requests per round.
+- `followups` checks nine more task lists. A declined offer should produce one sentence explaining that the
+  meeting has no tasks. A reassigned job should give only the final owner, deadline and time, even after an hour.
+  Tasks without dates should stay undated. The report names each scenario.
+- `all` runs the union, 42 requests per round.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed

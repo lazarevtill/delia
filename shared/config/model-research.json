@@ -73,6 +73,107 @@
       "reject": {"unknown": ["\\d+\\s*(euros|€)"]}
     }
   ],
+  "followups": [
+    {
+      "language": "en",
+      "scenario": "declined",
+      "title": "Picnic transport",
+      "people": ["Jo","Kit"],
+      "lines": ["Jo (0:31): Should I book a van?","Kit (1:10): No, the picnic is off. Please don't book anything."],
+      "summary": "They cancelled the picnic. Jo won't book the van.",
+      "tasks": [],
+      "expect": {"actions":["\\b(?:no|none|nothing|not|never|without|didn['’]t)\\b","task|action|assign|responsibilit|nothing (?:was|to)|agreed"]},
+      "reject": {"actions":["book(?:ed|ing)? (?:the|a) van"]}
+    },
+    {
+      "language": "en",
+      "scenario": "reassigned",
+      "title": "Trail guide",
+      "people": ["Jo","Kit"],
+      "lines": ["Jo (1:02:03): I can check the map by Monday.","Jo (1:02:57): Sorry, I'll be away. I can't check it after all.","Kit (1:03:09): I'll check the map by Tuesday instead."],
+      "summary": "They agreed to check the map. The person responsible changed.",
+      "tasks": [{"time":"1:03:09","words":["\\bKit\\b","map","Tuesday"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["\\bJo\\b|Monday"]}
+    },
+    {
+      "language": "en",
+      "scenario": "undated",
+      "title": "Exhibit poster",
+      "people": ["Bea","Ari"],
+      "lines": ["Bea (1:07): Do we have a poster?","Ari (2:08): Yes, I'll send you the poster."],
+      "summary": "Ari will send Bea the poster.",
+      "tasks": [{"time":"2:08","words":["Ari","poster","send|forward"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|today|tomorrow|next (?:day|week|month)"]}
+    },
+    {
+      "language": "ru",
+      "scenario": "declined",
+      "title": "Печать буклетов",
+      "people": ["Таня","Борис"],
+      "lines": ["Таня (4:16): Может, я закажу буклеты?","Борис (4:32): Нет, мы отменили поездку, ничего заказывать не надо."],
+      "summary": "Поездку отменили, буклеты заказывать не будут.",
+      "tasks": [],
+      "expect": {"actions":["задач|поручен|действ|дел\\b|договор|планов|задани","\\b(не|нет|ничего|никто|без|никаких|отсутств\\w*|некому)\\b"]},
+      "reject": {"actions":[]}
+    },
+    {
+      "language": "ru",
+      "scenario": "reassigned",
+      "title": "Экскурсия",
+      "people": ["Степан","Ольга"],
+      "lines": ["Степан (1:02:45): Я могу заказать билеты до четверга.","Степан (1:03:00): Не получится, я в отпуске, купить их не смогу.","Ольга (1:03:44): Тогда я вместо тебя куплю билеты до пятницы."],
+      "summary": "Поменялись срок покупки билетов и ответственный.",
+      "tasks": [{"time":"1:03:44","words":["Ольг","билет","пятниц"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["Степан|четверг"]}
+    },
+    {
+      "language": "ru",
+      "scenario": "undated",
+      "title": "Схема входа",
+      "people": ["Марина","Вадим"],
+      "lines": ["Марина (1:09): Мы получили новую схему?","Вадим (1:49): Да, я пришлю тебе схему входа."],
+      "summary": "Вадим пришлёт Марине схему.",
+      "tasks": [{"time":"1:49","words":["Вадим","схем","пришл|отправ|высл|присл|разошл|перешл"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["понедельник|вторник|сред[уые]|четверг|пятниц|суббот|воскресен|завтра|сегодня|недел"]}
+    },
+    {
+      "language": "es",
+      "scenario": "declined",
+      "title": "Viaje del coro",
+      "people": ["Sofía","Leo"],
+      "lines": ["Sofía (1:21): ¿Reservo un autobús para el viaje?","Leo (1:38): No, hemos cancelado el viaje. No reserves nada."],
+      "summary": "El viaje queda cancelado y no se hará la reserva.",
+      "tasks": [],
+      "expect": {"actions":["tarea|acci[oó]n|compromiso|encargo|nada|pendiente","\\b(no|ningún|ningun[oa]|nada|sin)\\b"]},
+      "reject": {"actions":[]}
+    },
+    {
+      "language": "es",
+      "scenario": "reassigned",
+      "title": "Plan del curso",
+      "people": ["Rita","Lucas"],
+      "lines": ["Rita (1:04:22): Puedo revisar el calendario para el martes.","Rita (1:05:27): Perdón, no podré hacerlo. Estaré de viaje.","Lucas (1:05:38): Yo revisaré el calendario en tu lugar para el jueves."],
+      "summary": "Cambiaron el plazo y la persona encargada de revisar el calendario.",
+      "tasks": [{"time":"1:05:38","words":["Lucas","calendario","jueves"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["Rita|martes"]}
+    },
+    {
+      "language": "es",
+      "scenario": "undated",
+      "title": "Invitaciones",
+      "people": ["Inés","Juan"],
+      "lines": ["Inés (1:34): ¿Está lista la lista de invitados?","Juan (2:41): Sí, te enviaré la lista de invitados."],
+      "summary": "Juan enviará la lista de invitados a Inés.",
+      "tasks": [{"time":"2:41","words":["Juan","lista","envi|manda|pasa|compart"]}],
+      "expect": {"actions":[]},
+      "reject": {"actions":["lunes|martes|miércoles|jueves|viernes|sábado|domingo|hoy|mañana|semana"]}
+    }
+  ],
   "scenarios": [
     {
       "language": "en",

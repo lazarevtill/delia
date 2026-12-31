@@ -16,5 +16,23 @@
     "license": "Apache-2.0",
     "origin": "Google Gemma 4 12B IT, official QAT q4_0, https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf",
     "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]
+  },
+  {
+    "name": "ministral-3-3b/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "url": "https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/eb599d408350ea2bb60452cb86be7c7b2fc28227/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "size": 2147023008,
+    "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8",
+    "license": "Apache-2.0",
+    "origin": "Mistral AI Ministral 3 3B Instruct 2512, official Q4_K_M, https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+    "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]
+  },
+  {
+    "name": "qwen-3.5-4b/Qwen3.5-4B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf",
+    "size": 3032091584,
+    "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+    "license": "Apache-2.0",
+    "origin": "ggml.org Q4_K_M of https://huggingface.co/Qwen/Qwen3.5-4B, https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF",
+    "allowedRedirectHosts": ["huggingface.co", "*.hf.co"]
   }
 ]

@@ -58,7 +58,7 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 33)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 42)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: ask R8
@@ -108,6 +108,32 @@ class ModelResearch(unittest.TestCase):
         self.assertIn("citation: unsupported time", list(bench.writing_problems(case, "actions", items + " (1:02:40)")))
         self.assertIn("citation: unsupported time", list(bench.source_problems(case, "question",
                       "Nora by Thursday (2:40) [1]. And on Friday (7:45) [1].")))
+
+    # spec: summary R15 R22
+    def test_action_checks_do_not_reward_invented_tasks_or_superseded_plans(self):
+        followups = list(bench.requests({}, "followups"))
+        self.assertEqual(len(followups), 9)
+        for lang in ("en", "ru", "es"):
+            self.assertEqual({c["scenario"] for c, _, _, _ in followups if c["language"] == lang},
+                             {"declined", "reassigned", "undated"})
+        for case, task, system, user in followups:
+            self.assertEqual(task, "actions")
+            self.assertIn(case["summary"], user)
+            self.assertIn(bench.SUMMARY["prompt"]["followUps"][0]["instructions"], system)
+        english = {case["scenario"]: case for case, _, _, _ in followups if case["language"] == "en"}
+        def check(scenario, reply):
+            return bench.misses(english[scenario], "actions", reply, "stop")
+        self.assertFalse(check("declined", "No tasks were agreed."))
+        for reply in ("No.", "- [ ] No tasks.", "No assignments.\nJo booked a van.",
+                      "No tasks (1:10).", "We did not forget to book the van."):
+            self.assertTrue(check("declined", reply), reply)
+        item = "- [ ] Kit will check the map by Tuesday (1:03:09)"
+        self.assertFalse(check("reassigned", item))
+        for bad in (item.replace("Tuesday", "Monday"), item + " and Jo", item + "\n" + item,
+                    item.replace("1:03:09", "3:09"), item + " (1:02:03)"):
+            self.assertTrue(check("reassigned", bad), bad)
+        self.assertFalse(check("undated", "- [ ] Ari sends the poster (2:08)"))
+        self.assertTrue(check("undated", "- [ ] Ari sends the poster by Friday (2:08)"))
 
     # spec: summary R2 R28 R30, ask R8
     def test_trial_set_covers_all_languages_and_the_actual_prompts(self):
@@ -175,7 +201,10 @@ class ModelResearch(unittest.TestCase):
         shipped = {v["name"] for v in bench.config("models")}
         for item in bench.config("models-research"):
             self.assertNotIn(item["name"], shipped)
-            self.assertRegex(item["url"], r"^https://huggingface\.co/google/[^/]+/resolve/[a-f0-9]{40}/[^/]+\.gguf$")
+            self.assertRegex(item["url"], r"^https://huggingface\.co/(google|mistralai|ggml-org)/[^/]+/resolve/[a-f0-9]{40}/[^/]+\.gguf$")
+            self.assertGreater(item["size"], 0)
+            self.assertEqual(item["name"].split("/")[-1], item["url"].split("/")[-1])
+            self.assertEqual(item["allowedRedirectHosts"], ["huggingface.co", "*.hf.co"])
             self.assertRegex(item["sha256"], r"^[a-f0-9]{64}$")
             self.assertEqual(item, models[item["name"].split("/")[0]])
         with tempfile.TemporaryDirectory() as folder:
