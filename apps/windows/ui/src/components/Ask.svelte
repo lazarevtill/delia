@@ -1,10 +1,19 @@
+<script lang="ts" module>
+  import { invoke } from "@tauri-apps/api/core";
+  import { questions } from "../lib/questions.ts";
+
+  // R3, R5: one sequence for every Ask and Brief in this window.
+  const windowNumber = (globalThis as { deliaWindow?: number }).deliaWindow ?? 0;
+  // Give a reloaded page a new starting value even if the window itself stayed open.
+  export const newQuestion = questions(windowNumber, (turn) => invoke<void>("ask_cancel", { turn }), Math.trunc(performance.timeOrigin));
+</script>
+
 <script lang="ts">
   // Ask anything (docs/specs/ask.md R3): a question across the saved calls, the calls it would send, those the question
   // names first (R7), and the host named before the click, and the engine's answer, whose marks open their calls with
   // `onopen` (R8), with Copy; nothing is saved. With `only`, a question about that call alone (R6), whose answer's
   // transcript times show their moment with `ontime` (summary R22).
   import { onMount } from "svelte";
-  import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import config from "../../../../../shared/config/ask.json" with { type: "json" };
   import { clipboardTurn } from "../lib/copy.ts";
@@ -48,7 +57,9 @@
   let plan = $state<AskPlan | null>(null);
   // The question the plan was read for: a click sends only a plan read for the question shown.
   let plannedFor = $state<string | null>(null);
-  let asking = $state(false);
+  let pending = $state.raw<ReturnType<typeof newQuestion> | null>(null);
+  const asking = $derived(pending !== null);
+  let refreshAfter = false;
   // With the question it answers, as the box may hold another by now.
   let answer = $state<(AskAnswer & { question: string }) | null>(null);
   let answered = $state<HTMLElement>();
@@ -75,10 +86,17 @@
     Promise.all([invoke<EnginesView>("summary_engines"), invoke<LocalView>("summary_local").catch(() => null)]),
   );
 
+  // Keep the host and calls the user saw when asking until the request ends.
+  function deferRefresh() {
+    if (asking) refreshAfter = true;
+    return asking;
+  }
+
   async function refresh() {
+    if (deferRefresh()) return;
     try {
       const got = await readEngine();
-      if (got === null) {
+      if (got === null || deferRefresh()) {
         return;
       }
       const [engines, download] = got;
@@ -95,12 +113,13 @@
       }
       const asked = question;
       const next = await readPlan();
-      if (next !== null) {
+      if (next !== null && !deferRefresh()) {
         plan = next;
         plannedFor = asked;
         planError = null;
       }
     } catch (e) {
+      if (deferRefresh()) return;
       plan = null;
       planError = String(e);
     }
@@ -158,6 +177,26 @@
   // R3: the calls for the question just typed are still being read, so there is nothing to send yet.
   const planning = $derived(!blank && plan !== null && plannedFor !== question);
 
+  // R6: the changes already being saved at the click have to succeed before the call can go.
+  async function saved(id: string) {
+    const edits = editsSaved(id);
+    if (!(await myNotes.saved(id))) throw S.notesMyNotesUnsaved();
+    if (!(await peopleQueue.saved(id))) throw S.peopleUnsaved();
+    if (!(await edits)) throw S.noteChangeFailed();
+  }
+
+  async function cancel() {
+    const run = pending;
+    pending = null;
+    box?.focus();
+    void refresh();
+    try {
+      await run?.cancel();
+    } catch (e) {
+      if (!pending) sendError = String(e);
+    }
+  }
+
   // R3: only the calls named for the question shown go; a plan not read for it yet is read first and nothing is sent.
   async function send() {
     if (asking || blank || plan === null || plan.taken === 0) {
@@ -168,33 +207,31 @@
       await refresh();
       return;
     }
-    asking = true;
+    const run = newQuestion();
+    pending = run;
+    refreshAfter = false;
     sendError = null;
     // What the click names is what goes, and only there, whichever call, plan or engine there is once the saves end.
     const asked = { question, calls: plan.calls.map((c) => c.id), only, endpoint, withoutTranscript: plan.withoutTranscript };
     try {
-      // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
-      // changes (note R18 to R20) go first.
-      if (asked.only !== undefined) {
-        const edits = editsSaved(asked.only); // as they are at the click
-        if (!(await myNotes.saved(asked.only))) {
-          throw S.notesMyNotesUnsaved();
-        }
-        if (!(await peopleQueue.saved(asked.only))) {
-          throw S.peopleUnsaved();
-        }
-        if (!(await edits)) {
-          throw S.noteChangeFailed();
-        }
+      const got = await run.send(asked.only === undefined ? null : saved(asked.only), (turn) =>
+        invoke<AskAnswer>("ask_send", { ...asked, turn }),
+      );
+      // The previous answer stays through a Cancel or a failure.
+      if (got && pending === run) {
+        answer = { ...got, question: asked.question.trim() };
+        copied = false;
       }
-      // The answer before stays until this one comes: it is saved nowhere, and this one may fail.
-      answer = { ...(await invoke<AskAnswer>("ask_send", asked)), question: asked.question.trim() };
-      copied = false;
     } catch (e) {
-      sendError = String(e);
-      void refresh();
+      if (pending === run) {
+        sendError = String(e);
+        refreshAfter = true;
+      }
     } finally {
-      asking = false;
+      if (pending === run) {
+        pending = null;
+        if (refreshAfter) void refresh();
+      }
     }
   }
 
@@ -248,6 +285,8 @@
       listen("summary-local-changed", () => void refresh()),
     ];
     return () => {
+      void pending?.cancel().catch(() => {});
+      pending = null;
       clearTimeout(timer);
       for (const stop of stops) {
         void stop.then((unlisten) => unlisten());
@@ -290,7 +329,10 @@
       </button>
     </div>
     {#if asking}
-      <p class="detail">{S.askAsking()}</p>
+      <div class="answer-actions">
+        <p class="detail">{S.askAsking()}</p>
+        <button class="cancel-ask" type="button" onclick={cancel}>{S.summaryCancel()}</button>
+      </div>
     {:else if planning && !only}
       <p class="detail" role="status">{S.askPlanning()}</p>
     {/if}

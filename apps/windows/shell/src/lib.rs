@@ -178,6 +178,7 @@ pub fn run() {
             calendar::calendar_cancel,
             calendar::calendar_disconnect,
             ask::ask_send,
+            ask::ask_cancel,
             ask::brief_plan,
             ask::brief_send,
             mcp::mcp_get,
@@ -232,6 +233,7 @@ pub fn run() {
                 // close, by the close button or by Quit, moves nothing.
                 if let Some(state) = window.try_state::<MainWindow>() {
                     state.windows.close_began();
+                    ask::window_gone(state.windows.last());
                 }
                 keep_closed(window);
                 destroy_after(window, close_save_wait());
@@ -247,6 +249,7 @@ pub fn run() {
                 let number = window
                     .try_state::<MainWindow>()
                     .map_or(0, |state| state.windows.last());
+                ask::window_gone(number);
                 shortcuts::window_gone(window.app_handle(), number);
                 if window
                     .try_state::<MainWindow>()
@@ -465,6 +468,11 @@ impl WindowNumbers {
     /// The close of the window made last began, by its close button or by Quit, which closes it.
     fn close_began(&self) {
         self.closing.fetch_max(self.last(), Ordering::SeqCst);
+    }
+
+    /// Ask R3: only a click from the current window, before its close began.
+    fn open(&self, window: u64) -> bool {
+        self.last() == window && window > self.closing.load(Ordering::SeqCst)
     }
 
     /// Note R17: whether the page of window `window` may still move a note to the Recycle Bin: not once that window's
@@ -824,6 +832,8 @@ mod tests {
         );
         let second = windows.made();
         assert_eq!(windows.last(), second);
+        assert!(!windows.open(0) && !windows.open(first) && !windows.open(second + 1));
+        assert!(windows.open(second));
         assert!(windows.trash_allowed(second), "the window made again");
         assert!(
             !windows.trash_allowed(first),

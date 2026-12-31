@@ -4,6 +4,7 @@
 //! click and asked to be cited by their numbers (R8); and the brief before a calendar meeting (R5), a question about the
 //! earlier calls with its people.
 
+use crate::local_engine::RunMark;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
@@ -18,10 +19,9 @@ use delia_core::summary::Line;
 use delia_store::meeting_file::MeetingFile;
 use delia_store::notes::Peeked;
 use serde::{Deserialize, Serialize};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,8 +61,103 @@ static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         .expect("shared/config/ask.json is valid; a test reads it")
 });
 
-/// R3: one question at a time.
-static ASKING: AtomicBool = AtomicBool::new(false);
+/// R3: one question at a time. The window and click numbers carry no call content.
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Turn {
+    window: u64,
+    number: u64,
+}
+
+#[derive(Default)]
+struct Questions {
+    latest: Option<Turn>,
+    active: Option<(Turn, RunMark)>,
+}
+
+impl Questions {
+    fn begin(&mut self, turn: Turn, open: bool) -> Result<RunMark, String> {
+        if !open || self.latest.is_some_and(|last| turn <= last) {
+            return Err(s::ask_error_changed());
+        }
+        if self.active.is_some() {
+            return Err(s::ask_error_running());
+        }
+        self.latest = Some(turn);
+        let run = RunMark::new(false);
+        self.active = Some((turn, run.clone()));
+        Ok(run)
+    }
+
+    fn finish(&mut self, turn: Turn) -> Option<RunMark> {
+        // Cancel and Send run on different workers. Remember a Cancel even when it got here first.
+        self.latest = self.latest.max(Some(turn));
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(asking, _)| *asking == turn)
+        {
+            self.active.take().map(|(_, run)| run)
+        } else {
+            None
+        }
+    }
+}
+
+// One owner for each admitted question. Only its own answer can release it.
+static ASKING: LazyLock<Mutex<Questions>> = LazyLock::new(Mutex::default);
+
+struct Asking {
+    turn: Turn,
+    run: RunMark,
+}
+
+fn open(app: &AppHandle, turn: Turn) -> bool {
+    app.try_state::<crate::MainWindow>()
+        .is_some_and(|state| state.windows.open(turn.window))
+}
+
+impl Asking {
+    fn begin(app: &AppHandle, turn: Turn) -> Result<Self, String> {
+        let run = ASKING.lock().unwrap().begin(turn, open(app, turn))?;
+        Ok(Self { turn, run })
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        ASKING.lock().unwrap().finish(self.turn);
+    }
+}
+
+/// Close the connection outside the lock. Only the run holding the program's one slot can end it.
+fn stop(run: Option<RunMark>) {
+    if let Some(run) = run {
+        run.cancel.stop();
+        crate::local_engine::end_for(run.ticket);
+    }
+}
+
+/// R3 R5 R6: Cancel or the page going away. Late messages cannot stop a different window or click.
+#[tauri::command(async)]
+pub fn ask_cancel(app: AppHandle, turn: Turn) {
+    let mut questions = ASKING.lock().unwrap();
+    if open(&app, turn) {
+        let run = questions.finish(turn);
+        drop(questions);
+        stop(run);
+    }
+}
+
+/// The window can close before the page's last message reaches the shell.
+pub(crate) fn window_gone(window: u64) {
+    let run = {
+        let mut questions = ASKING.lock().unwrap();
+        let turn = questions.active.as_ref().map(|(turn, _)| *turn);
+        turn.filter(|t| t.window == window)
+            .and_then(|t| questions.finish(t))
+    };
+    stop(run);
+}
 
 /// R3: what the page names before the click: the calls that go and how many that had something to say stay out.
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -381,7 +476,10 @@ pub fn ask_plan(
 /// R3, R4, R6: sends the question and the calls that fit to the chosen engine, and gives its answer; nothing is saved.
 /// The request is built here and sent on a blocking thread, as it may wait for its answer up to `requestSeconds`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ask_send(
+    app: AppHandle,
+    turn: Turn,
     state: State<'_, NotesState>,
     question: String,
     calls: Vec<String>,
@@ -389,16 +487,15 @@ pub async fn ask_send(
     without_transcript: bool,
     endpoint: Option<String>,
 ) -> Result<AskAnswer, String> {
-    if ASKING.swap(true, Ordering::SeqCst) {
-        return Err(s::ask_error_running());
-    }
+    let asking = Asking::begin(&app, turn)?;
     let ids = asked_ids(&state, &question, only.as_deref());
     // R8: a question across calls asks for its sources; one about one call has no other call to tell apart.
     let (system, scope) = match only {
         Some(_) => (&CONFIG.system, Scope::One { without_transcript }),
         None => (&CONFIG.sources_system, Scope::Across),
     };
-    let answer = send(
+    send(
+        asking.run.clone(),
         &state,
         system,
         &question,
@@ -408,9 +505,7 @@ pub async fn ask_send(
         scope,
         endpoint.as_deref(),
     )
-    .await;
-    ASKING.store(false, Ordering::SeqCst);
-    answer
+    .await
 }
 
 /// R5: the question of the brief for the calendar meeting `event`, as Home or with `page` the Meetings page's read of
@@ -480,18 +575,18 @@ pub fn brief_plan(
 #[tauri::command]
 pub async fn brief_send(
     app: AppHandle,
+    turn: Turn,
     state: State<'_, NotesState>,
     event: String,
     page: Option<u64>,
     calls: Vec<String>,
     endpoint: Option<String>,
 ) -> Result<AskAnswer, String> {
-    if ASKING.swap(true, Ordering::SeqCst) {
-        return Err(s::ask_error_running());
-    }
-    let answer = match brief_of(&app, &state, &event, page) {
+    let asking = Asking::begin(&app, turn)?;
+    match brief_of(&app, &state, &event, page) {
         Ok((question, ids)) => {
             send(
+                asking.run.clone(),
                 &state,
                 &CONFIG.system,
                 &question,
@@ -504,14 +599,13 @@ pub async fn brief_send(
             .await
         }
         Err(words) => Err(words),
-    };
-    ASKING.store(false, Ordering::SeqCst);
-    answer
+    }
 }
 
 /// R3: sends only where the page said the request goes, `endpoint` as `summary_engines` gave it.
 #[allow(clippy::too_many_arguments)]
 async fn send(
+    run: RunMark,
     state: &NotesState,
     system: &'static str,
     question: &str,
@@ -533,20 +627,30 @@ async fn send(
         scope,
     )?;
     let text = tauri::async_runtime::spawn_blocking(move || {
-        let began = Instant::now();
-        let key = engine
-            .key_using(summary::read_key)
-            .map_err(|_| s::summary_key_unavailable())?;
-        match summary::ask(&engine, key.as_ref(), system, &asked.user) {
-            Ok(text) => {
-                log("a question was answered", &[("duration", &began.elapsed())]);
-                Ok(text)
+        let cancel = run.cancel.clone();
+        crate::local_engine::as_run(run, || {
+            if cancel.stopped() {
+                return Err(s::ask_error_changed());
             }
-            Err((code, words)) => {
-                log("a question failed", &[("code", &code)]);
-                Err(words)
+            let began = Instant::now();
+            let key = engine
+                .key_using(summary::read_key)
+                .map_err(|_| s::summary_key_unavailable())?;
+            let result = summary::ask(&engine, key.as_ref(), system, &asked.user);
+            if cancel.stopped() {
+                return Err(s::ask_error_changed());
             }
-        }
+            match result {
+                Ok(text) => {
+                    log("a question was answered", &[("duration", &began.elapsed())]);
+                    Ok(text)
+                }
+                Err((code, words)) => {
+                    log("a question failed", &[("code", &code)]);
+                    Err(words)
+                }
+            }
+        })
     })
     .await
     .map_err(|e| s::error_unexpected(&e.to_string()))??;
@@ -862,6 +966,97 @@ Ship on Friday."
         );
     }
 
+    // spec: ask R3 R5 R6
+    #[test]
+    fn only_the_current_page_can_ask_and_a_late_stop_never_ends_the_next_question() {
+        use super::{Questions, Turn};
+        let mut questions = Questions::default();
+        let first = Turn {
+            window: 1,
+            number: 1,
+        };
+        let other = Turn {
+            window: 1,
+            number: 2,
+        };
+        let newest = Turn {
+            window: 2,
+            number: 1,
+        };
+        assert!(questions.begin(first, false).is_err(), "already closing");
+        let run = questions.begin(first, true).unwrap();
+        assert!(questions.begin(other, true).is_err(), "one at a time");
+        let stopped = questions.finish(first).unwrap();
+        stopped.cancel.stop();
+        assert!(run.cancel.stopped());
+        assert!(questions.begin(first, true).is_err(), "no repeat");
+        let next = questions.begin(newest, true).unwrap();
+        assert!(questions.finish(first).is_none(), "late answer or Cancel");
+        assert!(!next.cancel.stopped());
+        assert_eq!(questions.finish(newest).unwrap().ticket, next.ticket);
+    }
+
+    // spec: ask R3 R5
+    #[test]
+    fn a_cancel_that_reaches_the_shell_before_the_send_prevents_it() {
+        use super::{Questions, Turn};
+        let mut questions = Questions::default();
+        let turn = Turn {
+            window: 3,
+            number: 7,
+        };
+        assert!(questions.finish(turn).is_none());
+        assert!(questions.begin(turn, true).is_err());
+        assert!(questions.begin(Turn { number: 8, ..turn }, true).is_ok());
+    }
+
+    // spec: ask R3 R5, summary R8. No operating system key or external server is involved.
+    #[test]
+    fn a_question_stops_waiting_for_the_provider_and_a_new_request_works() {
+        use crate::summary_auto::testing::{SUMMARY, app, fake, serial};
+        use crate::summary_run::Host;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let _serial = serial();
+        let provider = fake("-");
+        let (host, _, root) = app(
+            "ask-cancel",
+            &provider.url,
+            &[("Release", "2026-11-25 10:01", 1)],
+        );
+        let (engine, _) = super::chosen(host.notes_state()).unwrap();
+        let run = crate::local_engine::RunMark::new(false);
+        let cancel = run.cancel.clone();
+        let (finished, result) = mpsc::channel();
+        *provider.hold.lock().unwrap() = Some("summary");
+        let worker = std::thread::spawn(move || {
+            crate::local_engine::as_run(run, || {
+                let answer = crate::summary::ask(&engine, None, "system", "When?");
+                finished.send(answer.is_err()).unwrap();
+            });
+            assert!(crate::local_engine::requests().is_none());
+            engine
+        });
+        provider.next();
+        cancel.stop();
+        let stopped = result.recv_timeout(Duration::from_secs(5));
+        *provider.hold.lock().unwrap() = None;
+        provider.release.send(()).unwrap();
+        let engine = worker.join().unwrap();
+        assert_eq!(
+            stopped,
+            Ok(true),
+            "the worker ended before the provider replied"
+        );
+        assert_eq!(
+            crate::summary::ask(&engine, None, "system", "What day?").unwrap(),
+            SUMMARY
+        );
+        drop(host);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     // spec: ask R3 R5
     #[test]
     fn a_question_goes_only_where_the_page_named() {
@@ -878,6 +1073,7 @@ Ship on Friday."
         let shown = super::chosen(state).unwrap().0.endpoint();
         crate::summary::edit_engine(&host, "custom", &chosen.url, "model").unwrap();
         let refused = tauri::async_runtime::block_on(super::send(
+            crate::local_engine::RunMark::new(false),
             state,
             "system",
             "When?",

@@ -20,6 +20,7 @@
     sendsLine,
     whereLine,
   } from "../lib/summary.ts";
+  import { newQuestion } from "./Ask.svelte";
   import Markdown from "./Markdown.svelte";
   import SummaryLocal from "./SummaryLocal.svelte";
 
@@ -45,7 +46,9 @@
   let briefError = $state<string | null>(null);
   // Why the plan cannot be read, kept apart, so a plan read again never hides a refused Send.
   let planError = $state<string | null>(null);
-  let sending = $state(false);
+  let pending = $state.raw<ReturnType<typeof newQuestion> | null>(null);
+  let sendButton = $state<HTMLButtonElement>();
+  const sending = $derived(pending !== null);
   let copied = $state(false);
 
   // Summary R29, R30: the engine and On this PC's download, read by `planBrief` and on each of the download's changes;
@@ -164,25 +167,32 @@
     if (sending || plan === null || plan.taken === 0) {
       return;
     }
-    sending = true;
+    const run = newQuestion();
+    pending = run;
     briefError = null;
+    const asked = { event: id, page: read, calls: plan.calls.map((c) => c.id), endpoint: engine?.endpoint ?? null };
     try {
-      const got = await invoke<AskAnswer>("brief_send", {
-        event: id,
-        page: read,
-        calls: plan.calls.map((c) => c.id),
-        endpoint: engine?.endpoint ?? null,
-      });
-      if (open) {
-        answer = got;
-      }
+      const got = await run.send(null, (turn) => invoke<AskAnswer>("brief_send", { ...asked, turn }));
+      if (got && pending === run) answer = got;
     } catch (e) {
-      if (open) {
+      if (pending === run) {
         briefError = String(e);
         void planBrief();
       }
     } finally {
-      sending = false;
+      if (pending === run) pending = null;
+    }
+  }
+
+  async function cancel() {
+    const run = pending;
+    pending = null;
+    sendButton?.focus();
+    void planBrief();
+    try {
+      await run?.cancel();
+    } catch (e) {
+      if (!pending) briefError = String(e);
     }
   }
 
@@ -212,6 +222,8 @@
     ];
     return () => {
       open = false;
+      void pending?.cancel().catch(() => {});
+      pending = null;
       reads++;
       clearTimeout(timer);
       for (const stop of stops) {
@@ -241,13 +253,14 @@
     <p class="detail">{S.askLeft(String(plan.left))}</p>
   {/if}
   {#if plan.taken > 0 && (line === "here" || line === "host")}
-    <button type="button" onclick={sendBrief} aria-disabled={sending}>
+    <button bind:this={sendButton} type="button" onclick={sendBrief} aria-disabled={sending}>
       {S.briefSend()}
     </button>
-    {#if sending}
-      <p class="detail" role="status">{S.askAsking()}</p>
-    {/if}
   {/if}
+{/if}
+{#if sending}
+  <p class="detail" role="status">{S.askAsking()}</p>
+  <button class="cancel-ask" type="button" onclick={cancel}>{S.summaryCancel()}</button>
 {/if}
 {#if answer !== null}
   <div class="answer">
