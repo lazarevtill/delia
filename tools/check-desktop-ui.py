@@ -134,7 +134,8 @@ def main():
         data = prepare(home)
         env = os.environ.copy()
         if windows:
-            env.update(LOCALAPPDATA=folder, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--force-renderer-accessibility")
+            env.update(LOCALAPPDATA=folder,
+                       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu --force-renderer-accessibility")
         else:
             env.update(HOME=folder, XDG_DATA_HOME=folder, XDG_CONFIG_HOME=str(home / "config"),
                        XDG_CACHE_HOME=str(home / "cache"), GDK_BACKEND="x11", WEBKIT_DISABLE_DMABUF_RENDERER="1",
@@ -146,6 +147,14 @@ def main():
                 else:
                     webkitgtk(app)
                 verify(data)
+            except subprocess.SubprocessError:
+                # Report only known milestones and error categories, never the log text or profile contents.
+                log = data / "delia.log"
+                events = log.read_bytes() if log.is_file() else b""
+                print("Window creation failed:", b"could not open the window" in events,
+                      "startup failed:", b"Delia could not start" in events,
+                      "setup started:", "ai-assistants-introduced" in read(data / "setup-state.json")["steps"])
+                raise
             finally:
                 if app.poll() is None:
                     app.kill()

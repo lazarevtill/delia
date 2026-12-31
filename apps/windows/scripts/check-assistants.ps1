@@ -11,15 +11,18 @@ $catalog = (Get-Content -Raw -Encoding UTF8 "$PSScriptRoot/../../../shared/strin
 $assistant = $catalog.'mcp.open-assistants'.en
 $access = $catalog.'mcp.switch'.en
 $other = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.other'.en
+$ourProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, $AppProcessId)
+$ourTitle = [PropertyCondition]::new([AutomationElement]::NameProperty, $catalog.'app.name'.en)
+$main = [AndCondition]::new($ourProcess, $ourTitle)
 
 function Wait-DeliaControl([string]$Name, [switch]$Link, [switch]$Second) {
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     $elements = @()
     while ($timer.Elapsed.TotalSeconds -lt 30) {
-        $handle = (Get-Process -Id $AppProcessId).MainWindowHandle
-        if ($handle -ne [IntPtr]::Zero) {
+        # A tray program with a floating recording pill has more than one top-level window.
+        $window = [AutomationElement]::RootElement.FindFirst([TreeScope]::Children, $main)
+        if ($null -ne $window) {
             try {
-                $window = [AutomationElement]::FromHandle($handle)
                 $elements = $window.FindAll([TreeScope]::Descendants, [Condition]::TrueCondition)
                 $hits = 0
                 foreach ($element in $elements) {
@@ -36,6 +39,10 @@ function Wait-DeliaControl([string]$Name, [switch]$Link, [switch]$Second) {
         }
         Start-Sleep -Milliseconds 250
     }
+    $app = Get-Process -Id $AppProcessId
+    $webviews = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $AppProcessId AND Name = 'msedgewebview2.exe'" -Property ProcessId)
+    $windows = [AutomationElement]::RootElement.FindAll([TreeScope]::Children, $ourProcess)
+    Write-Host "Responding $($app.Responding), $($webviews.Count) runtimes, $($windows.Count) windows, main $($null -ne $window)"
     throw "Missing enabled control '$Name' in the app window ($($elements.Count) elements)"
 }
 
