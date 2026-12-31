@@ -41,6 +41,8 @@ public enum Search {
     /// than a string per line, folded again at each search. A line break inside a line is read as a space.
     public struct Text: Sendable {
         let joined: String
+        // One scan per loaded note, even when the next keystroke searches the same text.
+        fileprivate let ascii: Bool
         let runs: [(field: String, count: Int)]
         public init(_ lines: [SearchLine]) {
             var text = ""
@@ -55,6 +57,7 @@ public enum Search {
                 if runs.last?.field == line.field { runs[runs.count - 1].count += 1 } else { runs.append((line.field, 1)) }
             }
             joined = text
+            ascii = isASCII(text)
             self.runs = runs
         }
         /// The text's size in UTF-8 bytes, for a cache's budget.
@@ -65,7 +68,11 @@ public enum Search {
     /// as Greek's final sigma does (Foundation's lowering, not the standard library's, which ignores the place), with ё
     /// read as е.
     public static func fold(_ text: String) -> String {
-        if isASCII(text) { return text.lowercased() }
+        fold(text, ascii: isASCII(text))
+    }
+
+    private static func fold(_ text: String, ascii: Bool) -> String {
+        if ascii { return text.lowercased() }
         var folded = lowercasedUnicode(text)
         folded.makeContiguousUTF8()
         // Replace only the exact scalar. Its UTF-8 and the replacement are both two bytes.
@@ -109,7 +116,7 @@ public enum Search {
     /// whole, which is each line folded and joined, since a line break ends a letter's place as a line's end does.
     public static func found(_ text: Text, words: [String], maxChars: Int, perCall: Int) -> [SearchLine]? {
         guard !words.isEmpty else { return [] }
-        var folded = fold(text.joined), original = text.joined
+        var folded = fold(text.joined, ascii: text.ascii), original = text.joined
         var hits: [Int] = []
         for word in words {
             guard let hit = offset(of: word, in: folded) else { return nil }
