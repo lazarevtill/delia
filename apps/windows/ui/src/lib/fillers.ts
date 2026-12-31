@@ -5,7 +5,7 @@ import config from "../../../../../shared/config/fillers.json" with { type: "jso
 
 export const FILLERS: string[] = config.words;
 
-const ALNUM = /[\p{L}\p{N}]/u;
+const ALNUM = /[\p{Alphabetic}\p{Number}]/u;
 
 /** The closing quote or bracket of each opening one. */
 const PAIRS: Record<string, string> = {
@@ -22,6 +22,8 @@ const CLOSING = Object.values(PAIRS);
 
 /** The word with its punctuation at either end set apart: [before, core, after]. */
 function split(word: string): [string, string, string] {
+  // Most words have no punctuation. A surrogate at either end takes the code point path below.
+  if (ALNUM.test(word[0]) && ALNUM.test(word[word.length - 1])) return ["", word, ""];
   const chars = [...word];
   let start = 0;
   let end = chars.length;
@@ -32,7 +34,7 @@ function split(word: string): [string, string, string] {
 
 function capitalized(word: string): string {
   const chars = [...word];
-  const at = chars.findIndex((c) => /\p{L}/u.test(c));
+  const at = chars.findIndex((c) => /\p{Alphabetic}/u.test(c));
   if (at >= 0) {
     chars[at] = chars[at].toUpperCase();
   }
@@ -49,11 +51,11 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
   let any = false;
   // A filler's opening punctuation, as a quote or a bracket, goes to the next word left.
   let opening = "";
-  for (const word of text.split(/\s+/u).filter((w) => w !== "")) {
+  // Match Rust split_whitespace and Swift's scalar properties. JavaScript \s omits U+0085 and adds U+FEFF.
+  for (const word of text.match(/\P{White_Space}+/gu) ?? []) {
     const [before, core, after] = split(word);
     // A word in capitals of two letters or more is an abbreviation, as "ER", never a filler.
-    const abbreviation = [...core].length > 1 && core === core.toUpperCase() && core !== core.toLowerCase();
-    if (core === "" || abbreviation || !fillers.includes(core.toLowerCase())) {
+    if (core === "" || !fillers.includes(core.toLowerCase()) || ([...core].length > 1 && !/\p{Lowercase}/u.test(core))) {
       const whole = opening + word;
       opening = "";
       kept.push(capital && kept.length === 0 ? capitalized(whole) : whole);
@@ -61,7 +63,7 @@ export function withoutFillers(text: string, fillers: readonly string[] = FILLER
       continue;
     }
     any = true;
-    if (kept.length === 0 && /^\p{Lu}/u.test(core)) {
+    if (kept.length === 0 && /^\p{Uppercase}/u.test(core)) {
       capital = true;
     }
     // The tail up to its first closing quote or bracket is the filler's own; from it on, the text around it.

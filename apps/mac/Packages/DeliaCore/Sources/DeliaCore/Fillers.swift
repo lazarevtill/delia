@@ -19,16 +19,22 @@ public func withoutFillers(_ text: String, fillers: [String]) -> String {
     var kept: [[Unicode.Scalar]] = [], capital = false, any = false
     // A filler's opening punctuation, as a quote or a bracket, goes to the next word left.
     var opening: [Unicode.Scalar] = []
-    for slice in text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace) {
-        let word = Array(slice)
-        guard let core = filler(word, fillers) else {
-            let next = opening + word
+    var words = LineWords(text, fillers: fillers)
+    while let word = words.next() {
+        guard let core = words.filler(in: word) else {
+            // No replacement so far. Keep the original line intact, including its spaces.
+            if !any { continue }
+            let next = opening + Array(word)
             opening = []
             kept.append(capital && kept.isEmpty ? capitalized(next) : next)
             capital = false
             continue
         }
-        any = true
+        if !any {
+            any = true
+            // Only a line with a match needs editable words for punctuation and case.
+            kept = words.scalars[..<word.startIndex].split(whereSeparator: whiteSpace).map(Array.init)
+        }
         if kept.isEmpty, word[core.lowerBound].properties.isUppercase { capital = true }
         opening += word[..<core.lowerBound]
         let tail = word[core.upperBound...]
@@ -43,11 +49,11 @@ public func withoutFillers(_ text: String, fillers: [String]) -> String {
         // goes after them, in place of a comma, colon or semicolon before them.
         let body = before.count - before.reversed().prefix(while: closing.contains).count
         if !end.isEmpty, !(body > 0 && sentenceEnds.contains(before[body - 1])) {
-            before = withoutPause(Array(before[..<body])) + before[body...] + end
+            before = withoutPause(Array(before[..<body])) + before[body...] + Array(end)
         }
         // A comma never comes before a closing bracket; a closing quote keeps the one before it.
         if let c = close.first, [")", "]", "}"].contains(c) { before = withoutPause(before) }
-        kept.append(before + close)
+        kept.append(before + Array(close))
     }
     guard any else { return text }
     return kept.map { String(String.UnicodeScalarView($0)) }.joined(separator: " ")
@@ -56,17 +62,61 @@ public func withoutFillers(_ text: String, fillers: [String]) -> String {
 /// R1: whether `withoutFillers` leaves the line empty: it is empty, or it has words and every one is a filler; white space
 /// alone stays as it is. It checks the words only up to the first other one, so a long transcript is sifted cheaply.
 public func onlyFillers(_ text: String, fillers: [String]) -> Bool {
-    let words = text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace)
-    return text.isEmpty || !words.isEmpty && words.allSatisfy { filler(Array($0), fillers) != nil }
+    var words = LineWords(text, fillers: fillers), any = false
+    while let word = words.next() {
+        guard words.filler(in: word) != nil else { return false }
+        any = true
+    }
+    return text.isEmpty || any
 }
 
-/// The range of the word's letters and digits when they are one of `fillers` in lower case, nil for any other word. A word
-/// in capitals of two letters or more is an abbreviation, as "ER", never a filler.
-private func filler(_ word: [Unicode.Scalar], _ fillers: [String]) -> Range<Int>? {
-    guard let first = word.firstIndex(where: isAlphanumeric), let last = word.lastIndex(where: isAlphanumeric) else { return nil }
-    let core = word[first...last]
-    if core.count > 1, core.allSatisfy({ !$0.properties.isLowercase }) { return nil }
-    return fillers.contains(String(String.UnicodeScalarView(core)).lowercased()) ? first..<last + 1 : nil
+/// R1: scan the same word boundaries for the displayed text and the visibility test.
+/// Slices keep their scalar indices in the original line, even inside a grapheme.
+private struct LineWords: IteratorProtocol {
+    let scalars: String.UnicodeScalarView
+    private var position: String.Index
+    private let fillers: [String]
+    private let longest: Int
+
+    init(_ text: String, fillers: [String]) {
+        scalars = text.unicodeScalars
+        position = scalars.startIndex
+        self.fillers = fillers
+        longest = fillers.reduce(0) { max($0, $1.unicodeScalars.count) }
+    }
+
+    mutating func next() -> Substring.UnicodeScalarView? {
+        while position != scalars.endIndex, whiteSpace(scalars[position]) {
+            scalars.formIndex(after: &position)
+        }
+        guard position != scalars.endIndex else { return nil }
+        let start = position
+        repeat { scalars.formIndex(after: &position) }
+        while position != scalars.endIndex && !whiteSpace(scalars[position])
+        return scalars[start..<position]
+    }
+
+    /// The range of a matched word's letters and digits. Two or more capitals, as in "ER", are an abbreviation.
+    func filler(in word: Substring.UnicodeScalarView) -> Range<String.Index>? {
+        guard let first = word.firstIndex(where: letterOrDigit), let last = word.lastIndex(where: letterOrDigit) else { return nil }
+        let core = word[first...last]
+        // These scalar ranges keep their length in lower case and cannot compose with one another.
+        // Other scripts and combining marks need the full Unicode comparison.
+        if core.count > longest, core.allSatisfy({ $0.isASCII || ("А"..."я").contains($0) }) { return nil }
+        guard fillers.contains(String(core).lowercased()) else { return nil }
+        if first != last, !core.contains(where: \.properties.isLowercase) { return nil }
+        return first..<word.index(after: last)
+    }
+}
+
+private func whiteSpace(_ s: Unicode.Scalar) -> Bool {
+    if s.isASCII { return s == " " || ("\t"..."\r").contains(s) }
+    return s.properties.isWhitespace
+}
+
+private func letterOrDigit(_ s: Unicode.Scalar) -> Bool {
+    if s.isASCII { return ("a"..."z").contains(s) || ("A"..."Z").contains(s) || ("0"..."9").contains(s) }
+    return isAlphanumeric(s)
 }
 
 /// The closing quotes and brackets.

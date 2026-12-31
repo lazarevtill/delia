@@ -156,6 +156,36 @@
       "name": "white space alone is no filler and stays as it is",
       "text": " \t",
       "expected": " \t"
+    },
+    {
+      "name": "line breaks and Unicode spaces before a late filler keep both earlier words",
+      "text": "\tone\r\ntwo,\u3000um?\u0085three",
+      "expected": "one two? three"
+    },
+    {
+      "name": "no matched filler leaves leading tabs, repeated spaces and decomposed accents as written",
+      "text": "\tcafe\u0301  and\u00a0tea\r\n",
+      "expected": "\tcafe\u0301  and\u00a0tea\r\n"
+    },
+    {
+      "name": "a quoted filler between two Unicode spaces leaves no line",
+      "text": "\u2003«эм»\u202f",
+      "expected": ""
+    },
+    {
+      "name": "capital letters and words longer than any filler stay, including Cyrillic",
+      "text": "UM\u000bномер\fЭМ, um!",
+      "expected": "UM номер ЭМ!"
+    },
+    {
+      "name": "a zero-width no-break space inside a word does not separate a filler",
+      "text": "one\ufeffum two",
+      "expected": "one\ufeffum two"
+    },
+    {
+      "name": "an alphabetic combining mark is part of the word",
+      "text": "um\u0345 two",
+      "expected": "um\u0345 two"
     }
   ]
 }
