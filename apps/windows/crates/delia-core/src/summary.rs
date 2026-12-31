@@ -12,6 +12,8 @@ pub struct Prompt<'a> {
     pub part_system: &'a str,
     /// `prompt.closing`: a line after the instructions, which a small model follows better there than before them.
     pub closing: Option<&'a str>,
+    /// R2: follow the language of My notes when there is no transcript or named language.
+    pub written_closing: Option<&'a str>,
     /// `prompt.named`: the line that names the language to write in, `{0}` its English name, in the closing line's
     /// place and after a part's system text, when a request names one.
     pub named: Option<&'a str>,
@@ -186,7 +188,12 @@ pub fn from_parts(
 /// R2: the shared system text, then the template's or the follow-up's instructions, then the line naming the language
 /// the request names, else the closing line, if any.
 fn system(prompt: &Prompt, input: &Input, instructions: &str) -> String {
-    match named(prompt, input).or_else(|| prompt.closing.map(str::to_string)) {
+    let closing = if input.lines.is_empty() {
+        prompt.written_closing.or(prompt.closing)
+    } else {
+        prompt.closing
+    };
+    match named(prompt, input).or_else(|| closing.map(str::to_string)) {
         Some(last) => format!("{}\n\n{instructions}\n\n{last}", prompt.system),
         None => format!("{}\n\n{instructions}", prompt.system),
     }

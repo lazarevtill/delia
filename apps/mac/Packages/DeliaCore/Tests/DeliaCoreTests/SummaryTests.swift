@@ -18,7 +18,11 @@ private func shippedConfig() throws -> SummaryConfig {
 }
 
 private struct RequestFixture: Decodable {
-    struct Prompt: Decodable { let system: String; let partSystem: String; let closing: String?; let named: String?; let labels: SummaryPrompt.Labels }
+    struct Prompt: Decodable {
+        let system, partSystem: String
+        let closing, writtenClosing, named: String?
+        let labels: SummaryPrompt.Labels
+    }
     struct Note: Decodable { let title: String; let attendees: [String]?; let agenda: String?; let myNotes: String; let lines: [SummaryLine]; let summary: String? }
     struct Request: Decodable, Equatable { let system: String; let user: String }
     struct Final: Decodable { let system: String?; let user: String?; let error: String? }
@@ -48,16 +52,16 @@ private struct RequestFixture: Decodable {
 @Test func requestsNameTheLanguageNamed() throws {
     let data = try Data(contentsOf: shared.appending(path: "fixtures/summary-language/request.json"))
     let f = try JSONDecoder().decode(RequestFixture.self, from: shaped(data, SummaryShapes.requests, "request.json"))
-    #expect(f.rules == ["R2", "R3"] && f.prompt.closing != nil && f.prompt.named != nil)
+    #expect(f.rules == ["R2", "R3"] && f.prompt.closing != nil && f.prompt.writtenClosing != nil && f.prompt.named != nil)
     #expect(f.cases.contains { $0.language == nil } && f.cases.contains { $0.expected.parts != nil && $0.language != nil })
     try replay(f)
 }
 
-/// Replays each case of a request fixture, a prompt's `closing` and `named` read as the shipped config reads them.
+/// Replay each request using the same optional closing lines as the shipped config.
 private func replay(_ f: RequestFixture) throws {
     #expect(!f.cases.isEmpty)
     let prompt = SummaryPrompt(system: f.prompt.system, partSystem: f.prompt.partSystem, labels: f.prompt.labels, closing: f.prompt.closing,
-                               named: f.prompt.named)
+                               writtenClosing: f.prompt.writtenClosing, named: f.prompt.named)
     for c in f.cases {
         let note = SummaryNote(title: c.note.title, people: c.note.attendees ?? [], agenda: c.note.agenda, myNotes: c.note.myNotes,
                                lines: c.note.lines, summary: c.note.summary, language: c.language)

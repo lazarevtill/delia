@@ -442,6 +442,16 @@ private func notePoints(_ notes: String) -> [NotePoint] {
     runner.write(english, template: "general"); await finished(runtime, english)
     #expect(model.requests.last?.system == prompt.systemText(general) && model.requests.last?.system.hasSuffix("\n\n" + closing) == true)
     #expect(model.requests.count == 5 && runner.problems[russian] == nil && runner.problems[english] == nil)
+
+    let written = try await readySummaryNote(runtime, lines: [], myNotes: "Ana enviará el informe.")
+    let writtenClosing = try #require(prompt.writtenClosing)
+    runner.write(written, template: "general"); await finished(runtime, written)
+    #expect(model.requests.last?.system.hasSuffix("\n\n" + writtenClosing) == true)
+    runner.followUp(written, "actions"); await finished(runtime, written)
+    #expect(model.requests.last?.system == prompt.forFollowUp(actions.id).systemText(actions.instructions, writtenOnly: true))
+    runner.followUp(written, "actions", language: "en"); await finished(runtime, written)
+    #expect(model.requests.last?.system == prompt.forFollowUp(actions.id).systemText(actions.instructions, language: "English"))
+    #expect(model.requests.count == 8 && runner.problems[written] == nil)
 }
 
 // spec: summary R2: a chosen code that `title.languages` does not name falls back to the transcript's language, as no choice

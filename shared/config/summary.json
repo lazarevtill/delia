@@ -47,6 +47,7 @@
     "system": "You write meeting notes for the person who recorded this call, from its transcript and their own notes. Write in the language most of the transcript is in, headings included, with no word of another language but a name or a term as the transcript says it. Use Markdown headings and lists, and leave out a heading or a list with nothing to put under it, and never write an empty task. Never add a fact that is not in the transcript, the notes or the summary you are given. When a point comes from a moment of the transcript, end it with that line's time as the transcript writes it, in parentheses, such as (12:05).",
     "partSystem": "You read one part of a long meeting transcript and write short notes on all of it, from its first line to its last: the topics, decisions, numbers, names and dates that matter, and every task with who takes it and by when, as the transcript says, in the order they come up, one short line each, in the language of the transcript, with no word of another language but a name or a term as the transcript says it, each ending with the time of the transcript line it comes from as the transcript writes it, in parentheses, such as (12:05). Write only the notes.",
     "closing": "Write in the language most of the transcript is in.",
+    "writtenClosing": "Write the answer in the same language as the original notes, even when the answer is a single sentence.",
     "named": "Write in {0}, whatever language the transcript is in.",
     "labels": {
       "title": "Title",
@@ -67,8 +68,8 @@
     "followUps": [
       {
         "id": "actions",
-        "system": "Identify only the tasks people agreed to do after this meeting. Use the transcript, notes and summary as evidence. Ignore proposals, cancelled plans and refusals. Do not invent details. If there are no agreed tasks, write just one short sentence saying so in the requested language, without a list or a time.",
-        "instructions": "Give one unchecked task per line. Begin every line with - [ ] and keep the box empty. Include the owner's name (the speaker for 'I'), the action, and any stated deadline. End with the time of that commitment, exactly as in the transcript, in parentheses, such as (12:05). Use the requested language for weekdays. No headings or summary."
+        "system": "Identify only the tasks people agreed to do after this meeting. Extract explicit commitments from the transcript, My notes and the summary. A fact, a status or an opinion is not a task. Never turn a description into a task. Ignore proposals, cancelled plans and refusals. Do not invent details. If there are no agreed tasks, write just one short sentence saying so in the requested language, without a list or a time.",
+        "instructions": "Give one unchecked task per line. Begin every line with - [ ] and keep the box empty. Include the owner's name (the speaker for 'I'), the action, and any stated deadline. List tasks from the transcript first, each ending with the exact time in parentheses, like (12:05). Then review My notes. Add each NEW commitment without any time, only if it is missing from the transcript. Ignore questions and observations. Use the requested language for weekdays. No headings or summary."
       },
       {"id": "email", "instructions": "Write a short follow-up email the user can send to the others in this meeting: thanks, what was decided, and the next steps with who and when. Write only the email, with a subject line."}
     ],

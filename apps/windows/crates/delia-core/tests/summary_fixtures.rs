@@ -25,6 +25,7 @@ struct PromptJson {
     system: String,
     part_system: String,
     closing: Option<String>,
+    written_closing: Option<String>,
     #[serde(default)]
     named: Option<String>,
     labels: LabelsJson,
@@ -202,6 +203,7 @@ fn replay(text: &str) {
         system: &p.system,
         part_system: &p.part_system,
         closing: p.closing.as_deref(),
+        written_closing: p.written_closing.as_deref(),
         named: p.named.as_deref(),
         labels: Labels {
             title: &p.labels.title,

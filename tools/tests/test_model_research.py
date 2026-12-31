@@ -33,7 +33,11 @@ class ModelResearch(unittest.TestCase):
                 self.assertTrue(system.startswith(actions["system"] + "\n\n" + actions["instructions"] + "\n\n"))
                 self.assertTrue(baseline.startswith(prompt["system"] + "\n\n"))
                 self.assertNotEqual(system, baseline)
-                self.assertEqual(system.rsplit("\n\n", 1)[1], baseline.rsplit("\n\n", 1)[1])
+                if case["lines"] or "spoken" in case:
+                    self.assertEqual(system.rsplit("\n\n", 1)[1], baseline.rsplit("\n\n", 1)[1])
+                else:
+                    self.assertTrue(system.endswith("\n\n" + prompt["writtenClosing"]))
+                    self.assertTrue(baseline.endswith("\n\n" + prompt["closing"]))
             elif task in ("question", "unknown", "fromSummary", "both", "partial"):
                 self.assertEqual(system, bench.config("ask")["sourcesSystem"])
                 self.assertNotEqual(system, baseline)
@@ -140,6 +144,20 @@ class ModelResearch(unittest.TestCase):
                     self.assertIn("Summary:", parts[2 - position])
         self.assertEqual(len(list(bench.requests({}, "all"))), 87)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
+
+    # spec: summary R2 R15
+    def test_no_transcript_uses_the_language_of_my_notes_unless_a_language_is_named(self):
+        prompt = bench.SUMMARY["prompt"]
+        original = next(case for case, *_ in bench.requests({}, "notes") if case["scenario"] == "typed")
+        empty = dict(original, summary="", language="es")
+        for named in (False, True):
+            case = dict(empty, spoken=True) if named else empty
+            summary, actions, _ = bench.writing_requests(case, {})
+            for request in (summary, actions):
+                system = request[2]
+                self.assertFalse(system.endswith(prompt["closing"]))
+                expected = prompt["named"].replace("{0}", "Spanish") if named else prompt["writtenClosing"]
+                self.assertTrue(system.endswith("\n\n" + expected))
 
     # spec: summary R1 R2 R15
     def test_a_written_commitment_has_no_transcript_time(self):

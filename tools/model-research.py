@@ -102,7 +102,12 @@ def writing_requests(case, profile):
     russian = (letters and sum("\u0400" <= c <= "\u04ff" for c in letters) >= len(letters) * SUMMARY["cyrillicShare"]
                and sum(c in "ыэё" for c in letters) > sum(c in "іїєґ" for c in letters))
     named = case["language"] if "spoken" in case else "ru" if russian else None
-    closing = prompt["named"].replace("{0}", title["languages"][named]) if named else prompt["closing"]
+    if named:
+        closing = prompt["named"].replace("{0}", title["languages"][named])
+    elif case["lines"]:
+        closing = prompt["closing"]
+    else:
+        closing = profile.get("writtenClosing", prompt["writtenClosing"])
     for task, instructions in (("summary", profile.get("general", general)),
                                ("actions", profile.get("actions", actions["instructions"]))):
         role = prompt["system"]

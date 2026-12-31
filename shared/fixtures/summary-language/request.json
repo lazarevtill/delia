@@ -7,6 +7,7 @@
     "system": "You write meeting notes.",
     "partSystem": "Write notes on this part.",
     "closing": "Write in the language most of the transcript is in.",
+    "writtenClosing": "Use the language of My notes.",
     "named": "Write in {0}, whatever language the transcript is in.",
     "labels": {
       "title": "Title",
@@ -154,6 +155,49 @@
         "final": {
           "system": "You write meeting notes.\n\nWrite the notes.\n\nWrite in Russian, whatever language the transcript is in.",
           "user": "Title: План\n\nNotes on the transcript, part by part:\n\nPart 1 of 2:\n1, 2.\n\nPart 2 of 2:\n3."
+        }
+      }
+    },
+    {
+      "name": "only-my-notes-set-the-language-without-a-transcript",
+      "rules": [
+        "R2"
+      ],
+      "instructions": "Write the notes.",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Budget",
+        "myNotes": "Ana enviará el informe.",
+        "lines": [],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nWrite the notes.\n\nUse the language of My notes.",
+          "user": "Title: Budget\n\nMy notes:\nAna enviará el informe."
+        }
+      }
+    },
+    {
+      "name": "a-named-language-also-overrides-my-notes",
+      "rules": [
+        "R2"
+      ],
+      "instructions": "List the action items.",
+      "language": "English",
+      "maxRequestChars": 4000,
+      "partShare": 0.8,
+      "note": {
+        "title": "Budget",
+        "myNotes": "Ana enviará el informe.",
+        "lines": [],
+        "summary": null
+      },
+      "expected": {
+        "single": {
+          "system": "You write meeting notes.\n\nList the action items.\n\nWrite in English, whatever language the transcript is in.",
+          "user": "Title: Budget\n\nMy notes:\nAna enviará el informe."
         }
       }
     }

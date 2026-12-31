@@ -50,6 +50,7 @@ struct PromptJson {
     part_system: String,
     /// R2: the line after the instructions.
     closing: Option<String>,
+    written_closing: Option<String>,
     /// R2: the line naming the language to write in, in the closing line's place.
     named: Option<String>,
     labels: LabelsJson,
@@ -100,6 +101,7 @@ fn prompt(system: &'static str) -> Prompt<'static> {
         system,
         part_system: &p.part_system,
         closing: p.closing.as_deref(),
+        written_closing: p.written_closing.as_deref(),
         named: p.named.as_deref(),
         labels: Labels {
             title: &p.labels.title,

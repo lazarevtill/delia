@@ -94,8 +94,9 @@ round's order of model and profile pairs and gets separate results marked with t
 number of rounds to balance first and last place. Without that flag each pair runs all its rounds on one server.
 The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
-the two. `previous` replays the earlier task and question prompts against the same cases, including the same language
-choices. `grounded` tries an alternative prompt for questions across calls. `focused` changes the
+the two. `previous` replays the earlier task and question prompts against the same cases. It keeps the original
+transcript language instruction even for written notes. `shipped` uses the language of My notes in the absence
+of a transcript. A language chosen by the user takes priority in both profiles. `grounded` tries an alternative prompt for questions across calls. `focused` changes the
 general summary and action list instructions. Scoring rejects unsupported transcript times, including hour-long offsets, and checks a fixed list of common section headings in the other two languages. This catches known mistakes and still requires a human check of the answers.
 
 - `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript

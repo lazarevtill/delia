@@ -47,20 +47,23 @@ public struct SummaryPrompt: Sendable, Equatable, Decodable {
     public var system: String, partSystem: String, labels: Labels, templates: [Instructions], followUps: [Instructions]
     /// R2: the line that ends a summary's and a follow-up's system text, after the instructions; a part's request has none.
     public var closing: String?
+    /// R2: use the language of My notes when there are no transcript lines or explicit language.
+    public var writtenClosing: String?
     /// R2: the line naming the language a request names, `{0}` its English name: in the closing line's place, and after a
     /// part's or a round's system text.
     public var named: String?
     /// R23: the follow-up that suggests speaker names, kept apart from `followUps`, so it is never one of the page's answers.
     public var speakers: Instructions?
     public init(system: String, partSystem: String, labels: Labels, templates: [Instructions] = [], followUps: [Instructions] = [],
-                closing: String? = nil, named: String? = nil) {
+                closing: String? = nil, writtenClosing: String? = nil, named: String? = nil) {
         self.closing = closing; self.system = system; self.partSystem = partSystem; self.labels = labels; self.templates = templates; self.followUps = followUps
-        self.named = named
+        self.writtenClosing = writtenClosing; self.named = named
     }
     /// R2: the system text of a whole summary or a follow-up: `system`, the instructions and the line naming `language` when
     /// one is named, else the closing line when there is one.
-    public func systemText(_ instructions: String, language: String? = nil) -> String {
-        system + "\n\n" + instructions + ((namedLine(language) ?? closing).map { "\n\n" + $0 } ?? "")
+    public func systemText(_ instructions: String, language: String? = nil, writtenOnly: Bool = false) -> String {
+        let last = namedLine(language) ?? (writtenOnly ? writtenClosing : nil) ?? closing
+        return system + "\n\n" + instructions + (last.map { "\n\n" + $0 } ?? "")
     }
     /// R2, R3: a part's or a round's system text: `partSystem` and, when a language is named, a blank line and its line.
     public func partText(_ language: String?) -> String {
@@ -94,7 +97,8 @@ public func summaryPlan(_ note: SummaryNote, instructions: String, prompt: Summa
     if !lines.isEmpty { sections.append(prompt.labels.transcript + ":\n" + lines.joined(separator: "\n")) }
     let user = sections.joined(separator: "\n\n")
     if user.unicodeScalars.count <= maxRequestChars || lines.isEmpty {
-        return .single(EngineRequest(system: prompt.systemText(instructions, language: note.language), user: user))
+        let system = prompt.systemText(instructions, language: note.language, writtenOnly: lines.isEmpty)
+        return .single(EngineRequest(system: system, user: user))
     }
     return .parts(packed(lines, maxChars: Int(Double(maxRequestChars) * partShare)))
 }
