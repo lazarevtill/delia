@@ -46,6 +46,28 @@ import Testing
     return window
 }
 
+// spec: mcp R1 summary R12. A grouped form can report a new control late even without another size change.
+@MainActor @Test func settingsWaitsForTheRequestedControlAndRespectsTheNextScroll() async {
+    let ui = UIState()
+    let request = UIState.SettingsRequest(section: .aiApps)
+    for readyAfter in [1, 3, 4] {
+        var attempts = 0, focusedAt: Int?
+        ui.settingsRequest = request
+        await SettingsPage.reveal(request, in: ui, attempts: 3, scroll: { attempts += 1 },
+                                  visible: { attempts >= readyAfter }, focus: { focusedAt = attempts }, settle: {})
+        #expect(ui.settingsRequest == nil && attempts == min(readyAfter, 3))
+        #expect(focusedAt == (readyAfter <= 3 ? readyAfter : nil))
+    }
+    for next in [nil, UIState.SettingsRequest(section: .summaries)] {
+        var attempts = 0, focused = false
+        ui.settingsRequest = request
+        await SettingsPage.reveal(request, in: ui, attempts: 3, scroll: { attempts += 1 },
+                                  visible: { true }, focus: { focused = true },
+                                  settle: { if attempts == 1 { ui.settingsRequest = next } })
+        #expect(attempts == 1 && !focused && ui.settingsRequest == next)
+    }
+}
+
 // spec: mcp R1 summary R12. Opening Settings directly or following its link never asks for a key or grants access.
 @MainActor @Test(.timeLimit(.minutes(1))) func assistantSetupRevealsTheSummaryPickerWithoutChangingEitherSetting() async throws {
     for first in [UIState.SettingsSection.aiApps, .summaries] {
@@ -64,7 +86,7 @@ import Testing
         func revealed(_ label: String) async throws {
             try await until { runtime.ui.settingsRequest == nil }
             try await settle()
-            #expect(visible(label))
+            #expect(visible(label), "Opened at \(first), expected \(label) inside Settings")
         }
         if first == .summaries {
             try await revealed(S.summaryEngineMac())
@@ -89,14 +111,20 @@ import Testing
     }
 }
 
-// spec: mcp R1. Starting with the last Copy button at the foot of a short window must still show
-// its next step. The pasteboard and installed-app checks are stand-ins.
-@MainActor @Test(.timeLimit(.minutes(1))) func otherAppsShowsWhereToPasteInAShortWindow() async throws {
+// spec: mcp R1. A save failure must be visible beside the same Copy button as the paste instructions.
+// The switch and its status at the start of this section can be far above a short window.
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-    let runtime = try AppRuntime(dir: dir), apps = runtime.aiApps
-    apps.helperAvailable = { _ in true }; apps.onReadOnlyVolume = { _ in false }
-    apps.appURL = { _ in nil }; apps.isProgram = { _ in false }
-    apps.copy = { _ in true }; apps.announce = { _ in }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, file in
+        if saveFails { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: file)
+    })
+    let apps = runtime.aiApps
+    apps.hold()
+    apps.helper = dir.root.appending(path: "delia-mcp")
+    var copied = false
+    apps.copy = { _ in copied = true; return true }
     let window = show(ScrollViewReader { proxy in
         Form {
             AiAppsSection(apps: apps, work: runtime.settingsWork, ui: runtime.ui, scroller: proxy)
@@ -112,9 +140,49 @@ import Testing
     try await until { scrollToAccessibilityElement(window, label: copy) }
     try await until { visible(copy) }
     #expect(pressAccessibilityElement(window, label: copy))
-    try await until { apps.outcomes["other-mcp"] == .copied }
+    try await until { saveFails ? apps.saveFailure == .setup("other-mcp") : apps.outcomes["other-mcp"] == .copied }
     try await settle()
-    #expect(visible(copy) && visible(S.mcpPasteOther()))
+    #expect(copied == !saveFails && apps.on == !saveFails)
+    #expect(visible(copy))
+    #expect(visible(saveFails ? S.mcpNotSaved() : S.mcpPasteOther()))
+    if !saveFails {
+        apps.copy = { _ in false }
+        #expect(pressAccessibilityElement(window, label: copy))
+        try await until { if case .copyFailed = apps.outcomes["other-mcp"] { true } else { false } }
+        try await settle()
+        let row = try #require(apps.rows.first { $0.id == "other-mcp" })
+        let entry = setupText(row, helper: apps.helper.path)
+        #expect(visible(S.mcpCopyFailed(S.mcpAppOther())))
+        #expect(visible(entry))
+        await apps.setSwitch(false)
+        try await settle()
+        #expect(!accessibilityNodes(window).contains { $0.label == entry || $0.value == entry })
+    }
+}
+
+// spec: mcp R1. A failed add near the lower edge must expose the warning and the separate recovery actions.
+@MainActor @Test(.timeLimit(.minutes(1))) func aFailedAddRevealsTheChoiceAndWarningTogether() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try AppRuntime(dir: dir, reconcileModels: false), apps = runtime.aiApps
+    apps.hold()
+    apps.isProgram = { $0.lastPathComponent == "codex" }
+    apps.run = { _, _, _, _, _, _ in .ended(1) }
+    let window = show(SettingsPage(runtime: runtime), width: 480, height: 420)
+    defer { window.close() }
+    NSApp.finishLaunching(); askOwnAccessibility()
+    let name = S.mcpAppCodex(), connect = S.mcpConnectLabel(name)
+    func visible(_ text: String) -> Bool {
+        accessibilityFrames(window) { $0.label == text || $0.value == text }.contains { !$0.isEmpty && window.frame.contains($0) }
+    }
+    try await settle()
+    try await until { scrollToAccessibilityElement(window, label: connect) }
+    try await until { visible(connect) }
+    #expect(pressAccessibilityElement(window, label: connect))
+    try await until { apps.outcomes["codex"] == .failed }
+    try await settle()
+    for line in [S.mcpFailed(name), S.mcpChooseLabel(name), S.mcpReplaceWarning(), S.mcpReplaceLabel(name)] {
+        #expect(visible(line), "\(line)")
+    }
 }
 
 // spec: recording R34: a rendered transcript measures its lazy rows and re-measures them for a restore

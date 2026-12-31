@@ -116,7 +116,13 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
     #expect(bench.apps.outcomes["claude-desktop"] == .copiedEntry)
     bench.apps.copy = { _ in false }
     await bench.apps.copySetup("claude-desktop").value
-    #expect(bench.apps.outcomes["claude-desktop"] == .copyFailed)
+    let claude = try client(bench.apps.config, "claude-desktop")
+    #expect(bench.apps.outcomes["claude-desktop"] == .copyFailed(text: setupText(claude, helper: bench.helper), entry: false))
+    await bench.apps.copySetup("claude-desktop", entry: true).value
+    let entryFailure = try #require(bench.apps.outcomes["claude-desktop"])
+    #expect(entryFailure == .copyFailed(text: bench.copied[0], entry: true))
+    await bench.apps.setSwitch(false)
+    #expect(bench.apps.outcomes["claude-desktop"] == nil)
 }
 
 // spec: mcp R1
@@ -278,7 +284,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     try bench.program(bench.bin, "claude", bench.records("claude.log"))
     for id in ["claude-code", "cursor"] { await bench.apps.connect(id).value }
     #expect(bench.runs("claude.log").isEmpty && bench.opened.isEmpty && bench.apps.outcomes.isEmpty)
-    #expect(bench.apps.notSaved && !bench.apps.on)
+    #expect(bench.apps.saveFailure == .setup("cursor") && !bench.apps.on)
 }
 
 // Copy starts connecting its app, so it turns the switch on first, as Connect does; a save that fails copies nothing.
@@ -293,7 +299,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(bench.apps.outcomes["claude-desktop"] == .copied)
     let refused = try Bench(write: { _, _ in throw POSIXError(.EIO) }); defer { refused.remove() }
     await refused.apps.copySetup("cursor").value
-    #expect(refused.copied.isEmpty && refused.apps.notSaved && refused.apps.outcomes.isEmpty)
+    #expect(refused.copied.isEmpty && refused.apps.saveFailure == .setup("cursor") && refused.apps.outcomes.isEmpty)
 }
 
 // A settings file that cannot be read keeps AI apps off, as the helper reads it; Connect and Copy, whose save is refused,
@@ -315,7 +321,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     apps.open = { _ in calls.value += 1; return true }; apps.copy = { _ in calls.value += 1; return true }
     #expect(!settings.writable && !settings.value.mcpServer && !apps.on)
     await apps.connect("claude-code").value; await apps.connect("cursor").value; await apps.copySetup("claude-desktop").value
-    #expect(calls.value == 0 && apps.notSaved && !apps.on && apps.outcomes.isEmpty)
+    #expect(calls.value == 0 && apps.saveFailure == .setup("claude-desktop") && !apps.on && apps.outcomes.isEmpty)
 }
 
 // The helper's path, with a space, a quote and Cyrillic in it, is one argument. The add runs in the home folder given, also its `HOME`.
@@ -765,6 +771,65 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(bench.apps.outcomes["codex"] == .removed)
 }
 
+// spec: mcp R1. An older save coming back cannot let a new action past Off while its write is pending.
+@MainActor @Test(.timeLimit(.minutes(1))) func onlyTheOffSaveCanFinishRevocation() async throws {
+    let writes = Shared(0), release = DispatchSemaphore(value: 0)
+    let bench = try Bench(write: { data, url in
+        writes.value += 1
+        release.wait()
+        try writeAtomic(data, to: url)
+    })
+    defer { release.signal(); release.signal(); bench.remove() }
+    let enabling = Task { await bench.apps.setSwitch(true) }
+    try await waitUntil { writes.value == 1 }
+    let revoking = Task { await bench.apps.setSwitch(false) }
+    try await waitUntil { bench.apps.switchingOff }
+    release.signal()
+    await enabling.value
+    try await waitUntil { writes.value == 2 }
+    #expect(bench.apps.switchingOff)
+    await bench.apps.copySetup("other-mcp").value
+    #expect(bench.copied.isEmpty)
+    release.signal()
+    await revoking.value
+    #expect(!bench.apps.on && !bench.apps.switchingOff)
+}
+
+// spec: mcp R1. An app already removed its old entry. A failed retry cannot erase that warning.
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnsuccessfulRetryPreservesTheRemovalWarning() async throws {
+    let refuse = Shared(false)
+    let bench = try Bench(write: { data, file in
+        if refuse.value { throw POSIXError(.EIO) }
+        try writeAtomic(data, to: file)
+    })
+    defer { bench.remove() }
+    let apps = bench.apps, id = "codex"
+    apps.isProgram = { _ in true }
+    apps.run = { _, words, _, _, _, _ in .ended(words.contains("remove") ? 0 : 1) }
+    await apps.connect(id).value
+    await apps.connect(id, replace: true).value
+    await apps.setSwitch(false)
+    #expect(apps.outcomes[id] == .removed)
+    refuse.value = true
+    await apps.copySetup(id).value
+    #expect(bench.copied.isEmpty && apps.outcomes[id] == .removed)
+    await apps.connect(id).value
+    #expect(apps.saveFailure == .setup(id) && apps.outcomes[id] == .removed)
+    refuse.value = false
+    let started = Shared(false), finish = Shared(false)
+    apps.run = { _, _, _, _, _, _ in
+        started.value = true
+        while !finish.value { await Task.yield() }
+        return .ended(1)
+    }
+    let retry = apps.connect(id)
+    try await waitUntil { started.value }
+    await apps.setSwitch(false)
+    finish.value = true
+    await retry.value
+    #expect(!apps.on && apps.outcomes[id] == .removed)
+}
+
 // spec: mcp R1. A wrong program may be picked again, and an ordinary retry looks for the app anew.
 @MainActor @Test func choosingAgainAfterTheWrongProgramNeverNeedsARelaunch() async throws {
     let bench = try Bench(); defer { bench.remove() }
@@ -797,10 +862,10 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     await bench.apps.setSwitch(true)
     fail.value = true
     await bench.apps.setSwitch(false)
-    #expect(bench.apps.notSaved && notices == [S.mcpNotSaved()])
+    #expect(bench.apps.saveFailure == .toggle && notices == [S.mcpNotSaved()])
     fail.value = false
     await bench.apps.connect("cursor").value
-    #expect(!bench.apps.notSaved && bench.apps.outcomes["cursor"] == .finishIn)
+    #expect(bench.apps.saveFailure == nil && bench.apps.outcomes["cursor"] == .finishIn)
     bench.apps.helperAvailable = { _ in false }
     await bench.apps.connect("cursor").value
     #expect(notices.last == S.mcpHelperMissing())

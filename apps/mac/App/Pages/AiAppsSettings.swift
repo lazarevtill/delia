@@ -17,7 +17,7 @@ struct AiAppsSection: View {
                     .disabled(!apps.canChange || apps.switchingOff || (!apps.on && !apps.helperReady))
                     .settingsTarget(.aiApps, focus)
                 Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff()).font(.callout).fontWeight(.medium)
-                if apps.notSaved { Text(S.mcpNotSaved()) }
+                if apps.saveFailure == .toggle { Text(S.mcpNotSaved()) }
                 Text(S.mcpAssistantsIntro())
                 HStack(alignment: .firstTextBaseline) {
                     Text(S.mcpSeparateSummaryEngineMac()).foregroundStyle(.secondary)
@@ -52,11 +52,21 @@ private struct AiAppRow: View {
     let client: AiClient
     let scroller: ScrollViewProxy?
     @State private var visible = false
+    @State private var reveal: String?
     private var name: String { aiAppName(client.id) }
     private var outcome: AiAppOutcome? { apps.outcomes[client.id] }
     private var running: Bool { apps.running.contains(client.id) }
+    private var paste: String {
+        if client.kind == .copy { return S.mcpPasteOther() }
+        if client.kind == .prompt { return S.mcpPasteChat(name) }
+        return client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal()
+    }
     private var message: String? {
         if running { return apps.copying.contains(client.id) ? S.mcpCopying(name) : S.mcpConnecting(name) }
+        if apps.saveFailure == .setup(client.id) { return S.mcpNotSaved() }
+        return result
+    }
+    private var result: String? {
         switch outcome {
         case .added: return S.mcpAdded(name)
         case .finishIn: return client.kind == .prompt ? S.mcpSendIn(name) : S.mcpFinishIn(name)
@@ -64,10 +74,7 @@ private struct AiAppRow: View {
         case .removed: return S.mcpRemoved(name)
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
-        case .copied:
-            if client.kind == .copy { return S.mcpPasteOther() }
-            if client.kind == .prompt { return S.mcpPasteChat(name) }
-            return client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal()
+        case .copied: return paste
         case .copiedEntry: return S.mcpManual()
         case .copyFailed: return S.mcpCopyFailed(name)
         case nil: return nil
@@ -82,7 +89,16 @@ private struct AiAppRow: View {
             if client.kind == .copy { line(S.mcpOtherHint()) }
             if let message { line(message) }
             if !running {
-                if client.kind == .command && (outcome == .notFound || outcome == .failed || outcome == .slow || outcome == .removed) {
+                if apps.saveFailure == .setup(client.id), outcome?.offersRecovery == true, let result {
+                    line(result)
+                }
+                if case let .copyFailed(text, entry) = outcome, apps.on {
+                    Text(S.mcpSetupText(name)).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: text).font(.system(.caption, design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    line(entry ? S.mcpManual() : paste)
+                }
+                if client.kind == .command && outcome?.offersRecovery == true {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
                         .accessibilityLabel(S.mcpChooseLabel(name))
                 }
@@ -99,16 +115,22 @@ private struct AiAppRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(apps.switchingOff)
-        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
+        .onScrollVisibilityChange(threshold: 0.05) { shown in
+            visible = shown
+            if !shown { reveal = nil }
+        }
         .onChange(of: message) { _, text in
+            reveal = !running && visible ? text : nil
             guard let text else { return }
-            apps.announce(text)
-            // Reveal the next step after the row grows, unless the user already scrolled away.
-            guard !running, visible, let scroller else { return }
-            Task {
-                await Task.yield()
-                if visible, message == text { scroller.scrollTo(client.id) }
-            }
+            // The controller announces a failed save even if its row has scrolled away.
+            if running || apps.saveFailure != .setup(client.id) { apps.announce(text) }
+        }
+        .task(id: reveal) {
+            guard let text = reveal, let scroller else { return }
+            do { try await Task.sleep(for: .milliseconds(windowSizes.settingsLayoutMs)) } catch { return }
+            guard !Task.isCancelled, visible, message == text else { return }
+            scroller.scrollTo(client.id)
+            reveal = nil
         }
     }
     private var title: some View {
@@ -123,13 +145,16 @@ private struct AiAppRow: View {
             if client.kind == .copy {
                 Button(S.mcpCopyEntry()) { apps.copySetup(client.id) }
                     .accessibilityLabel(S.mcpCopyEntryLabel(name))
+                    .help(apps.on ? S.mcpOtherHint() : S.mcpSetupEnablesAccess())
                     .accessibilityHint(apps.on ? S.mcpOtherHint() : S.mcpSetupEnablesAccess())
             } else {
                 Button(S.mcpConnect()) { apps.connect(client.id) }
                     .accessibilityLabel(S.mcpConnectLabel(name))
+                    .help(apps.on ? S.mcpConnectLabel(name) : S.mcpSetupEnablesAccess())
                     .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
                 Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
                     .accessibilityLabel(S.mcpCopyLabel(name))
+                    .help(apps.on ? S.mcpCopyLabel(name) : S.mcpSetupEnablesAccess())
                     .accessibilityHint(Text(S.mcpSetupEnablesAccess()), isEnabled: !apps.on)
             }
         }

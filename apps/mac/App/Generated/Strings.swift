@@ -1272,9 +1272,16 @@ enum S {
     }
 
     static func mcpCopyFailed(_ a0: String) -> String {
-        let en = "Couldn’t copy the setup for {0}, please try again."
-        let ru = "Не удалось скопировать настройки для {0}, попробуйте ещё раз."
-        let es = "No se pudo copiar la configuración de {0}, inténtalo de nuevo."
+        let en = "Couldn’t copy the setup for {0}. Select the text below and copy it manually."
+        let ru = "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную."
+        let es = "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpSetupText(_ a0: String) -> String {
+        let en = "Setup text for {0}"
+        let ru = "Текст настройки для {0}"
+        let es = "Texto de configuración de {0}"
         return fill(pick(en, ru, es), [a0])
     }
 

@@ -17,7 +17,7 @@
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
   import { onMount, tick } from "svelte";
-  import { appName, setupMessage } from "../lib/ai-apps.ts";
+  import { appName, manualSetup, setupMessage } from "../lib/ai-apps.ts";
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
@@ -85,6 +85,7 @@
       {@const outcome = state.outcomes[row.id]}
       {@const message = setupMessage(row, action, outcome)}
       {@const detail = state.on === true ? undefined : "mcp-enables"}
+      {@const fallback = !action && state.on && state.known ? manualSetup(row, outcome) : undefined}
       {@const other = row.id === "other-mcp"}
       <li>
         <div class="row">
@@ -95,6 +96,7 @@
                 type="button"
                 aria-label={S.mcpConnectLabel(name)}
                 aria-describedby={detail}
+                title={detail ? S.mcpSetupEnablesAccess() : undefined}
                 aria-disabled={!!action}
                 onclick={(event) => showResult(event, actions.connect(row))}>{S.mcpConnect()}</button
               >
@@ -103,6 +105,7 @@
               type="button"
               aria-label={other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
               aria-describedby={other ? (detail ? detail + " mcp-other" : "mcp-other") : detail}
+              title={detail ? S.mcpSetupEnablesAccess() : undefined}
               aria-disabled={!!action}
               onclick={(event) => showResult(event, actions.copy(row))}>{other ? S.mcpCopyEntry() : S.mcpCopy()}</button
             >
@@ -112,6 +115,17 @@
         <div role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
         </div>
+        {#if fallback}
+          <textarea
+            readonly
+            spellcheck="false"
+            rows="3"
+            aria-label={S.mcpSetupText(name)}
+            value={fallback.text}
+            onfocus={(event) => event.currentTarget.select()}
+          ></textarea>
+          <p class="line">{fallback.hint}</p>
+        {/if}
         {#if outcome === "failed" && row.kind === "command"}
           <p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>
           <button
@@ -182,6 +196,7 @@
   .name { flex: 1 1 auto; font-weight: 600; }
   .detected { font-weight: 400; color: var(--delia-muted); }
   .line { margin-top: 6px; }
+  textarea { display: block; width: 100%; }
   @media (max-height: 500px) {
     .heading { margin: 8px 0 4px; }
     .heading h2 { font: inherit; font-weight: 600; }

@@ -69,7 +69,14 @@ export function pasteLine(row: AppRow): string {
   return row.kind === "command" || row.kind === "terminal" ? S.mcpPasteConsole() : S.mcpPasteSettings(appName(row.id));
 }
 
-type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed";
+type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed" | "entryFailed";
+
+/** A refused clipboard write leaves only what that button would have copied. */
+export function manualSetup(row: AppRow, outcome?: Outcome) {
+  if (outcome === "entryFailed" && row.entry) return { text: row.entry, hint: S.mcpManual() };
+  if (outcome === "copyFailed") return { text: row.copy, hint: pasteLine(row) };
+  return undefined;
+}
 type Action = "connect" | "choose" | "copy" | "replace";
 
 interface SetupState {
@@ -100,6 +107,9 @@ export function setupState(): SetupState {
 export function assistantSetup(state: SetupState, io: SetupIO) {
   let revocation = 0;
   let reading = 0;
+  // The switch is optimistic while saving. An unconfirmed Off must never become a disabled Off
+  // when the write and its follow-up read both fail.
+  let confirmed = state.known ? state.on : null;
   const chosen = new Set<string>();
   const saved = pillSwitch(
     async () => {
@@ -109,6 +119,7 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
         throw error;
       });
       if (mine === reading) {
+        confirmed = view.on;
         state.rows = view.rows;
         state.helperReady = view.helperReady;
       }
@@ -116,6 +127,8 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
     },
     async (on) => {
       await io.save(on);
+      reading++;
+      confirmed = on;
       if (!on) {
         // Revocation stops access. It cannot undo a removal the client has already confirmed.
         for (const id of Object.keys(state.outcomes)) {
@@ -125,7 +138,7 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
       }
     },
     (on) => { state.on = on; state.known = true; },
-    (error) => { state.error = error; state.known = false; },
+    (error) => { state.error = error; state.on = confirmed; state.known = false; },
   );
 
   async function change(on: boolean) {
@@ -184,7 +197,7 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
       await io.write(text);
       if (token === revocation && current()) state.outcomes[row.id] = entry ? "copiedEntry" : "copied";
     } catch {
-      if (token === revocation && current()) state.outcomes[row.id] = "copyFailed";
+      if (token === revocation && current()) state.outcomes[row.id] = entry ? "entryFailed" : "copyFailed";
     } finally {
       state.running[row.id] = undefined;
     }
@@ -202,6 +215,7 @@ export function setupMessage(row: AppRow, action?: Action, outcome?: Outcome): s
   switch (outcome) {
     case "copied": return S.mcpCopied() + ". " + pasteLine(row);
     case "copiedEntry": return S.mcpManual();
+    case "entryFailed":
     case "copyFailed": return S.mcpCopyFailed(name);
     case undefined: return "";
     default: return connectedLine(row, outcome)?.text ?? "";

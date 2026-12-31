@@ -100,7 +100,17 @@ let wallClock: TimeLimit = { seconds, stop in DispatchQueue.global().asyncAfter(
 enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
 
 /// The one line, or the one card, under an app's row after a click.
-enum AiAppOutcome: Equatable, Sendable { case added, finishIn, failed, removed, slow, notFound, copied, copiedEntry, copyFailed }
+enum AiAppOutcome: Equatable, Sendable {
+    case added, finishIn, failed, removed, slow, notFound, copied, copiedEntry
+    case copyFailed(text: String, entry: Bool)
+
+    var offersRecovery: Bool {
+        switch self {
+        case .notFound, .failed, .slow, .removed: true
+        default: false
+        }
+    }
+}
 
 /// The app's name, in the user's language where it has one.
 func aiAppName(_ id: String) -> String {
@@ -178,8 +188,9 @@ func aiAppName(_ id: String) -> String {
     private(set) var switchingOff = false
     /// A click on Off cancels every older setup, even across a picker or a later click on On.
     @ObservationIgnored private var revocation = 0
-    /// The switch could not be saved.
-    private(set) var notSaved = false
+    /// Keep the failure at the control that needed the switch saved, even at the end of Settings.
+    enum SaveFailure: Equatable { case toggle, setup(String) }
+    private(set) var saveFailure: SaveFailure?
     /// Reuse a successful choice. A failed add's program belongs only to an explicit Replace.
     @ObservationIgnored private var chosen: [String: URL] = [:]
     @ObservationIgnored private var failedProgram: [String: URL] = [:]
@@ -229,15 +240,16 @@ func aiAppName(_ id: String) -> String {
             revocation += 1
             switchingOff = true
         }
-        defer { switchingOff = false }
+        // An earlier On can finish while Off is waiting for its turn on the settings worker.
+        defer { if !on { switchingOff = false } }
         do {
             try await settings.update { $0.mcpServer = on }
-            notSaved = false
+            saveFailure = nil
             if !on {
                 outcomes = outcomes.filter { $0.value == .removed }
                 chosen.removeAll(); failedProgram.removeAll()
             }
-        } catch { saveFailed() }
+        } catch { saveFailed(.toggle) }
     }
 
     // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
@@ -249,8 +261,8 @@ func aiAppName(_ id: String) -> String {
         let saving = quitWaits(), token = revocation
         return Task {
             defer { running.remove(id) }
-            outcomes[id] = nil
-            guard await turnOn(saving, token) else { return }
+            if outcomes[id]?.offersRecovery != true { outcomes[id] = nil }
+            guard await turnOn(saving, token, for: id) else { return }
             if client.kind != .command {
                 outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
                 return
@@ -280,8 +292,8 @@ func aiAppName(_ id: String) -> String {
             let picked = await choose(outcomes[id] == .notFound ? S.mcpNotFound(name) : S.mcpChooseLabel(name))
             choosing -= 1
             guard let program = picked, token == revocation else { saving.finish(); return }
-            chosen[id] = nil; failedProgram[id] = nil; outcomes[id] = nil
-            guard await turnOn(saving, token) else { return }
+            guard await turnOn(saving, token, for: id) else { return }
+            chosen[id] = nil; failedProgram[id] = nil
             guard isProgram(program) else { outcomes[id] = .notFound; return }
             chosen[id] = program
             await install(client, program, token: token, replace: false)
@@ -295,10 +307,10 @@ func aiAppName(_ id: String) -> String {
         let saving = quitWaits(), token = revocation
         return Task {
             defer { running.remove(id); copying.remove(id) }
-            outcomes[id] = nil
-            guard await turnOn(saving, token) else { return }
+            if outcomes[id]?.offersRecovery != true { outcomes[id] = nil }
+            guard await turnOn(saving, token, for: id) else { return }
             let text = entry ? setupEntry(client, helper: helper.path) : setupText(client, helper: helper.path)
-            outcomes[id] = copy(text) ? (entry ? .copiedEntry : .copied) : .copyFailed
+            outcomes[id] = copy(text) ? (entry ? .copiedEntry : .copied) : .copyFailed(text: text, entry: entry)
         }
     }
     /// Show Delia in Finder, for a Delia that must be moved first.
@@ -308,21 +320,21 @@ func aiAppName(_ id: String) -> String {
     func endPrograms() { groups.endAll() }
 
     /// Saves the switch on unless the helper reads it on already, then lets Quit's wait go; false when that save failed.
-    private func turnOn(_ saving: AsyncStream<Never>.Continuation, _ token: Int) async -> Bool {
+    private func turnOn(_ saving: AsyncStream<Never>.Continuation, _ token: Int, for id: String) async -> Bool {
         defer { saving.finish() }
         guard token == revocation, checkHelper() else { return false }
-        if on && helperReads() { notSaved = false; return true }
+        if on && helperReads() { saveFailure = nil; return true }
         do {
             try await settings.update { if token == revocation { $0.mcpServer = true } }
             guard token == revocation else { return false }
-            guard helperReads() else { saveFailed(); return false }
-            notSaved = false
+            guard helperReads() else { saveFailed(.setup(id)); return false }
+            saveFailure = nil
             return true
-        } catch { if token == revocation { saveFailed() }; return false }
+        } catch { if token == revocation { saveFailed(.setup(id)) }; return false }
     }
-    private func saveFailed() {
+    private func saveFailed(_ source: SaveFailure) {
         appLog.error("settings-save-failed")
-        notSaved = true
+        saveFailure = source
         announce(S.mcpNotSaved())
     }
     private func checkHelper() -> Bool {

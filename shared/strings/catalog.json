@@ -2438,9 +2438,18 @@
       ]
     },
     "mcp.copy-failed": {
-      "en": "Couldn’t copy the setup for {0}, please try again.",
-      "ru": "Не удалось скопировать настройки для {0}, попробуйте ещё раз.",
-      "es": "No se pudo copiar la configuración de {0}, inténtalo de nuevo.",
+      "en": "Couldn’t copy the setup for {0}. Select the text below and copy it manually.",
+      "ru": "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную.",
+      "es": "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.setup-text": {
+      "en": "Setup text for {0}",
+      "ru": "Текст настройки для {0}",
+      "es": "Texto de configuración de {0}",
       "platforms": [
         "windows",
         "mac"

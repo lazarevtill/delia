@@ -1771,9 +1771,16 @@ pub mod s {
     }
 
     pub fn mcp_copy_failed(a0: &str) -> String {
-        let en = "Couldn’t copy the setup for {0}, please try again.";
-        let ru = "Не удалось скопировать настройки для {0}, попробуйте ещё раз.";
-        let es = "No se pudo copiar la configuración de {0}, inténtalo de nuevo.";
+        let en = "Couldn’t copy the setup for {0}. Select the text below and copy it manually.";
+        let ru = "Не удалось скопировать настройки для {0}. Выделите текст ниже и скопируйте его вручную.";
+        let es = "No se pudo copiar la configuración de {0}. Selecciona el texto de abajo y cópialo manualmente.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_setup_text(a0: &str) -> String {
+        let en = "Setup text for {0}";
+        let ru = "Текст настройки для {0}";
+        let es = "Texto de configuración de {0}";
         fill(pick(en, ru, es), &[a0])
     }
 

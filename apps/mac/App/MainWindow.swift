@@ -110,10 +110,10 @@ struct WindowMacConfig: Decodable, Equatable {
     var firstPageWidth: CGFloat, firstHeight: CGFloat, sidebarMin: CGFloat, sidebarIdeal: CGFloat, sidebarMax: CGFloat
     var pageMinWidth: CGFloat, pageMinHeight: CGFloat, meetingsMaxWidth: CGFloat
     /// A short quiet period after the Settings form changes size before revealing a section.
-    var settingsLayoutMs: Int
+    var settingsLayoutMs: Int, settingsRevealAttempts: Int
     func validate() throws {
         guard firstPageWidth > 0, firstHeight > 0, sidebarMin > 0, sidebarMin <= sidebarIdeal, sidebarIdeal <= sidebarMax, pageMinWidth > 0,
-              pageMinHeight > 0, meetingsMaxWidth > 0, settingsLayoutMs > 0 else { throw CocoaError(.fileReadCorruptFile) }
+              pageMinHeight > 0, meetingsMaxWidth > 0, settingsLayoutMs > 0, settingsRevealAttempts > 0 else { throw CocoaError(.fileReadCorruptFile) }
     }
     /// The smallest size of the main window's content under its title bar and toolbar: the sidebar's narrowest beside the page's.
     var smallest: NSSize { NSSize(width: sidebarMin + pageMinWidth, height: pageMinHeight) }

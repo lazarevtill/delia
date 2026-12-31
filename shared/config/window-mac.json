@@ -7,5 +7,6 @@
   "pageMinWidth": 538,
   "pageMinHeight": 508,
   "meetingsMaxWidth": 800,
-  "settingsLayoutMs": 80
+  "settingsLayoutMs": 80,
+  "settingsRevealAttempts": 3
 }

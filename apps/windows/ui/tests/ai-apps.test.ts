@@ -1,7 +1,7 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, assistantSetup, connectedLine, pasteLine, setupState, type AppRow, type Connected } from "../src/lib/ai-apps.ts";
+import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupMessage, setupState, type AppRow, type Connected } from "../src/lib/ai-apps.ts";
 import { S, each } from "../src/lib/strings.ts";
 
 // spec: mcp R1. Someone using voice control can start with the text on the button.
@@ -109,6 +109,7 @@ test("Other apps only copies JSON on a click and explains where it goes", async 
   assert.equal(state.outcomes[row.id], "copied");
   assert.equal(appName(row.id), S.mcpAppOther());
   assert.equal(pasteLine(row), S.mcpPasteOther());
+  assert.equal(setupMessage(row, undefined, state.outcomes[row.id]), S.mcpCopied() + ". " + S.mcpPasteOther());
 });
 
 // spec: mcp R1
@@ -197,10 +198,18 @@ test("Copy JSON gives just the manual entry and reports a clipboard failure in i
   await actions.copy(row, true);
   assert.deepEqual(calls, ["{}"]);
   assert.equal(state.outcomes[row.id], "copiedEntry");
+  assert.equal(manualSetup(row, state.outcomes[row.id]), undefined);
   io.write = async () => { throw new Error("clipboard denied"); };
   await actions.copy(row);
   assert.equal(state.outcomes[row.id], "copyFailed");
+  assert.deepEqual(manualSetup(row, state.outcomes[row.id]), { text: "request", hint: pasteLine(row) });
   assert.equal(state.error, null);
+  await actions.copy(row, true);
+  assert.equal(state.outcomes[row.id], "entryFailed");
+  assert.deepEqual(manualSetup(row, state.outcomes[row.id]), { text: "{}", hint: S.mcpManual() });
+  await actions.change(false);
+  assert.equal(state.outcomes[row.id], undefined);
+  assert.equal(manualSetup(row, state.outcomes[row.id]), undefined);
 });
 
 // spec: mcp R1
@@ -213,6 +222,26 @@ test("a fresh visit clears an old save error after settings can be read again", 
   await actions.refresh();
   assert.equal(state.error, null);
   assert.equal(state.on, false);
+});
+
+// spec: mcp R1
+test("a refused revocation followed by a failed read keeps Off available", async () => {
+  const { state, io, actions } = assistants();
+  await actions.refresh();
+  await actions.change(true);
+  const save = io.save, read = io.read;
+  io.save = async () => { throw new Error("refused"); };
+  io.read = async () => { throw new Error("unavailable"); };
+  assert.equal(await actions.change(false), false);
+  assert.ok(state.error);
+  assert.equal(state.known, false);
+  assert.equal(state.helperReady, false);
+  assert.equal(state.on, true);
+  io.save = save;
+  io.read = read;
+  assert.equal(await actions.change(false), true);
+  assert.equal(state.on, false);
+  assert.equal(state.error, null);
 });
 
 // spec: mcp R1

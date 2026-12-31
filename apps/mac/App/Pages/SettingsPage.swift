@@ -6,11 +6,13 @@ import SwiftUI
 struct SettingsFocus {
     let keyboard: FocusState<UIState.SettingsSection?>.Binding
     let spoken: AccessibilityFocusState<UIState.SettingsSection?>.Binding
+    let visibility: @MainActor (UIState.SettingsSection, Bool) -> Void
 }
 extension View {
     @ViewBuilder func settingsTarget(_ section: UIState.SettingsSection, _ focus: SettingsFocus?) -> some View {
         if let focus {
             self.focused(focus.keyboard, equals: section).accessibilityFocused(focus.spoken, equals: section)
+                .onScrollVisibilityChange(threshold: 1) { focus.visibility(section, $0) }
         } else { self }
     }
 }
@@ -30,6 +32,7 @@ struct SettingsPage: View {
     /// Summaries' address, AI and key as typed and not saved, for as long as Settings shows.
     @State private var summaryDrafts = SummaryDrafts()
     @State private var contentSize: CGSize = .zero
+    @State private var visible: Set<UIState.SettingsSection> = []
     @FocusState private var keyboard: UIState.SettingsSection?
     @AccessibilityFocusState private var spoken: UIState.SettingsSection?
     private struct Destination: Equatable {
@@ -47,18 +50,36 @@ struct SettingsPage: View {
                 .onDisappear { runtime.ui.settingsRequest = nil }
                 .task(id: target) {
                     guard let requested = target.request, target.size.height > 0 else { return }
-                    // A grouped form can lose a scroll as its rows grow. Each new size restarts this one-shot wait.
-                    do { try await Task.sleep(for: .milliseconds(windowSizes.settingsLayoutMs)) } catch { return }
-                    guard !Task.isCancelled, runtime.ui.settingsRequest == requested else { return }
-                    scroller.scrollTo(requested.section, anchor: .top)
-                    keyboard = requested.section
-                    spoken = requested.section
-                    runtime.ui.settingsRequest = nil
+                    await Self.reveal(requested, in: runtime.ui, attempts: windowSizes.settingsRevealAttempts,
+                                      scroll: { scroller.scrollTo(requested.section, anchor: .top) },
+                                      visible: { visible.contains(requested.section) },
+                                      focus: { keyboard = requested.section; spoken = requested.section },
+                                      settle: { try await Task.sleep(for: .milliseconds(windowSizes.settingsLayoutMs)) })
                 }
         }
     }
+    /// A grouped form can lose an early scroll. Keep the request through the next layout and move
+    /// focus only when its control is in view. A new size restarts this task. A user scroll cancels it.
+    static func reveal(_ request: UIState.SettingsRequest, in ui: UIState, attempts: Int,
+                       scroll: () -> Void, visible: () -> Bool, focus: () -> Void,
+                       settle: () async throws -> Void) async {
+        func current() -> Bool { !Task.isCancelled && ui.settingsRequest == request }
+        do {
+            try await settle()
+            for _ in 0..<attempts {
+                guard current() else { return }
+                scroll()
+                try await settle()
+                guard current() else { return }
+                if visible() { focus(); break }
+            }
+            if current() { ui.settingsRequest = nil }
+        } catch { return }
+    }
     private func form(_ scroller: ScrollViewProxy) -> some View {
-        let focus = SettingsFocus(keyboard: $keyboard, spoken: $spoken)
+        let focus = SettingsFocus(keyboard: $keyboard, spoken: $spoken) { section, shown in
+            if shown { visible.insert(section) } else { visible.remove(section) }
+        }
         return Form {
             if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                 Text(S.appName() + " " + version).foregroundStyle(.secondary).textSelection(.enabled)
