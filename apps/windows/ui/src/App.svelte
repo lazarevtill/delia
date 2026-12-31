@@ -456,8 +456,7 @@
             <a
               href="#notes"
               data-collection={item.id}
-              title={item.name}
-              aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
+              title={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
               aria-current={page === "notes" && collection === item.id ? "page" : undefined}
               onclick={() => {
                 collection = item.id;
@@ -466,7 +465,7 @@
             >
               <span class="icon" aria-hidden="true">&#xE8B7;</span>
               <span class="name">{item.name}</span>
-              <span class="count">{counted[item.id]}</span>
+              <span class="count"><span class="unseen">{S.pageNotes()}</span>{counted[item.id]}</span>
             </a>
           </li>
         {/each}

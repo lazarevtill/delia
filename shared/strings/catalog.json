@@ -6013,6 +6013,15 @@
         "mac"
       ]
     },
+    "meetings.day-more": {
+      "en": "and {0} more",
+      "ru": "и ещё {0}",
+      "es": "y {0} más",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "meetings.day-none": {
       "en": "No meetings on this day.",
       "ru": "В этот день встреч нет.",

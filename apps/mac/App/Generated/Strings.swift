@@ -3399,6 +3399,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func meetingsDayMore(_ a0: String) -> String {
+        let en = "and {0} more"
+        let ru = "и ещё {0}"
+        let es = "y {0} más"
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func meetingsDayNone() -> String {
         let en = "No meetings on this day."
         let ru = "В этот день встреч нет."

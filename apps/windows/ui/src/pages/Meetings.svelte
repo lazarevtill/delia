@@ -528,6 +528,7 @@
         {/each}
         {#each weeks.days as day, i (day)}
           {@const held = byDay.get(day)?.meetings ?? []}
+          {@const preview = held.length > lines ? held.slice(0, lines - 1) : held}
           <button
             type="button"
             class="cell"
@@ -535,27 +536,33 @@
             style:grid-column-start={i === 0 ? weeks.lead + 1 : null}
             aria-pressed={day === picked}
             aria-current={day === today ? "date" : undefined}
-            aria-label={[dayName(day), ...held.map((m) => `${time.format(m.startMs)} ${m.title}`)].join(", ")}
             data-day={day}
             tabindex={day === tabStop ? 0 : -1}
             onfocus={() => (focusedDay = day)}
             onkeydown={(event) => dayKey(event, day)}
             onclick={() => pick(day)}
           >
-            <span class="number">{i + 1}</span>
-            {#each held.slice(0, held.length > lines ? lines - 1 : lines) as meeting (meeting.id)}
+            <!-- Speak just the preview while moving by day. Picking the day opens every row below. -->
+            <span class="unseen">{dayName(day)}</span>
+            <span class="number" aria-hidden="true">{i + 1}</span>
+            {#each preview as meeting (meeting.id)}
+              {@const start = time.format(meeting.startMs)}
               <span
                 class="entry"
                 class:recorded={meeting.call || recordedNotes(meeting, events, list.notes).length > 0}
-                title={`${time.format(meeting.startMs)} ${meeting.title}`}
-                ><span class="at">{time.format(meeting.startMs)}</span> {meeting.title}</span
+                title={`${start} ${meeting.title}`}
+                ><span class="unseen">{start}</span><span class="at" aria-hidden="true">{start}</span> {meeting.title}</span
               >
             {/each}
-            {#if held.length > lines}
-              <span class="more">+{held.length - lines + 1}</span>
+            {#if held.length > preview.length}
+              {@const more = held.length - preview.length}
+              <span class="more">
+                <span class="unseen">{S.meetingsDayMore(String(more))}</span>
+                <span aria-hidden="true">+{more}</span>
+              </span>
             {/if}
             {#if held.length > 0}
-              <span class="count">{held.length}</span>
+              <span class="count"><span class="unseen">{S.pageMeetings()}</span>{held.length}</span>
             {/if}
           </button>
         {/each}

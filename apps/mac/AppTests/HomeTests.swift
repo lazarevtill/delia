@@ -523,6 +523,26 @@ private func todaysMeetings() -> [RawEvent] {
         #expect(!buttons().contains(S.meetingsEarlier()), "nothing older")
     }
 
+    // spec: calendar R16: VoiceOver can move past a full day without reading every row. Picking it keeps the full list.
+    @Test(.timeLimit(.minutes(1))) func aBusyDaySpeaksJustItsPreviewAndKeepsAllRowsUnderIt() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let runtime = try AppRuntime(dir: dir, reconcileModels: false)
+        let noon = Int64(Calendar.current.startOfDay(for: .now).timeIntervalSince1970) * 1000 + 720 * calendarMinute
+        let events = (0..<(runtime.calendar.config.dayRows + 4)).map { i in
+            let start = noon + Int64(i) * calendarMinute
+            return calendarMeeting("check-\(i)", "Meeting \(i)", start: start, end: start + calendarMinute)
+        }
+        try await allowCalendar(runtime, events)
+        runtime.ui.meetingsMonth = true
+        let window = try await meetingsWindow(runtime); defer { window.close() }
+        func labels(_ id: String) -> [String] { accessibilityNodes(window).filter { $0.identifier == id }.map(\.label) }
+        try await waitUntil { labels("external.meeting-row").count == events.count }
+        let day = try #require(labels("external.meeting-day").first { $0.contains("Meeting 0") })
+        #expect(!day.contains("Meeting \(runtime.calendar.config.dayRows - 1)"))
+        #expect(day.hasSuffix(S.meetingsDayMore("5")))
+        #expect(labels("external.meeting-row").last?.contains("Meeting \(events.count - 1)") == true)
+    }
+
     // spec: calendar R16: the month shows each day with its meetings' and calls' titles, today picked, whose rows follow it; a
     // day picked shows its own rows, or that it has none, and another month picks none
     @Test(.timeLimit(.minutes(1))) func theMonthShowsItsDaysAndThePickedDaysRows() async throws {

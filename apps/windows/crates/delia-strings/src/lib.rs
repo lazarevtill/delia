@@ -3709,6 +3709,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn meetings_day_more(a0: &str) -> String {
+        let en = "and {0} more";
+        let ru = "и ещё {0}";
+        let es = "y {0} más";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn meetings_day_none() -> String {
         let en = "No meetings on this day.";
         let ru = "В этот день встреч нет.";

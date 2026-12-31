@@ -3170,6 +3170,12 @@ export const S = {
     const es = "Mes siguiente";
     return pick(en, ru, es);
   },
+  meetingsDayMore(a0: string): string {
+    const en = "and {0} more";
+    const ru = "и ещё {0}";
+    const es = "y {0} más";
+    return fill(pick(en, ru, es), [a0]);
+  },
   meetingsDayNone(): string {
     const en = "No meetings on this day.";
     const ru = "В этот день встреч нет.";

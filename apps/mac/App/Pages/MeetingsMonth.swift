@@ -61,14 +61,15 @@ struct MeetingsMonth: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(spoken(day, held))
+        .accessibilityLabel(spoken(day, held, titles: titles))
         .accessibilityAddTraits(day == picked ? .isSelected : []).accessibilityIdentifier("external.meeting-day")
     }
-    /// The day in full, whether it is today, and each meeting's start and title.
-    private func spoken(_ day: String, _ held: [CalendarEvent]) -> String {
+    /// Speak just the preview while moving between days. Picking a day gives every row below.
+    private func spoken(_ day: String, _ held: [CalendarEvent], titles: Int) -> String {
         var parts: [String] = [monthDayShown(day)]
         if day == today { parts.append(S.notesDayToday()) }
-        for meeting in held { parts.append(meetingTime(meeting.startMs) + " " + meeting.title) }
+        for meeting in held.prefix(titles) { parts.append(meetingTime(meeting.startMs) + " " + meeting.title) }
+        if held.count > titles { parts.append(S.meetingsDayMore(String(held.count - titles))) }
         return parts.joined(separator: ", ")
     }
     /// One line of a day: a title cut to it, its edge in the accent colour once a note recorded it.
