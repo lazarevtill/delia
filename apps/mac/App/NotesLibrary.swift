@@ -188,8 +188,8 @@ import Observation
         switch change {
         case .changed(let note):
             let old = rows.first { $0.id == note.header.id }?.header, new = note.header
-            listed = (new.id, old.map { $0.title != new.title || $0.status != new.status || $0.startLocal != new.startLocal } ?? true)
-        case .removed(let id): listed = (id, true)
+            listed = (new.id, old.map { $0.title != new.title || $0.status != new.status || $0.startMs != new.startMs || $0.startLocal != new.startLocal } ?? true)
+        case .removed(let id): listed = (id, waiting[id] == nil)
         case .audio: listed = nil
         }
         if let listed { versions[listed.0, default: 0] += 1 }
@@ -219,15 +219,21 @@ import Observation
             let previous = rows[index].header
             guard previous != note.header else { return false }
             rows[index] = ListedNote(header: note.header, audioKept: rows[index].audioKept)
-            if previous.startMs != note.header.startMs { rows.sort { $0.header.startMs > $1.header.startMs } }
-            return true
+            if previous.startMs != note.header.startMs {
+                rows.sort { NoteStore.listedFirst($0.header, $1.header) }
+                return true
+            }
+            return previous.startLocal != note.header.startLocal
         case .removed(let id):
-            rows.removeAll { $0.id == id }; waiting[id] = nil; chosen.remove(id)
+            // A pending move already took its row. A listing in flight replays this change after the move.
+            let wasVisible = waiting.removeValue(forKey: id) == nil
+            if wasVisible { rows.removeAll { $0.id == id } }
+            chosen.remove(id)
             if selection == .note(id) { loadToken = UUID(); selected = nil; loadFailed = id }
             if lastNoteID == id { lastNoteID = nil }
             if focusMyNotes == id { focusMyNotes = nil }
             if focusTitle == id { focusTitle = nil }
-            return true
+            return wasVisible
         case .audio(let id, let kept):
             if let row = waiting[id] { waiting[id] = ListedNote(header: row.header, audioKept: kept) }
             if let index = rows.firstIndex(where: { $0.id == id }), rows[index].audioKept != kept {
@@ -254,25 +260,26 @@ import Observation
     /// note in the list not going, else the one before, else Notes. A note Move to Trash is not offered for stays, and the window
     /// says so.
     func trash(_ ids: [String]) {
-        let listed = ids.compactMap { id in rows.first { $0.id == id } }
-        // The store refuses what records or is written; the app alone knows a failed Stop still holds the files.
-        if listed.contains(where: { trashRefusal($0.header) != nil }) { trashProblem = S.noteTrashFailed() }
-        let going = Set(listed.filter { trashRefusal($0.header) == nil }.map(\.id))
+        let requested = Set(ids)
+        var going: [String: ListedNote] = [:]
+        for row in rows where requested.contains(row.id) {
+            if trashRefusal(row.header) == nil { going[row.id] = row }
+            else { trashProblem = S.noteTrashFailed() }
+        }
         guard !going.isEmpty else { return }
         let shown = selection ?? .page(.home)
         var to: Selection?
-        if case .note(let id) = shown, going.contains(id), let index = rows.firstIndex(where: { $0.id == id }) {
-            let left = rows.filter { !going.contains($0.id) }, after = rows[..<index].filter { !going.contains($0.id) }.count
-            to = (left.indices.contains(after) ? left[after] : left.last).map { .note($0.id) } ?? .page(.notes)
+        if case .note(let id) = shown, going[id] != nil, let index = rows.firstIndex(where: { $0.id == id }) {
+            let next = rows[index...].first { going[$0.id] == nil } ?? rows[..<index].last { going[$0.id] == nil }
+            to = next.map { .note($0.id) } ?? .page(.notes)
         }
-        _ = pending.add(listed.map(\.id).filter(going.contains), from: to == nil ? nil : shown, to: to)
-        for row in listed where going.contains(row.id) {
-            rows.removeAll { $0.id == row.id }; waiting[row.id] = row; chosen.remove(row.id)
-            if focusMyNotes == row.id { focusMyNotes = nil }
-            if focusTitle == row.id { focusTitle = nil }
-        }
-        regroup()
-        for id in going { versions[id, default: 0] += 1; changed(id, true) }
+        let moved = pending.add(ids.filter { going[$0] != nil }, from: to == nil ? nil : shown, to: to)
+        rows.removeAll { going[$0.id] != nil }
+        waiting.merge(going) { _, row in row }
+        chosen.subtract(going.keys)
+        if let id = focusMyNotes, going[id] != nil { focusMyNotes = nil }
+        if let id = focusTitle, going[id] != nil { focusTitle = nil }
+        batchChanged(moved)
         if let to { selection = to }
         time()
     }
@@ -300,21 +307,29 @@ import Observation
     /// the list, the others still go, and once all ended the window names the notes that stayed.
     func endNotice() async {
         noticeTimer?.cancel(); noticeTimer = nil
-        var stayed: [String] = [], moved = 0
+        var refused: [String] = [], moved = 0
         for id in pending.take() {
             guard let row = waiting[id] else { continue } // gone meanwhile, as in Finder
-            guard trashRefusal(row.header) == nil else { putBack([id]); stayed.append(row.header.title); continue }
+            guard trashRefusal(row.header) == nil else { refused.append(id); continue }
             do { try await moveToTrash(id) }
             catch {
-                putBack([id]); stayed.append(row.header.title)
+                refused.append(id)
                 appLog.error("note-trash-failed \((error as NSError).code, privacy: .public)"); continue
             }
             moved += 1; trashed.insert(id); didTrash(id)
-            let at = rows.firstIndex { NoteStore.listedFirst(row.header, $0.header) } ?? rows.count, shown = selection == .note(id)
+            let shown = selection == .note(id)
             publish(.removed(id)) // a read of it still running is dropped, and a listing that began before the move leaves it out
-            if shown { selection = (rows.indices.contains(at) ? rows[at] : rows.last).map { .note($0.id) } ?? .page(.notes) }
+            if shown {
+                let next = rows.first { NoteStore.listedFirst(row.header, $0.header) } ?? rows.last
+                selection = next.map { .note($0.id) } ?? .page(.notes)
+            }
         }
-        if !stayed.isEmpty { trashProblem = trashFailedText(stayed, othersWent: moved > 0, named: trashNamed) }
+        // Restore the latest version of every failed row in one sort and refresh, before naming them.
+        let stayed = refused.compactMap { waiting[$0]?.header.title }
+        if !stayed.isEmpty {
+            putBack(refused)
+            trashProblem = trashFailedText(stayed, othersWent: moved > 0, named: trashNamed)
+        }
     }
     /// The notice's time, while it runs and no failure alert covers it: its end moves the notes, unless it started again or
     /// stopped meanwhile.
@@ -331,16 +346,20 @@ import Observation
     }
     /// Notes waiting under the notice back in the list, each at its place by its start, as a listing has it (note R7); how many.
     @discardableResult private func putBack(_ ids: [String]) -> Int {
-        var back: [String] = []
-        for id in ids {
-            guard let row = waiting.removeValue(forKey: id) else { continue }
-            let at = rows.firstIndex { NoteStore.listedFirst(row.header, $0.header) } ?? rows.count
-            rows.insert(row, at: at); back.append(id)
-        }
+        let back = ids.compactMap { waiting.removeValue(forKey: $0) }
         guard !back.isEmpty else { return 0 }
-        regroup()
-        for id in back { versions[id, default: 0] += 1; changed(id, true) }
+        rows.append(contentsOf: back)
+        rows.sort { NoteStore.listedFirst($0.header, $1.header) }
+        batchChanged(back.map(\.id))
         return back.count
+    }
+    /// Invalidate every affected text, then let search refresh the list and counts once for the whole change.
+    private func batchChanged(_ ids: [String]) {
+        regroup()
+        for id in ids {
+            versions[id, default: 0] += 1
+            changed(id, id == ids.last)
+        }
     }
     /// Record goes into the last-opened note while it is a draft, else into a new note.
     var recordTarget: String? {

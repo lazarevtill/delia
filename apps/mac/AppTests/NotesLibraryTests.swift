@@ -11,6 +11,36 @@ actor AsyncGate { private var opened = false; private var waiters: [CheckedConti
     func wait() async { if opened { return }; await withCheckedContinuation { waiters.append($0) } }
     func open() { opened = true; waiters.forEach { $0.resume() }; waiters.removeAll() } }
 
+// spec: note R7 R17, search R2
+@MainActor @Test func simultaneousStartsAndBulkUndoKeepTheListingOrder() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let library = NotesLibrary(store: store, load: { try await store.load($0) })
+    for ms in 1...12 {
+        _ = try await store.create(startMs: Int64(ms), title: "n\(ms)", startLocal: "2026-11-11 10:00", status: .ready)
+    }
+    await library.reload()
+    var latest = try await store.load("12")
+    latest.header.startMs = 0
+    library.noteChanged(latest)
+    latest.header.startMs = 1
+    try await store.save(latest)
+    library.noteChanged(latest)
+    let order = try await store.list().notes.map(\.id)
+    #expect(library.rows.map(\.id) == order)
+    var changed: [String] = [], refreshes = 0
+    library.changed = { id, listed in
+        if let id { changed.append(id) }
+        if listed { refreshes += 1 }
+    }
+    library.trash(["9", "8", "10", "9", "missing", "1"])
+    #expect(library.pending.notes == ["9", "8", "10", "1"])
+    #expect(Set(changed) == ["9", "8", "10", "1"] && changed.count == 4 && refreshes == 1)
+    #expect(library.undoTrash() == 4)
+    #expect(library.rows.map(\.id) == order && library.groups.flatMap(\.ids) == order)
+    #expect(changed.count == 8 && refreshes == 2)
+}
+
 // spec: note R6 R7 R8
 @MainActor @Test(.timeLimit(.minutes(1))) func libraryListsHeadersGroupsByDayAndInvalidatesLoadsOnNavigation() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
@@ -573,6 +603,8 @@ private actor HeldWaits {
     }
     await library.reload()
     library.trash(["2", "3", "1"])
+    var refreshes = 0
+    library.changed = { _, listed in if listed { refreshes += 1 } }
     let ending = Task { await library.endNotice() }
     await reached.wait() // "2" and "3" failed; "1" is still being moved
     #expect(library.trashProblem == nil, "nothing said while a move still runs")
@@ -580,6 +612,7 @@ private actor HeldWaits {
     #expect(library.trashProblem == S.noteTrashFailedManyRestMac(S.noteTrashQuotedMac("n2") + ", " + S.noteTrashQuotedMac("n3")))
     let moved = try FileManager.default.contentsOfDirectory(atPath: bin.path)
     #expect(library.rows.map(\.id) == ["3", "2"] && moved == ["1"])
+    #expect(refreshes == 1, "all failed rows return with one list refresh")
 }
 
 // spec: note R17: while the alert about a failed move shows, a newer notice's time does not run, so nothing goes while the alert

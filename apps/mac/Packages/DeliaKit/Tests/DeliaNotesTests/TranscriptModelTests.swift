@@ -16,6 +16,26 @@ private func note(_ id:String,status:NoteStatus = .recording)->StoredNote {
 private let live=liveSpeakers(me:"Me",others:"Others")
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct TranscriptModelTests {
+    // spec: fillers R2, note R20 R28, recording R35
+    @Test func onlyTheCurrentTranscriptReusesItsDisplayedWordsAndTurns() {
+        let model = TranscriptModel()
+        var first = note("1")
+        first.body.lines = [line("1", "a", 0, "Um, hello."), line("2", "b", 500, "uh"), line("3", "a", 900, "World.")]
+        let epoch = model.select(first)
+        let hidden = ["um", "uh"]
+        let rows = model.display(fillers: hidden, paragraphChars: 6)
+        #expect(rows.ids == ["1", "3"] && rows.lines.first?.text == "Um, hello.")
+        #expect(rows.words == ["Hello.", "World."] && rows.starts == [.turn, .paragraph])
+        #expect(model.display(fillers: hidden, paragraphChars: 6) === rows)
+        #expect(model.display(fillers: hidden, paragraphChars: 7).starts == [.turn, .none])
+        #expect(model.display(fillers: nil, paragraphChars: 6).lines == first.body.lines)
+        let change = BuiltTranscript(speakers: [], lines: [line("1", "a", 0, "Edited.")])
+        model.apply(.replace(change), stamp: TranscriptStamp(noteID: "1", epoch: epoch, sequence: 1), wasAtBottom: false, anchor: nil)
+        #expect(model.display(fillers: hidden, paragraphChars: 6).words == ["Edited."])
+        model.select(note("2"))
+        #expect(model.display(fillers: hidden, paragraphChars: 6).lines.isEmpty)
+    }
+
     // spec: recording R34
     @Test func followOnlyIfPreviouslyAtBottom() {
         let model=TranscriptModel(),epoch=model.select(note("1"))

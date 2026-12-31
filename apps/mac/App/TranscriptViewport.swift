@@ -114,6 +114,8 @@ import Observation
         }
         // The reader's row follows the rows' newest measurements, also with no scroll, as after `relaidOut`.
         firstVisibleID = topRow(visible)?.key
+        // The last line can measure after the final scroll geometry, without another change of the clip.
+        if id == order.last, visible.height > 0 { updateBottom() }
         if case .anchor(let anchored, let offset)? = pending, anchored == id { reach(frame, offset) } else { reviseEstimate() }
     }
     /// The anchored row measured for this restore: the exact position, from its newest measurement, as the lazy stack can
@@ -170,15 +172,17 @@ import Observation
     func viewport(_ rect: CGRect, contentHeight: CGFloat) {
         // Following the bottom lasts until the reader scrolls up: content that grows below, as a long transcript's
         // rows replace their estimated heights or a line lands, is followed too.
-        if requestedBottom && rect.minY < visible.minY - 1 { requestedBottom = false }
+        // When Jump to live disappears the clip grows up from the same bottom. Only moving both edges up
+        // away from the end is a reader leaving it.
+        if requestedBottom, rect.minY < visible.minY - 1, rect.maxY < visible.maxY - 1, rect.maxY + 4 < contentHeight {
+            requestedBottom = false
+            dropScrolls()
+        }
         if visible.width > 0, abs(rect.width - visible.width) > 0.5 { layout += 1 } // a new width lays every row out again
         if rect != visible { scrolledTo = nil }
         // The content's newest measurement; only before it has one, the lowest row measured stands in.
         visible = rect; self.contentHeight = contentHeight > 0 ? contentHeight : frames.values.map(\.maxY).max() ?? 0
-        // At the bottom: the content's end is in view, or the last line is in full view, as a long lazy transcript's
-        // scroll view can stop a few points before the content's measured end.
-        atBottom = self.contentHeight <= rect.maxY + 4 || order.last.flatMap { frames[$0] }.map { $0.maxY <= rect.maxY + 4 } == true
-        if requestedBottom && !atBottom { scroll(.greatestFiniteMagnitude) }
+        updateBottom()
         reviseEstimate(seen: rect.minY)
         let first = topRow(rect)
         firstVisibleID = first?.key
@@ -191,6 +195,12 @@ import Observation
         }
         // The saved anchor stays until a restoration has completed.
         if pending == nil { keepPlace(rect) }
+    }
+    /// The scroll view may stop a few points before a lazy stack's measured end even with its last line fully visible.
+    private func updateBottom() {
+        let end = visible.maxY + 4
+        atBottom = contentHeight <= end || order.last.flatMap { frames[$0] }.map { $0.maxY <= end } == true
+        if requestedBottom && !atBottom { scroll(.greatestFiniteMagnitude) }
     }
     /// The shown view's scroller ran the scroll asked for `asked`, after the layout that asked it, and the scroll view stopped at
     /// `y`: short of `asked`, as at the content's end or its start, the view is as near as the scroll view reaches, and a restore
@@ -232,8 +242,13 @@ import Observation
     /// The row at the top edge: the lowest top at or above it, so a row still holding a taller measurement from a narrower
     /// layout never takes the edge from the row really there; else the first row below the edge.
     private func topRow(_ rect: CGRect) -> (key: String, value: CGRect)? {
-        let shown = frames.filter { $0.value.maxY > rect.minY && $0.value.minY < rect.maxY }
-        return shown.filter { $0.value.minY <= rect.minY }.max { $0.value.minY < $1.value.minY } ?? shown.min { $0.value.minY < $1.value.minY }
+        var above: (key: String, value: CGRect)?, below: (key: String, value: CGRect)?
+        for row in frames where row.value.maxY > rect.minY && row.value.minY < rect.maxY {
+            if row.value.minY <= rect.minY {
+                if row.value.minY > (above?.value.minY ?? -.infinity) { above = row }
+            } else if row.value.minY < (below?.value.minY ?? .infinity) { below = row }
+        }
+        return above ?? below
     }
     /// After a model update: bottom follows at once; an anchor waits for its row's frame of this generation. `relaid`: the
     /// restore of Hide filler words' new layout (`relaidOut`), whose frames of rows not holding the view it drops.

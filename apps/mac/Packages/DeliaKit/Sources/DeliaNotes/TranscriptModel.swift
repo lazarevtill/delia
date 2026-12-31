@@ -10,10 +10,58 @@ public struct TranscriptStamp:Sendable,Equatable {
     public init(noteID:String,epoch:UUID,sequence:Int){self.noteID=noteID;self.epoch=epoch;self.sequence=sequence}
 }
 public enum TranscriptDelta:Sendable {case append([NoteLine],[NoteSpeaker]),live(CaptureSource,[NoteLine],[NoteSpeaker]),replace(BuiltTranscript)}
+
+/// The rows for one layout of the selected transcript (fillers R2, note R20, R28). Edits take the saved
+/// line. Paragraphs, highlights and find take the words the reader sees.
+public final class TranscriptDisplay: Sendable {
+    public let lines: [NoteLine]
+    public let ids: [String]
+    public let words: [String]
+    public let starts: [LineStart]
+    fileprivate let fillers: [String]?
+    fileprivate let paragraphChars: Int
+
+    fileprivate init(_ original: [NoteLine], fillers: [String]?, paragraphChars: Int) {
+        self.fillers = fillers
+        self.paragraphChars = paragraphChars
+        let shown: [NoteLine]
+        if let fillers {
+            var kept: [NoteLine] = [], cleaned: [NoteLine] = []
+            kept.reserveCapacity(original.count)
+            cleaned.reserveCapacity(original.count)
+            for line in original {
+                var visible = line
+                visible.text = withoutFillers(line.text, fillers: fillers)
+                if visible.text.isEmpty { continue }
+                kept.append(line)
+                cleaned.append(visible)
+            }
+            lines = kept
+            shown = cleaned
+        } else {
+            lines = original
+            shown = original
+        }
+        ids = lines.map(\.id)
+        words = shown.map(\.text)
+        starts = lineStarts(shown, paragraphChars: paragraphChars)
+    }
+}
+
 @MainActor @Observable public final class TranscriptModel {
     public private(set) var noteID:String?
     public private(set) var epoch=UUID()
-    public private(set) var lines:[NoteLine]=[]
+    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil } }
+    @ObservationIgnored private var displayRows: TranscriptDisplay?
+    /// Playhead, scrolling and pointer changes reuse the same rows. Read lines even on a hit so the view
+    /// keeps observing edits, live lines, a final transcript and a change of selection.
+    public func display(fillers: [String]?, paragraphChars: Int) -> TranscriptDisplay {
+        let original = lines
+        if let displayRows, displayRows.fillers == fillers, displayRows.paragraphChars == paragraphChars { return displayRows }
+        let rows = TranscriptDisplay(original, fillers: fillers, paragraphChars: paragraphChars)
+        displayRows = rows
+        return rows
+    }
     public private(set) var speakers:[NoteSpeaker]=[]
     public private(set) var follow:FollowAction = .none
     public private(set) var followRevision=0

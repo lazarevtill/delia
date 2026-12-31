@@ -35,8 +35,10 @@ struct AccessibilityNode: Equatable {
 }
 
 /// The window's accessibility nodes in depth-first order; `stop` ends the walk early once it returns true, and the walk
-/// does not go into a node `descend` refuses.
+/// does not go into a node `descend` refuses. The scale check needs the newest and oldest rows of Notes,
+/// without asking AppKit to materialize thousands of intermediate rows.
 @MainActor func accessibilityNodes(_ window: NSWindow, descend: (AccessibilityNode) -> Bool = { _ in true },
+                                   outlineEnds: Int? = nil,
                                    stop: (AccessibilityNode, NSObject) -> Bool = { _, _ in false }) -> [AccessibilityNode] {
     var nodes: [AccessibilityNode] = [], done = false
     func walk(_ element: Any, depth: Int) {
@@ -52,15 +54,21 @@ struct AccessibilityNode: Equatable {
         nodes.append(found)
         if stop(found, node) { done = true; return }
         guard descend(found) else { return }
-        for child in attribute(node, "accessibilityChildren") as? [Any] ?? [] { walk(child, depth: depth + 1) }
+        let children = attribute(node, "accessibilityChildren") as? [Any] ?? []
+        if found.role == "AXOutline", let take = outlineEnds, children.count > 2 * take {
+            for child in children.prefix(take) { walk(child, depth: depth + 1) }
+            for child in children.suffix(take) { walk(child, depth: depth + 1) }
+        } else {
+            for child in children { if done { break }; walk(child, depth: depth + 1) }
+        }
     }
     walk(window, depth: 0)
     return nodes
 }
 
 /// `role "label" = value` lines, indented by depth.
-@MainActor func accessibilityTree(_ window: NSWindow, descend: (AccessibilityNode) -> Bool = { _ in true }) -> String {
-    accessibilityNodes(window, descend: descend).map(\.line).joined(separator: "\n") + "\n"
+@MainActor func accessibilityTree(_ window: NSWindow, descend: (AccessibilityNode) -> Bool = { _ in true }, outlineEnds: Int? = nil) -> String {
+    accessibilityNodes(window, descend: descend, outlineEnds: outlineEnds).map(\.line).joined(separator: "\n") + "\n"
 }
 
 /// Presses the first element labelled `label`, after the first node labelled or reading `after` when one is given, through

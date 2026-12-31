@@ -764,6 +764,27 @@ import Testing
     #expect(asked.isEmpty && !v.atBottom)
 }
 
+// spec: recording R34: removing Jump to live makes the viewport taller, moving its top up without the reader
+// scrolling. Follow the bottom through that layout, and through a late measurement of the last row.
+@MainActor @Test func removingJumpToLiveKeepsTheBottomUntilTheReaderScrolls() {
+    let v = TranscriptViewport()
+    var asked: [CGFloat] = []
+    v.scroll = { asked.append($0) }
+    let lines = [NoteLine(id: "last", speaker: "me", startMs: 0, endMs: 1, text: "last")]
+    v.open("n", lines: lines)
+    v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 1000)
+    v.restore(.bottom, lines: lines)
+    v.viewport(CGRect(x: 0, y: 900, width: 300, height: 100), contentHeight: 1000)
+    v.viewport(CGRect(x: 0, y: 862, width: 300, height: 138), contentHeight: 1000)
+    asked.removeAll()
+    v.viewport(v.visible, contentHeight: 1038)
+    #expect(v.requestedBottom && !v.atBottom && asked == [.greatestFiniteMagnitude])
+    v.rowFrame("last", CGRect(x: 0, y: 980, width: 300, height: 18))
+    #expect(v.atBottom)
+    v.viewport(CGRect(x: 0, y: 820, width: 300, height: 138), contentHeight: 1038)
+    #expect(!v.requestedBottom && !v.atBottom)
+}
+
 // spec: recording R34: the content's height is its newest measurement, so a row frame left over from an estimated
 // layout below the real end never keeps the view from being at the bottom
 @MainActor @Test func aStaleRowBelowTheEndNeverKeepsTheViewFromTheBottom() {

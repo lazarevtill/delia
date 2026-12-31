@@ -750,6 +750,35 @@ private func headerLine() throws -> String {
     #expect(header.id == "1000" && parses == 1, "\(parses) parses")
 }
 
+// spec: note R1 R2 R3: opening a transcript reads one strict envelope, including its body.
+@Test func aFullNoteIsParsedOnceAndChecksTheLastLine() throws {
+    var note = StoredNote(header: NoteHeader(id: "1000", title: "Call", startMs: 1000, startLocal: "2026-11-06 10:00"))
+    note.header.status = .ready
+    note.body.speakers = [NoteSpeaker(id: "a", name: "Ana", color: 0, isMe: false,
+                                     voicePrint: StoredVoicePrint(model: "test", q15: [-32767, 0, 32767]))]
+    note.body.lines = (0..<100).map {
+        NoteLine(id: "line\($0)", speaker: "a", startMs: Int64($0), endMs: Int64($0 + 1), text: "Привет \($0)")
+    }
+    let data = try NoteCodec.encode(note, limit: 262144), count = ParseCount()
+    let decoded = try NoteCodec.$parses.withValue(count) { try NoteCodec.decode(data) }
+    let parses = count.value.withLock { $0 }
+    #expect(decoded == note && parses == 1, "\(parses) parses")
+    let text = String(decoding: data, as: UTF8.self)
+    for (field, invalid) in [
+        (#""id":"line99""#, #""id":"line99","extra":0"#),
+        (#""id":"line99""#, #""id":"line99","id":"line98""#),
+        (#""startMs":99"#, #""startMs":false"#),
+        (#""startMs":99"#, #""startMs":99.0"#),
+        (#""myNotes":"""#, #""myNotes":"","edited":null"#),
+        (#""model":"test""#, #""model":"test","extra":[] "#),
+        (#""speaker":"a""#, #""speaker":"unknown""#),
+    ] {
+        let changed = text.replacingOccurrences(of: field, with: invalid)
+        #expect(changed != text)
+        #expect(throws: (any Error).self, "\(invalid)") { try NoteCodec.decode(Data(changed.utf8)) }
+    }
+}
+
 // spec: note R1 R2 R3: the header reader rejects exactly what the full reader rejects in the same header, the same way
 @Test func theHeaderReaderRejectsWhatTheFullReaderRejects() throws {
     let line = try headerLine()

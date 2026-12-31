@@ -335,8 +335,9 @@ struct SummaryView: View {
 
 /// R22: the transcript's lines of `note` as it shows them: a line of filler words alone is left out while they are hidden.
 @MainActor func shownLines(_ note: StoredNote, runtime: AppRuntime) -> [NoteLine] {
-    let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil, model = runtime.transcription.transcript
-    return (model.noteID == note.header.id ? model.lines : note.body.lines).filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true }
+    if runtime.transcription.transcript.noteID == note.header.id { return runtime.transcriptDisplay.lines }
+    guard runtime.appSettings.value.hideFillers else { return note.body.lines }
+    return note.body.lines.filter { !onlyFillers($0.text, fillers: runtime.fillerWords) }
 }
 
 /// One sentence and at most one button, on the note's surface: why a run or a question wrote nothing. `identifier` marks a

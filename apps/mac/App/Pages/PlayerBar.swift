@@ -59,8 +59,7 @@ private struct PlayerView: NSViewRepresentable {
 @MainActor func saveClip(_ note: StoredNote, runtime: AppRuntime, window: NSWindow?, present: ClipPanel? = nil) async -> String? {
     guard !runtime.player.exporting else { return nil } // one clip at a time
     // Over the lines shown: a chosen line Hide filler words took from the transcript never widens the clip.
-    let words = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
-    let shown = runtime.transcription.transcript.lines.filter { line in words.map { !onlyFillers(line.text, fillers: $0) } ?? true }
+    let shown = runtime.transcriptDisplay.lines
     guard let span = clipSpan(shown, selected: runtime.player.clip) else { return S.playbackClipSelect() }
     let name = String(exportFileName(note.header.title, fallback: S.exportDefaultName()).dropLast(3)) + ".wav"
     guard let place = await askClipPlace(name, window, present: present) else { return nil }

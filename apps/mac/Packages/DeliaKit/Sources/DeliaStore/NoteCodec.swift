@@ -17,45 +17,37 @@ public enum NoteCodec {
         try JSONGuard.check(data)
         return data
     }
-    /// Its JSONSerialization objects are autoreleased: its own pool frees them before it returns, as a Swift
-    /// concurrency thread drains only when it runs out of work.
-    public static func decode(_ data: Data) throws -> StoredNote { try autoreleasepool { try decoded(data) } }
-    private static func decoded(_ data: Data) throws -> StoredNote {
-        try checkVersion(data)
-        try JSONGuard.check(data)
-        parsed()
-        let note = try JSONDecoder().decode(StoredNote.self, from: data)
-        try validate(note)
-        // Synthesized Codable omits nils. Re-encoding also gives a structural schema for unknown keys.
-        let encoder = JSONEncoder()
-        parsed(); parsed()
-        let expected = try JSONSerialization.jsonObject(with: encoder.encode(note))
-        let actual = try JSONSerialization.jsonObject(with: data)
-        guard sameKeys(actual, expected) else { throw NoteFileError.invalid }
-        return note
+    /// A full note and a listed header use the same strict reader. Each owns its pool, as a Swift concurrency
+    /// thread drains only when it runs out of work.
+    public static func decode(_ data: Data) throws -> StoredNote {
+        try autoreleasepool {
+            let note = try read(StoredNote.self, data)
+            try validate(note)
+            return note
+        }
     }
-    /// The listing's reader: the header line is read once, strictly, into a tree that the version check, the decode and
-    /// the key check all use. It accepts and rejects exactly what `decode` does for the same header. Its own pool frees
-    /// what it autoreleases before it returns, as `decode`'s does.
-    public static func header(_ data: Data) throws -> NoteHeader { try autoreleasepool { try headerOf(data) } }
-    private static func headerOf(_ data: Data) throws -> NoteHeader {
-        guard data.last == 44 else { throw NoteFileError.invalid }
-        let wrapped = data.dropLast() + Data("}".utf8)
-        // A line the strict reader refuses fails as `decode` fails on it: newer when JSONSerialization reads a newer
-        // version, else as JSONSerialization or the strict reader refuses it.
+    public static func header(_ data: Data) throws -> NoteHeader {
+        struct Envelope: Decodable { let header: NoteHeader }
+        return try autoreleasepool {
+            guard data.last == 44 else { throw NoteFileError.invalid }
+            let h = try read(Envelope.self, data.dropLast() + Data("}".utf8)).header
+            try validate(StoredNote(header: h))
+            return h
+        }
+    }
+    /// Version, fields and unknown keys share one tree. Synthesized Codable reads every key it would encode,
+    /// skipping nils, so any unread key is unknown or explicitly null. Neither is a valid saved note.
+    private static func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         let root: Any
-        do { root = try JSONGuard.tree(wrapped) } catch { try checkVersion(wrapped); throw error }
+        // Even a file outside this schema's grammar may be a newer Delia's. Check that before quarantine.
+        do { root = try JSONGuard.tree(data, note: true) } catch { try checkVersion(data); throw error }
         if let version = ((root as? [String: Any])?["header"] as? [String: Any])?["schemaVersion"] as? Int64, version > newest {
             throw NoteFileError.newer
         }
-        struct Envelope: Decodable { let header: NoteHeader }
         let ledger = TreeLedger()
-        let h = try Envelope(from: TreeDecoder(value: root, ledger: ledger, codingPath: [])).header
-        try validate(StoredNote(header: h))
-        // Synthesized Codable decodes every key it encodes and skips a nil, so a key left unread is one the
-        // re-encoding of `decode`'s key check would not have: unknown, or null.
+        let result = try T(from: TreeDecoder(value: root, ledger: ledger, codingPath: []))
         guard ledger.allRead else { throw NoteFileError.invalid }
-        return h
+        return result
     }
     private static func checkVersion(_ data: Data) throws {
         parsed()
@@ -75,6 +67,7 @@ public enum NoteCodec {
         if h.schemaVersion > newest { throw NoteFileError.newer }
         let runFieldsAbsent = h.languageRevision == nil && h.runGeneration == nil && h.runSequence == nil
             && h.liveSequence == nil && h.detectedLanguage == nil
+        let speakers = Set(n.body.speakers.map(\.id))
         guard (1...newest).contains(h.schemaVersion), h.schemaVersion >= 2 || runFieldsAbsent, h.schemaVersion >= 3 || n.body.edited == nil,
               h.titleOwn == nil || (h.titleOwn == true && h.schemaVersion >= 4),
               [h.languageRevision, h.runSequence, h.liveSequence].allSatisfy({ $0.map { $0 >= 0 } ?? true }),
@@ -85,10 +78,10 @@ public enum NoteCodec {
               Set(h.recorded).count == h.recorded.count,
               Set(h.sources.map(\.kind)).count == h.sources.count,
               h.sources.allSatisfy({ (0...1000).contains($0.peakPermille) }),
-              Set(n.body.speakers.map(\.id)).count == n.body.speakers.count,
+              speakers.count == n.body.speakers.count,
               n.body.speakers.allSatisfy({ $0.color >= 0 && ($0.voicePrint?.q15.allSatisfy { (-32767...32767).contains($0) } ?? true) }),
               n.body.lines.allSatisfy({ line in
-                  line.startMs >= 0 && line.endMs >= line.startMs && n.body.speakers.contains { $0.id == line.speaker }
+                  line.startMs >= 0 && line.endMs >= line.startMs && speakers.contains(line.speaker)
               }), n.body.error.map({ ["audio-missing", "audio-unreadable", "model-missing", "decode-failed", "diarize-failed", "save-failed"].contains($0.code) }) ?? true
         else { throw NoteFileError.invalid }
     }
@@ -102,15 +95,6 @@ public enum NoteCodec {
     /// The JSON parses of note bytes the codec makes, counted only in a test that sets it.
     @TaskLocal static var parses: ParseCount?
     static func parsed() { parses?.add() }
-    private static func sameKeys(_ a: Any, _ b: Any) -> Bool {
-        if let a = a as? [String: Any], let b = b as? [String: Any] {
-            return Set(a.keys) == Set(b.keys) && a.allSatisfy { sameKeys($0.value, b[$0.key]!) }
-        }
-        if let a = a as? [Any], let b = b as? [Any] {
-            return a.count == b.count && zip(a, b).allSatisfy(sameKeys)
-        }
-        return true
-    }
 }
 /// A count of parses, for a test.
 final class ParseCount: Sendable {
@@ -125,11 +109,15 @@ struct JSONGuard {
     var i = 0
     let build: Bool
     static func check(_ data: Data) throws { _ = try read(data, build: false) }
-    static func tree(_ data: Data) throws -> Any { try read(data, build: true) }
-    private static func read(_ data: Data, build: Bool) throws -> Any {
+    static func tree(_ data: Data, note: Bool = false) throws -> Any { try read(data, build: true, note: note) }
+    private static func read(_ data: Data, build: Bool, note: Bool = false) throws -> Any {
         NoteCodec.parsed()
         guard String(data: data, encoding: .utf8) != nil else { throw NoteFileError.invalid }
-        var p = Self(bytes: Array(data), build: build); let result = try p.value(); p.space()
+        var p = Self(bytes: Array(data), build: build)
+        // The deepest path in any note version is root → body → speakers → speaker → voicePrint → q15.
+        // Reject deeper containers before descending, including in an unknown field.
+        let result = try p.value(containers: note ? 6 : .max)
+        p.space()
         guard p.i == p.bytes.count else { throw NoteFileError.invalid }
         return result
     }
@@ -158,24 +146,26 @@ struct JSONGuard {
         throw NoteFileError.invalid
     }
     private static let literals: [[UInt8]] = [Array("true".utf8), Array("false".utf8), Array("null".utf8)]
-    mutating func value() throws -> Any {
+    mutating func value(containers: Int) throws -> Any {
         space(); guard i < bytes.count else { throw NoteFileError.invalid }
         if eat(123) {
+            guard containers > 0 else { throw NoteFileError.invalid }
             var keys = Set<String>(), object: [String: Any] = [:]
             if eat(125) { return object }
             repeat {
                 let key = try string()
-                guard keys.insert(key).inserted, eat(58) else { throw NoteFileError.invalid }
-                let item = try value()
+                guard build ? object[key] == nil : keys.insert(key).inserted, eat(58) else { throw NoteFileError.invalid }
+                let item = try value(containers: containers - 1)
                 if build { object[key] = item }
                 if eat(125) { return object }
             } while eat(44)
             throw NoteFileError.invalid
         }
         if eat(91) {
+            guard containers > 0 else { throw NoteFileError.invalid }
             var array: [Any] = []
             if eat(93) { return array }
-            repeat { let item = try value(); if build { array.append(item) }; if eat(93) { return array } } while eat(44)
+            repeat { let item = try value(containers: containers - 1); if build { array.append(item) }; if eat(93) { return array } } while eat(44)
             throw NoteFileError.invalid
         }
         if bytes[i] == 34 { return try string() }
@@ -193,10 +183,10 @@ struct JSONGuard {
     }
 }
 
-/// Which object keys and array elements a tree decode read; every one must have been read.
+/// Count each key and element once, without retaining a closure and a set for every transcript line.
 final class TreeLedger {
-    var checks: [() -> Bool] = []
-    var allRead: Bool { checks.allSatisfy { $0() } }
+    var unread = 0
+    var allRead: Bool { unread == 0 }
 }
 /// Decodes the strict reader's tree as JSONDecoder decodes the same bytes: the same types, keys and nulls.
 struct TreeDecoder: Decoder {
@@ -205,15 +195,13 @@ struct TreeDecoder: Decoder {
     var userInfo: [CodingUserInfoKey: Any] { [:] }
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
         guard let object = value as? [String: Any] else { throw mismatch([String: Any].self, codingPath) }
-        let keyed = TreeKeyed<Key>(object: object, ledger: ledger, codingPath: codingPath), read = keyed.read
-        ledger.checks.append { read.keys.count == object.count } // a read key exists, so every key was read
-        return KeyedDecodingContainer(keyed)
+        ledger.unread += object.count
+        return KeyedDecodingContainer(TreeKeyed<Key>(object: object, ledger: ledger, codingPath: codingPath))
     }
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
         guard let array = value as? [Any] else { throw mismatch([Any].self, codingPath) }
-        let unkeyed = TreeUnkeyed(array: array, ledger: ledger, codingPath: codingPath), index = unkeyed.index
-        ledger.checks.append { index.value == array.count }
-        return unkeyed
+        ledger.unread += array.count
+        return TreeUnkeyed(array: array, ledger: ledger, codingPath: codingPath)
     }
     func singleValueContainer() throws -> any SingleValueDecodingContainer { TreeSingle(value: value, ledger: ledger, codingPath: codingPath) }
 }
@@ -268,7 +256,7 @@ private struct TreeKeyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
     private func decoder(_ key: Key) throws -> TreeDecoder {
         let item = try entry(key)
-        read.keys.insert(key.stringValue)
+        if read.keys.insert(key.stringValue).inserted { ledger.unread -= 1 }
         return TreeDecoder(value: item, ledger: ledger, codingPath: codingPath + [key])
     }
     func decodeNil(forKey key: Key) throws -> Bool { try entry(key) is NSNull }
@@ -304,18 +292,19 @@ private struct TreeUnkeyed: UnkeyedDecodingContainer {
     var currentIndex: Int { index.value }
     private func next() throws -> TreeDecoder {
         guard !isAtEnd else { throw DecodingError.valueNotFound(Any.self, .init(codingPath: codingPath, debugDescription: "the array has ended")) }
-        defer { index.value += 1 }
+        defer { advance() }
         return TreeDecoder(value: array[index.value], ledger: ledger, codingPath: codingPath + [TreeIndex(index.value)])
     }
+    private func advance() { index.value += 1; ledger.unread -= 1 }
     mutating func decodeNil() throws -> Bool {
         guard !isAtEnd else { throw DecodingError.valueNotFound(Any.self, .init(codingPath: codingPath, debugDescription: "the array has ended")) }
-        if array[index.value] is NSNull { index.value += 1; return true }
+        if array[index.value] is NSNull { advance(); return true }
         return false
     }
     mutating func decode<T: Decodable>(_ type: T.Type) throws -> T {
         guard !isAtEnd else { throw DecodingError.valueNotFound(type, .init(codingPath: codingPath, debugDescription: "the array has ended")) }
         let result = try T(from: TreeDecoder(value: array[index.value], ledger: ledger, codingPath: codingPath + [TreeIndex(index.value)]))
-        index.value += 1
+        advance()
         return result
     }
     mutating func decode(_ type: Bool.Type) throws -> Bool { try decode(Wrapped<Bool>.self).value }

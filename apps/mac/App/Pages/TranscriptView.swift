@@ -13,6 +13,14 @@ import DeliaNotes
 import DeliaStore
 import SwiftUI
 
+extension AppRuntime {
+    /// Share a single preparation of the selected lines across the transcript, highlights, clips and citations.
+    var transcriptDisplay: TranscriptDisplay {
+        transcription.transcript.display(fillers: appSettings.value.hideFillers ? fillerWords : nil,
+                                         paragraphChars: library.paragraphChars)
+    }
+}
+
 struct TranscriptView: View {
     let runtime: AppRuntime
     let noteID: String
@@ -52,15 +60,6 @@ struct TranscriptView: View {
     /// the reader's place.
     private var current: Bool { shown && runtime.library.selection == .note(noteID) }
     private var viewport: TranscriptViewport { runtime.viewport }
-    /// The filler words the lines are shown without while Hide filler words is on, nil while it is off (fillers R2).
-    private var fillers: [String]? { runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil }
-    /// The lines shown: while filler words are hidden, without the lines of nothing else. The viewport keeps the reader's
-    /// place among these.
-    private func shownLines(_ fillers: [String]?) -> [NoteLine] {
-        guard let fillers else { return model.lines }
-        return model.lines.filter { !onlyFillers($0.text, fillers: fillers) }
-    }
-
     var body: some View {
         let names = Dictionary(model.speakers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let mode = scheme == .dark ? runtime.mascot.colours.tokens.dark : runtime.mascot.colours.tokens.light
@@ -84,13 +83,10 @@ struct TranscriptView: View {
         let heard = (playable ? player.heard : nil) ?? shownLine, chosen = playable ? player.clip : []
         // Read here, so a restore re-renders the rows and every one measures again with the new generation.
         let generation = viewport.restoreGeneration, openGeneration = viewport.openGeneration
-        let fillers = self.fillers, lines = shownLines(fillers)
+        let rows = runtime.transcriptDisplay, lines = rows.lines
         // The lines highlighted, by id and start; none while the marks are not read, so no star shows (marks R2).
         let starred = markable ? runtime.marks.starred(noteID) : nil
         let suggestions = editable ? firstLineSuggestions(lines) : [:]
-        // Each speaker's lines in a row are one turn, by the words shown (note R28).
-        let starts = lineStarts(fillers.map { fillers in lines.map { var line = $0; line.text = withoutFillers(line.text, fillers: fillers); return line } } ?? lines,
-                                paragraphChars: runtime.library.paragraphChars)
         let merged = editable ? runtime.ui.merged.flatMap { $0.note == noteID ? $0 : nil } : nil
         // The find bar's matches in this note's words, none while it is closed (note R26).
         let find = runtime.ui.find, found = find.noteID == noteID ? find.marks : [:], currentLine = find.noteID == noteID ? find.current?.line : nil
@@ -99,9 +95,9 @@ struct TranscriptView: View {
         ScrollView {
             // The named space is the content's own, so row frames do not move with the scroll offset.
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(zip(lines, starts).enumerated()), id: \.element.0.id) { index, row in
-                    let (line, start) = row, speaker = names[line.speaker]
-                    LineRow(line: line, start: start, fillers: fillers, speaker: speaker, colour: speakerColour(speaker?.color ?? 0),
+                ForEach(lines.enumerated(), id: \.element.id) { index, line in
+                    let start = rows.starts[index], speaker = names[line.speaker]
+                    LineRow(line: line, start: start, shown: rows.words[index], speaker: speaker, colour: speakerColour(speaker?.color ?? 0),
                             others: naming == line.id ? model.speakers.filter { $0.id != line.speaker } : [], merged: merged?.line == line.id ? merged?.merge : nil, editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
                             chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
@@ -143,17 +139,17 @@ struct TranscriptView: View {
             if runtime.player.noteID == noteID { runtime.player.clearClip() } // a new transcript chooses no line for a clip (playback R4)
             viewport.restore(shownFollow(model.follow, shown: lines, all: model.lines), lines: lines)
         }
-        .onChange(of: lines.map(\.id)) {
+        .onChange(of: rows.ids) {
             viewport.lines(lines)
             // A line chosen for a clip that leaves the transcript, as one edited down to a filler, is no longer chosen (playback R4).
-            if runtime.player.noteID == noteID { runtime.player.keepClip(Set(lines.map(\.id))) }
+            if runtime.player.noteID == noteID { runtime.player.keepClip(Set(rows.ids)) }
         }
         // A saved change of Hide filler words keeps the reader on their row at its offset, or the nearest row shown when theirs
         // goes (fillers R2): the place is taken now, before the new rows are laid out, and restored once they are, as the lazy
         // stack moves the reader's row only then. Every frame, from the layout before, is dropped now too, so the rows the new
         // layout measures before the restore, the reader's own among them, are the restore's, and it never goes by the lazy
         // stack's own estimate of the content to where no row is drawn. With no row shown now, the place from before stays.
-        .onChange(of: fillers != nil) {
+        .onChange(of: runtime.appSettings.value.hideFillers) {
             if let first = viewport.firstVisibleID {
                 // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
                 held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
@@ -208,10 +204,10 @@ struct TranscriptView: View {
     /// The match's place is where its line's words lay it out at their measured width; until the line's row is laid out, its
     /// share of the row's last frame, and with no frame, the row reached first. Worked out for the current match only.
     private func placeMatch() {
-        let find = runtime.ui.find, lines = shownLines(fillers)
+        let find = runtime.ui.find, rows = runtime.transcriptDisplay
         guard current, find.open, find.noteID == noteID, let match = find.current, match.line == revealing.line,
-              let line = lines.first(where: { $0.id == match.line }) else { revealing.line = nil; return }
-        let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
+              let index = rows.ids.firstIndex(of: match.line) else { revealing.line = nil; return }
+        let words = rows.words[index]
         let visible = viewport.visibleNow, frame = viewport.frames[match.line]
         let text = frame == nil ? nil : viewport.wordsFrames[match.line].flatMap { $0.width > 0 ? $0 : nil }
         // The match's top and height in the content's space.
@@ -233,7 +229,7 @@ struct TranscriptView: View {
         let offset = place.map { $0.y + $0.height / 2 - (frame?.minY ?? 0) } ?? 0
         let action = FollowAction.anchor(lineID: match.line, offset: Double(offset - height / 2))
         revealing.asked = action
-        viewport.restore(action, lines: lines)
+        viewport.restore(action, lines: rows.lines)
     }
     /// Summary R23: by line id, the name suggested for a speaker, on the first of `lines` that speaker says.
     private func firstLineSuggestions(_ lines: [NoteLine]) -> [String: String] {
@@ -313,7 +309,7 @@ struct TranscriptView: View {
     /// new layout (`TranscriptViewport.relaidOut`).
     private func restorePlace(atBottom: Bool, first: String?, offset: Double?, relaid: Bool = false) {
         guard current else { return }
-        let lines = shownLines(fillers)
+        let lines = runtime.transcriptDisplay.lines
         if atBottom { viewport.restore(.bottom, lines: lines) }
         else if let first, let offset { viewport.restore(shownFollow(.anchor(lineID: first, offset: offset), shown: lines, all: model.lines), lines: lines, relaid: relaid) }
     }
@@ -449,7 +445,7 @@ struct TranscriptView: View {
 
 /// One line: its speaker in the note's colour when it starts a turn, its time when it starts a paragraph and else while the
 /// pointer or the keyboard is on it (note R28), and its words, selectable and copyable, without their filler words
-/// while `fillers` holds them (fillers R2). In a ready note (note R19, R20) a click on the speaker opens Rename speaker, and
+/// while Hide filler words is on (fillers R2). In a ready note (note R19, R20) a click on the speaker opens Rename speaker, and
 /// Edit text in the right-click menu, the pencil shown at the line's end while the pointer is on it, or VoiceOver's action
 /// edits the words in place, the field holding them as saved, filler words too: Return or clicking away saves, Esc cancels.
 /// A ready note's line has a star, shown while the pointer is on it and always once it is highlighted, which highlights it
@@ -459,8 +455,8 @@ struct TranscriptView: View {
 private struct LineRow: View, Equatable {
     let line: NoteLine
     let start: LineStart
-    /// The filler words the line is shown without, nil while they show.
-    let fillers: [String]?
+    /// The words displayed. Edits always begin with the original line.
+    let shown: String
     let speaker: NoteSpeaker?
     let colour: Color
     /// The note's other speakers, for Same person as…, given while this row names its speaker, and the merge asked from this
@@ -488,7 +484,7 @@ private struct LineRow: View, Equatable {
     @FocusState private var focused: Bool
     @FocusState private var timeFocused: Bool
     nonisolated static func == (a: LineRow, b: LineRow) -> Bool {
-        a.line == b.line && a.start == b.start && a.others == b.others && a.merged == b.merged && a.fillers == b.fillers && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
+        a.line == b.line && a.start == b.start && a.others == b.others && a.merged == b.merged && a.shown == b.shown && a.speaker == b.speaker && a.colour == b.colour && a.editable == b.editable
             && a.editing == b.editing && a.naming == b.naming && a.playable == b.playable && a.heard == b.heard && a.chosen == b.chosen
             && a.marked == b.marked && a.suggestion == b.suggestion && a.found == b.found && a.opened == b.opened && a.revealed == b.revealed && a.tint == b.tint
             && a.field == b.field && a.outline == b.outline
@@ -497,7 +493,7 @@ private struct LineRow: View, Equatable {
         #if DEBUG
         let _ = lineRowEvaluated?(line.id)
         #endif
-        let shown = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text, clock = clockText(line.startMs)
+        let clock = clockText(line.startMs)
         // Only over the very words they were found in: words changed since show no marks until the find runs again.
         let drawn = found?.marks(over: shown) ?? []
         #if DEBUG

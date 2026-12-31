@@ -33,7 +33,7 @@ struct UICheckConfig: Decodable {
                 // failure the check reports.
                 UIRunCheckRules.writeDiagnostic(Data(("FAIL at " + run.step + "\n" + run.state + "\n").utf8), to: report.appending(path: "failed.txt"))
                 if let w = window() {
-                    UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(w, descend: run.descend).utf8), to: report.appending(path: "failed-tree.txt"))
+                    UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(w, outlineEnds: run.outlineEnds).utf8), to: report.appending(path: "failed-tree.txt"))
                 }
                 for (index, other) in NSApp.windows.filter({ $0.isVisible && $0 !== window() && !($0 is IslandPanel) && $0.styleMask.contains(.titled) }).enumerated() {
                     UIRunCheckRules.writeDiagnostic(Data(accessibilityTree(other).utf8), to: report.appending(path: "failed-window-\(index)-tree.txt"))
@@ -61,9 +61,9 @@ struct UICheckConfig: Decodable {
             + "requested \(String(describing: v.requestedY)) anchor \(String(describing: v.anchor)) generation \(v.restoreGeneration) "
             + ["l0", "l2", "f0", "f1", "f2"].compactMap { id in v.frames[id].map { "\(id) \($0.minY)–\($0.maxY)" } }.joined(separator: " ")
     }
-    /// Which nodes a read goes into: in the scale mode not the 10,000 rows of the sidebar, which AppKit would create
-    /// views for, after the list's own timed read.
-    private(set) var descend: (AccessibilityNode) -> Bool = { _ in true }
+    /// After the timed list read, keep both ends of the scale outline: each row the ordinary check acts on
+    /// and its possible day header, including the four older warning, failure, missing audio and draft rows.
+    private(set) var outlineEnds: Int?
     /// Every visible text that is not plain, with why.
     private var unplain: Set<String> = []
     /// The requests a server got during the Ask steps, which hold every send: none, as Apple Intelligence answers.
@@ -83,7 +83,7 @@ struct UICheckConfig: Decodable {
         askOwnAccessibility()
         try await welcome()
         try await notes(count: count, scale: scale)
-        if scale { descend = { $0.role != "AXOutline" } }
+        if scale { outlineEnds = 2 * (config.uiNotes + 4) }
         let (readSeconds, listSeconds, openSeconds) = try await listAndOpen(count: count)
         step = "timings"
         #if DEBUG
@@ -107,6 +107,17 @@ struct UICheckConfig: Decodable {
         try await highlight(count: count)
         try await people(count: count)
         try await summary(count: count)
+        if scale {
+            // The two-hour transcript exceeds the cross-call prompt budget. Check the real block before
+            // supplying a synthetic summary, after the cancellation check proved the file was empty.
+            let id = String(count * 1000), store = runtime.recording.store
+            let plan = await runtime.ask.plan(.calls, question: "")
+            try require(plan.blocked == .needsSummary(title: "Synthetic \(count)"), "ask-long-call-needs-summary")
+            let saved = try await store.load(id)
+            let answer = SummaryAnswer(text: "We ship on Friday.", template: "general", preset: "apple", model: "", createdMs: 1)
+            _ = try await store.saveAnswer(id, slot: .summary, answer: answer, readWith: saved, people: [], agenda: nil,
+                                           limits: runtime.people.limits, edits: runtime.saver.gate.count(id), gate: runtime.saver.gate)
+        }
         try await ask(count: count)
         try await search()
         try await sidebarSearch()
@@ -140,7 +151,7 @@ struct UICheckConfig: Decodable {
         try await until("welcome") { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try require(!UIRunCheckRules.shows(nodes(), S.navLabel()) && !UIRunCheckRules.shows(nodes(), S.recordStart()), "welcome-alone")
         guard let w = window() else { throw UICheckFailure.step("welcome-window") }
-        try accessibilityTree(w).write(to: report.appending(path: "welcome-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "welcome-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "welcome.png"))
         try require(pressAccessibilityElement(w, label: S.welcomeStart()), "welcome-press")
         try await until("welcome-assistants") {
@@ -177,7 +188,7 @@ struct UICheckConfig: Decodable {
         try require(!all.contains { [S.pageSetup(), S.setupTitle()].contains($0.label) }, "home-no-setup")
         try require(runtime.appSettings.value.welcomed, "welcome-kept")
         if let w = window() {
-            try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
+            try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
             try windowImage(w).write(to: report.appending(path: "home.png"))
         }
         // Both first-run routes reveal the same settings section without changing access.
@@ -311,7 +322,7 @@ struct UICheckConfig: Decodable {
         let page = [S.notesMyNotes(), S.noteExport(), S.noteTranscriptShow(), S.navLabel()]
         try await until("note-page") { let all = nodes(); return page.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         guard let w = window() else { throw UICheckFailure.step("open-window") }
-        try accessibilityTree(w, descend: descend).write(to: report.appending(path: "tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "window.png"))
         return (readSeconds, listSeconds, openSeconds)
     }
@@ -511,7 +522,7 @@ struct UICheckConfig: Decodable {
     /// updates and the switch at rest, how far a download is, and once it is ready Restart to update in Settings and the sidebar.
     private func updates(_ settings: NSWindow, _ w: NSWindow) async throws {
         guard let updates = runtime.updates else { throw UICheckFailure.step("updates-stand-in") }
-        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w, outlineEnds: outlineEnds)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try require(shows(settings, S.updateCheck()) && read(accessibilityNodes(settings)).contains { $0.role == "AXCheckBox" && $0.label == S.updateAuto() }, "updates")
         try require(!shows(settings, S.updateRestart()) && !shows(w, S.updateRestart()), "updates-none")
         updates.phase = .downloading(version: "9.9.9", percent: 40)
@@ -708,7 +719,7 @@ struct UICheckConfig: Decodable {
             return UIRunCheckRules.shows(all, S.homeProblemDownload()) && all.contains { $0.role == "AXButton" && $0.label == S.homeTryAgain() }
                 && !UIRunCheckRules.shows(all, S.homeGettingReady())
         }
-        if let w = window() { try accessibilityTree(w).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
+        if let w = window() { try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "home-card-tree.txt"), atomically: true, encoding: .utf8) }
         window()?.performClose(nil)
         try await until("menu-bar") { window() == nil && NSApp.activationPolicy() == .accessory }
         showSettings(try await settingsAction())
@@ -920,7 +931,7 @@ struct UICheckConfig: Decodable {
         try await until("trash-list") {
             let all = nodes(); return !UIRunCheckRules.shows(all, gone) && UIRunCheckRules.shows(all, newTitle) && !UIRunCheckRules.shows(all, S.notesNoticeTrashedMac())
         }
-        try accessibilityTree(w).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "edit-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "edit.png"))
         try require(runtime.library.rows.count == count + 3 && runtime.library.trashProblem == nil, "trash-rows")
         // The check's own Trash, in its data folder, holds the whole note; the user's Trash is never touched.
@@ -959,7 +970,7 @@ struct UICheckConfig: Decodable {
         try choose(S.noteFindNextMac())
         try await until("find-next-menu") { UIRunCheckRules.shows(nodes(), S.noteFindCount("3", "11")) && w.firstResponder === editor }
         await frame()
-        try accessibilityTree(w).write(to: report.appending(path: "find-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "find-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "find.png"))
         try require(pressAccessibilityElement(w, label: S.noteFindClose()), "find-close")
         try await until("find-closed") { !find.open && find.marks.isEmpty && !field() }
@@ -988,7 +999,7 @@ struct UICheckConfig: Decodable {
         }
         try require(try await store.marks(id, limits: runtime.markLimits) == .marks([Mark(line: line.id, startMs: line.startMs, comment: nil)]),
                     "highlight-stored")
-        try accessibilityTree(w).write(to: report.appending(path: "highlight-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "highlight-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "highlight.png"))
         try require(performAccessibilityAction(w, label: label, action: S.notesUnhighlight()), "unhighlight-action")
         try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
@@ -1017,7 +1028,7 @@ struct UICheckConfig: Decodable {
         try await submit(name)
         try await until("people-added") { people.people(id) == [name] && nodes().contains { $0.label == S.peopleRemove(name) } }
         try require(runtime.recording.store.readMeeting(id, limits: limits) == .file(MeetingFile(attendees: [name])), "people-stored")
-        try accessibilityTree(w).write(to: report.appending(path: "note-people-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "note-people-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "note-people.png"))
         try require(pressAccessibilityElement(w, label: S.peopleRemove(name)), "people-remove")
         try await until("people-removed") { people.people(id) == [] && !nodes().contains { $0.label == S.peopleRemove(name) } }
@@ -1098,7 +1109,7 @@ struct UICheckConfig: Decodable {
             return found
         }
         try await until("summary-speakers-suggested") { suggested() }
-        try accessibilityTree(w).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "summary-tree.txt"), atomically: true, encoding: .utf8)
         try await images(w, "summary")
         try require(performAccessibilityAction(w, label: clockText(ms(2)), action: suggest), "summary-speakers-name")
         try await until("summary-speakers-named") {
@@ -1167,7 +1178,7 @@ struct UICheckConfig: Decodable {
                 document.scrollToVisible(NSRect(x: 0, y: document.isFlipped ? document.bounds.maxY - 1 : 0, width: 1, height: 1))
             }
             await frame(w)
-            try accessibilityTree(w).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)
+            try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)
             try windowImage(w).write(to: report.appending(path: name == "ask" ? "home-ask.png" : "note-ask.png"))
             return plan
         }
@@ -1225,7 +1236,7 @@ struct UICheckConfig: Decodable {
         await local.load() // as a launch does
         showSettings(try await settingsAction())
         let settings = try await settingsOpened()
-        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
+        func shows(_ w: NSWindow, _ texts: String...) -> Bool { let all = read(accessibilityNodes(w, outlineEnds: outlineEnds)); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
         try await until("on-this-mac-waiting") {
             shows(settings, S.summaryEngineDeliaMac(), S.summaryOnThisMacMac(), S.summaryLocalWaitingMac(SetupController.gigabytesText(local.size)))
         }
@@ -1392,7 +1403,7 @@ struct UICheckConfig: Decodable {
         }
         try require(typeIntoField(w, label: S.searchSidebar(), question), "sidebar-search-type")
         try await until("sidebar-search-list") { rows() == [title, other, S.searchAsk()] }
-        try accessibilityTree(w).write(to: report.appending(path: "sidebar-search-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "sidebar-search-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "sidebar-search.png"))
         // Down past the end comes round to the first, and Up from it to Ask about this, which Return opens.
         let keys = [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveDown(_:)),
@@ -1422,11 +1433,11 @@ struct UICheckConfig: Decodable {
         let collections = runtime.collections, name = "Synthetic team"
         try require(await collections.change(.add(name: name)).value, "sidebar-collection-add")
         guard let id = collections.list.first(where: { $0.name == name })?.id else { throw UICheckFailure.step("sidebar-collection") }
-        try await until("sidebar-collection-empty") { read(accessibilityNodes(w)).contains { $0.label == S.settingsCollectionsItem(name, "0") && $0.value == "0" } }
+        try await until("sidebar-collection-empty") { read(accessibilityNodes(w, outlineEnds: outlineEnds)).contains { $0.label == S.settingsCollectionsItem(name, "0") && $0.value == "0" } }
         try require(await collections.change(.move(note: "1", collection: id)).value, "sidebar-collection-move")
         runtime.library.selection = .page(.home)
         try await until("sidebar-collection-count") {
-            let all = read(accessibilityNodes(w))
+            let all = read(accessibilityNodes(w, outlineEnds: outlineEnds))
             return all.contains { $0.label == S.settingsCollectionsItem(name, "1") && $0.value == "1" } && UIRunCheckRules.shows(all, S.settingsCollectionsAdd())
         }
         try windowImage(w).write(to: report.appending(path: "sidebar-collections.png"))
@@ -1491,7 +1502,7 @@ struct UICheckConfig: Decodable {
         try await until("calendar-record-held") { records.allSatisfy { enabled($0) == false } }
         runtime.feed.ended()
         try await until("calendar-record-free") { records.allSatisfy { enabled($0) == true } }
-        try accessibilityTree(w).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "home-meetings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "home-meetings.png"))
         try await sized(w, "home")
         // The meeting a recording took, brought to a note of the check folder: its People show the meeting's people.
@@ -1611,7 +1622,7 @@ struct UICheckConfig: Decodable {
         try require(model.requests.count == before + 1 && request == plan.user && request.contains(review) && request.contains(person)
                     && request.contains("Synthetic warnings") && askSends == 0, "brief-request")
         await frame(w)
-        try accessibilityTree(w).write(to: report.appending(path: "home-brief-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "home-brief-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "home-brief.png"))
         try require(pressAccessibilityElement(w, label: S.briefClose()), "brief-close")
         try await until("brief-closed") { ask.answers[scope] == nil && ask.plans[scope] == nil && !shows(S.briefSend()) }
@@ -1677,7 +1688,7 @@ struct UICheckConfig: Decodable {
         try require(rows.count == 4 && rows.contains(meetingRowLabel(retro, recorded: true))
                     && rows.filter { $0.hasSuffix(", " + S.meetingsRecorded()) }.count == 1, "meetings-voiceover")
         await frame(w)
-        try accessibilityTree(w).write(to: report.appending(path: "meetings-tree.txt"), atomically: true, encoding: .utf8)
+        try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "meetings-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "meetings.png"))
         let reads = pageReads()
         calendar.windowOnScreen = false; calendar.windowOnScreen = true // the window comes back
@@ -1851,7 +1862,7 @@ struct UICheckConfig: Decodable {
     }
 
     /// The window's nodes, with each text checked for plain words.
-    private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, descend: descend) } ?? []) }
+    private func nodes() -> [AccessibilityNode] { read(window().map { accessibilityNodes($0, outlineEnds: outlineEnds) } ?? []) }
     @discardableResult private func read(_ nodes: [AccessibilityNode]) -> [AccessibilityNode] {
         for node in nodes { UIRunCheckRules.ownTexts(node).forEach(check) }
         return nodes

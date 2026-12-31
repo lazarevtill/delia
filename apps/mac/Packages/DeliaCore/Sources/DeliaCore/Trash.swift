@@ -21,8 +21,8 @@ public struct PendingTrash<Page: Equatable & Sendable>: Sendable {
     /// A delete: of `ids`, those not waiting yet join the notice, whose whole time starts again; `from` and `to` are where the
     /// delete took the page, when it did. Returns those that joined; with none, nothing changes.
     public mutating func add(_ ids: [String], from: Page? = nil, to: Page? = nil) -> [String] {
-        var fresh: [String] = []
-        for id in ids where !notes.contains(id) && !fresh.contains(id) { fresh.append(id) }
+        var seen = Set(notes)
+        let fresh = ids.filter { seen.insert($0).inserted }
         guard !fresh.isEmpty else { return [] }
         notes += fresh
         if let from, let to { moves.append(Move(from: from, to: to)) }

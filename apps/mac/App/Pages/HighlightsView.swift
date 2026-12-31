@@ -16,7 +16,7 @@ struct HighlightsView: View {
         let model = runtime.transcription.transcript, marks = runtime.marks, id = header.id
         // The lines as the transcript shows them: a line of filler words alone is left out while they are hidden (fillers R2).
         let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
-        let lines = model.noteID == id ? model.lines.filter { line in fillers.map { !onlyFillers(line.text, fillers: $0) } ?? true } : []
+        let lines = model.noteID == id ? runtime.transcriptDisplay.lines : []
         let shown = marks.highlights(id, lines: lines), notice = marks.notice(id)
         if header.status == .ready, !shown.isEmpty || notice != nil {
             DisclosureGroup(S.notesHighlights(), isExpanded: $open) {
