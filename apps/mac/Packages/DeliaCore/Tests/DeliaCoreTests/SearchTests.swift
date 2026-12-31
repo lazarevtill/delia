@@ -45,11 +45,12 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     note.body.speakers = [NoteSpeaker(id: "p1", name: "Ana", color: 0, isMe: false)]
     note.body.lines = [NoteLine(id: "a", speaker: "p1", startMs: 0, endMs: 1, text: "We ship."),
                        NoteLine(id: "b", speaker: "p9", startMs: 1, endMs: 2, text: "Who?")]
-    #expect(Search.fields(note, summary: nil) == [SearchLine("title", "Planning"), SearchLine("myNotes", "first"), SearchLine("myNotes", "second"),
-                                                  SearchLine("myNotes", "third"), SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")])
-    #expect(Search.fields(note, summary: "## Points\n\n- [x] Ship (0:00)").filter { $0.field == "summary" }
-            == [SearchLine("summary", "## Points"), SearchLine("summary", "- [x] Ship (0:00)")])
-    #expect(Search.fields(note, summary: "Ship")[4] == SearchLine("summary", "Ship"), "after My notes, before the transcript")
+    let head = [SearchLine("title", "Planning")] + ["first", "", "second", "third"].map { SearchLine("myNotes", $0) }
+    let transcript = [SearchLine("transcript", "Ana: We ship."), SearchLine("transcript", "p9: Who?")]
+    let points = ["## Points", "", "- [x] Ship (0:00)"].map { SearchLine("summary", $0) }
+    #expect(Search.fields(note, summary: nil) == head + transcript)
+    #expect(Search.fields(note, summary: "## Points\n\n- [x] Ship (0:00)") == head + points + transcript)
+    #expect(Search.fields(note, summary: "Ship") == head + [SearchLine("summary", "Ship")] + transcript)
 }
 
 // spec: search R1. Match Rust str::lines in both text fields, including interior blank lines.
