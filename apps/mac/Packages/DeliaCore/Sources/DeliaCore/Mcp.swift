@@ -211,10 +211,10 @@ public struct McpServer {
         let all = mcpParts(text, maxChars: config.limits.readChars), count = String(all.count)
         guard part <= all.count else { return Self.refused(fill(config.messages.noPart, String(part), count)) }
         let chosen = all[Int(part) - 1]
-        guard all.count > 1 else { return Self.done(chosen) }
+        guard all.count > 1 else { return Self.done(String(chosen)) }
         let marker = part == all.count ? fill(config.messages.lastPart, String(part), count)
             : fill(config.messages.part, String(part), count, String(part + 1))
-        var kept = Substring(chosen)
+        var kept = chosen
         while kept.hasSuffix("\n") { kept = kept.dropLast() }
         return Self.done(kept + "\n\n" + marker)
     }
@@ -294,23 +294,44 @@ private func fill(_ text: String, _ args: String...) -> String {
 /// R10: `text` in parts of at most `maxChars` characters, a character being a Unicode scalar as Windows counts it: as many
 /// whole lines as fit, with the line breaks between them, a line longer than `maxChars` cut into pieces of that many
 /// characters, each packed as a line. An empty text is one empty part.
-public func mcpParts(_ text: String, maxChars: Int) -> [String] {
-    var parts: [String] = [], current: (text: String.UnicodeScalarView, used: Int)?
-    let size = max(maxChars, 1)
-    for line in text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false) {
-        let scalars = Array(line)
-        let pieces = scalars.count <= maxChars ? [scalars[...]]
-            : stride(from: 0, to: scalars.count, by: size).map { scalars[$0..<min($0 + size, scalars.count)] }
-        for piece in pieces {
-            if var part = current, part.used + 1 + piece.count <= maxChars {
-                part.text.append("\n"); part.text.append(contentsOf: piece); part.used += 1 + piece.count
-                current = part
+/// A part is always a slice of the export. Use the last LF at or before the
+/// limit, cutting a line only when it cannot fit even in a part of its own.
+/// Keep the slices until the caller picks one, including an empty final line.
+public func mcpParts(_ text: String, maxChars: Int) -> [Substring] {
+    if text.utf8.count <= maxChars { return [text[...]] }
+    var value = text
+    let ranges = value.withUTF8 { bytes in
+        var ranges: [Range<Int>] = [], start = 0
+        while start < bytes.count {
+            let size = maxChars > 0 ? maxChars : (bytes[start] == 10 ? 0 : 1)
+            let edge = afterScalars(size, in: bytes, from: start)
+            if edge == bytes.count { break }
+            if let newline = bytes[start...edge].lastIndex(of: 10) {
+                ranges.append(start..<newline)
+                start = newline + 1
             } else {
-                if let part = current { parts.append(String(part.text)) }
-                current = (String.UnicodeScalarView(piece), piece.count)
+                ranges.append(start..<edge)
+                start = edge
             }
         }
+        ranges.append(start..<bytes.count)
+        return ranges
     }
-    if let part = current { parts.append(String(part.text)) }
-    return parts
+    let bytes = value.utf8, scalars = value.unicodeScalars
+    func index(_ offset: Int) -> String.Index { bytes.index(bytes.startIndex, offsetBy: offset) }
+    return ranges.map { Substring(scalars[index($0.lowerBound)..<index($0.upperBound)]) }
+}
+
+/// Each UTF-8 scalar has one leading byte. Count a block at a time, extending
+/// it by one byte for each continuation byte, then finish the last scalar.
+private func afterScalars(_ count: Int, in bytes: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
+    var edge = start, left = count
+    while left > 0 {
+        guard left < bytes.count - edge else { return bytes.count }
+        let next = edge + left
+        left = bytes[edge..<next].reduce(0) { $0 &+ ($1 & 0xc0 == 0x80 ? 1 : 0) }
+        edge = next
+    }
+    while edge < bytes.count && bytes[edge] & 0xc0 == 0x80 { edge += 1 }
+    return edge
 }

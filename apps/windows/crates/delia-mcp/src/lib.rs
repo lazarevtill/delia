@@ -428,10 +428,8 @@ impl Server {
                     summary: &self.labels.summary,
                 };
                 let summary = self.library.summary(id);
-                let all = parts(
-                    &markdown(&note, summary.as_deref(), &labels),
-                    CONFIG.limits.read_chars,
-                );
+                let export = markdown(&note, summary.as_deref(), &labels);
+                let all = parts(&export, CONFIG.limits.read_chars);
                 let count = all.len().to_string();
                 let messages = &CONFIG.messages;
                 match all.get(part - 1) {
@@ -539,36 +537,29 @@ fn read_arguments(arguments: &Map<String, Value>) -> Option<(String, usize)> {
 
 /// R10: `text` in parts of at most `max` characters: as many whole lines as fit, with the line breaks between them, a
 /// line longer than `max` cut into pieces of `max` characters, each packed as a line. An empty text is one empty part.
-pub fn parts(text: &str, max: usize) -> Vec<String> {
-    let mut parts: Vec<String> = Vec::new();
-    let mut current: Option<(String, usize)> = None;
-    for line in text.split('\n') {
-        let chars: Vec<char> = line.chars().collect();
-        let pieces: Vec<String> = if chars.len() <= max {
-            vec![line.to_string()]
+/// Return slices so a request for one part never copies all of them. Include the LF
+/// at the limit in the search. Without one, the first line itself needs splitting.
+pub fn parts(mut text: &str, max: usize) -> Vec<&str> {
+    let mut parts = Vec::new();
+    while text.len() > max {
+        let size = if max == 0 && !text.starts_with('\n') {
+            1
         } else {
-            chars
-                .chunks(max.max(1))
-                .map(|c| c.iter().collect())
-                .collect()
+            max
         };
-        for piece in pieces {
-            let len = piece.chars().count();
-            current = match current.take() {
-                Some((mut part, used)) if used + 1 + len <= max => {
-                    part.push('\n');
-                    part.push_str(&piece);
-                    Some((part, used + 1 + len))
-                }
-                Some((part, _)) => {
-                    parts.push(part);
-                    Some((piece, len))
-                }
-                None => Some((piece, len)),
-            };
+        let mut chars = text.chars();
+        let Some(last) = chars.nth(size) else { break };
+        let end = text.len() - chars.as_str().len();
+        if let Some(newline) = text[..end].rfind('\n') {
+            parts.push(&text[..newline]);
+            text = &text[newline + 1..];
+        } else {
+            let edge = end - last.len_utf8();
+            parts.push(&text[..edge]);
+            text = &text[edge..];
         }
     }
-    parts.extend(current.map(|(part, _)| part));
+    parts.push(text);
     parts
 }
 

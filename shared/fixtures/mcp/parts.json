@@ -51,6 +51,40 @@
       ]
     },
     {
+      "name": "pack the end of a long line with the next line and retain a final empty part",
+      "text": "\n\na\u0301😀ño\nz\n\n",
+      "maxChars": 4,
+      "parts": [
+        "\n",
+        "a\u0301😀ñ",
+        "o\nz\n",
+        ""
+      ]
+    },
+    {
+      "name": "one scalar at a time can separate accents and variation selectors from their base",
+      "text": "e\u0301\n🗓\ufe0f\r\n\n",
+      "maxChars": 1,
+      "parts": [
+        "e",
+        "\u0301",
+        "🗓",
+        "\ufe0f",
+        "\r",
+        "\n"
+      ]
+    },
+    {
+      "name": "only line feed separates lines and a trailing line feed fits at the boundary",
+      "text": "xx\na\r\nbb\n",
+      "maxChars": 4,
+      "parts": [
+        "xx",
+        "a\r",
+        "bb\n"
+      ]
+    },
+    {
       "name": "an empty text is one empty part",
       "text": "",
       "maxChars": 5,
