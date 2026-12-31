@@ -62,6 +62,9 @@ is available when automatic detection is not supported.
 **Find the important parts later.** Local speech recognition turns conversations
 into searchable notes. Search by words, people or dates; highlight passages,
 write your own notes alongside the transcript, and revisit audio you chose to retain.
+The speech model supports 25 European languages, including English, Russian and
+Croatian. Mandarin and Cantonese use a separate local model once downloaded.
+See [supported languages and limits](docs/specs/speech.md#what-the-user-sees).
 
 **Turn a conversation into something useful.** Generate a summary and action
 items, draft a follow-up email, or ask a question about saved meetings.

@@ -373,7 +373,7 @@ Windows runs Parakeet Ultra as sherpa-onnx's int8 export, `csukuangfj/sherpa-onn
 | v3 | 1,884, 2,009 | 16.6, 14.0 | 993 MB |
 | Ultra | 1,851, 2,002 | 18.6, 14.3 | 1,259 MB |
 
-- Ultra is more accurate on every language and decodes in the same CPU time: it has v3's architecture and size (670,576,835 bytes against 670,478,772). Its meeting run commits 266 MB more at its peak; on the fixtures it peaks at 963 MB and v3 at 961 MB.
+- Ultra is more accurate on each of the three languages tested here and decodes in comparable CPU time: it has v3's architecture and size (670,576,835 bytes against 670,478,772). Its meeting run commits 266 MB more at its peak; on the fixtures it peaks at 963 MB and v3 at 961 MB.
 - With Ultra the hardware tests give English 0/126, Spanish 1/52, Russian 3/60 and word times 126/126 within 0.5 s, the worst 0.21 s off.
 - The full-precision export, `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra` at `49800630`, with 2.4 GB of encoder weights, reads the English reference with no error at a real-time factor of 8.0 against the int8's 27.0, with twice its CPU time and a 2.4 GB peak commit; it is not used.
 - A PC that has v3 from an earlier version keeps setup complete and transcribes with v3 while Ultra downloads in the background, then deletes v3 ([Speech to text](../specs/speech.md) R12).

@@ -118,7 +118,13 @@ keys/IDs, unknown speakers, invalid selected text/timing and unrecognized line s
 are refused. This is not full native note validation or reimport.
 
 Use explicit `--line` IDs to opt in to those raw saved transcript lines; no transcript
-is included otherwise. Selected lines retain their saved IDs, speaker IDs, exact
+is included otherwise. The alternative `--pick-lines` private terminal picker
+presents paged escaped snippets without requiring the user to inspect raw note
+JSON. It selects only explicit displayed transcript rows, independently rechecks
+the observed source snapshot before final exact review, and emits the same v1
+projection without any other opt-in fields. It is a local development workflow,
+not a native UI, recipient decision or processor permission. Selected lines retain
+their saved IDs, speaker IDs, exact
 relative millisecond offsets, and unfiltered text, with the note-level edited flag
 where present (not a claim of per-line provenance). Speaker display names, the title
 and all My notes are independent opt-ins and are omitted unless individually selected
