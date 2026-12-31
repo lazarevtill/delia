@@ -1,8 +1,8 @@
 // Spec: docs/specs/summary.md
 // The program behind On this Mac (R28's Mac line): llama.cpp's server, started for a request on a free port of 127.0.0.1
-// with a key of that start alone, one request at a time, ended `idleSeconds` after its last request, at once when a call
+// with a key of that start alone, one request at a time, ended after an idle wait (shorter under memory pressure), at once when a call
 // starts, and at Remove and Quit, SIGTERM then SIGKILL; a start that fails on the graphics chip is made once more on the
-// processor, as every later one is. Nothing in the app uses it yet.
+// processor, as every later one is.
 import Darwin
 import Foundation
 import os
@@ -16,7 +16,7 @@ public struct LocalProgramRun: Sendable, Decodable {
     public var arguments: [String]
     /// `{gpuLayers}` on the graphics chip; a start on the processor takes 0 and adds `processorArguments`.
     public var gpuLayers: Int, processorArguments: [String]
-    public var startSeconds: Double, pollMs: Int, idleSeconds: Double, stopSeconds: Double
+    public var startSeconds: Double, pollMs: Int, idleSeconds: Double, pressureIdleSeconds: Double, stopSeconds: Double
 }
 
 /// Why the program serves no request: it is missing or cannot be run (`program`), the file it writes with is not in place
@@ -152,7 +152,9 @@ public actor LocalProgram {
     /// The one slot (`-np 1`): whether a request holds it, and the requests waiting for it, in turn.
     private var busy = false, waiting: [(id: Int, turn: CheckedContinuation<Bool, Never>)] = [], tickets = 0
     /// The one wait armed after a request, and which arming it is.
-    private var idle: Task<Void, Never>?, idleTurn = 0
+    private var idle: (since: ContinuousClock.Instant, task: Task<Void, Never>)?, idleTurn = 0
+    private var pressureSource: (any DispatchSourceMemoryPressure)?
+    private let underPressure = Mutex(false)
     /// Whether a request may reach the program: closed at Quit's first step and through Remove, and read at once from any
     /// thread, so a request that comes while their stop is still on its way starts nothing.
     private let admission = Mutex(true)
@@ -207,6 +209,29 @@ public actor LocalProgram {
 
     public func callEnded() { call = false }
 
+    /// macOS signals changes. No polling, and no need to start a program to watch for them.
+    public func watchMemoryPressure() {
+        guard pressureSource == nil, !final else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: .all, queue: .global(qos: .utility))
+        source.setEventHandler { @Sendable [weak self, weak source] in
+            if let event = source?.data { self?.memoryPressure(event) }
+        }
+        pressureSource = source
+        source.activate()
+    }
+
+    /// Record the latest signal in delivery order. The actor may see a recovery before a warning's task runs.
+    nonisolated func memoryPressure(_ event: DispatchSource.MemoryPressureEvent) {
+        let high = !event.intersection([.warning, .critical]).isEmpty
+        underPressure.withLock { $0 = high }
+        if high { Task { await shortenIdleWait() } }
+    }
+
+    private func shortenIdleWait() {
+        guard let idle, underPressure.withLock({ $0 }) else { return }
+        waitForNextRequest(since: idle.since, pressure: true)
+    }
+
     /// R28, R30: admission closed fails every request with `stopped`, with no start and no reuse of one running, until it is
     /// opened again; the program running, and a start under way, are `stop`'s to end.
     public nonisolated func admit(_ open: Bool) { admission.withLock { $0 = open } }
@@ -215,7 +240,10 @@ public actor LocalProgram {
     /// it ends, and the next request starts it again. Either way a request it cuts fails with `stopped`, and a start under
     /// way starts nothing more; returns once the program exited.
     public func stop(final: Bool = true) async {
-        if final { self.final = true }
+        if final {
+            self.final = true
+            pressureSource?.cancel(); pressureSource = nil
+        }
         cuts += 1; cutBy = .stopped
         await end()?.value
     }
@@ -243,7 +271,7 @@ public actor LocalProgram {
             guard taken else { throw CancellationError() }
         }
         busy = true
-        idle?.cancel(); idle = nil
+        idle?.task.cancel(); idle = nil
     }
 
     private func leave(_ id: Int) {
@@ -256,12 +284,25 @@ public actor LocalProgram {
         if !waiting.isEmpty { return waiting.removeFirst().turn.resume(returning: true) }
         busy = false
         guard running != nil else { return }
+        waitForNextRequest(since: clock.now(), pressure: underPressure.withLock { $0 })
+    }
+
+    /// Leave room for the next part of a long note or its title. A warning can only shorten the wait.
+    private func waitForNextRequest(since: ContinuousClock.Instant, pressure: Bool) {
+        idle?.task.cancel()
+        let seconds = pressure ? min(run.pressureIdleSeconds, run.idleSeconds) : run.idleSeconds
+        let deadline = since + .seconds(seconds)
+        guard clock.now() < deadline else { end(); return }
         idleTurn += 1
-        let turn = idleTurn, clock = clock, seconds = run.idleSeconds
-        idle = Task {
-            guard (try? await clock.sleep(.seconds(seconds))) != nil else { return }
+        let turn = idleTurn, clock = clock
+        idle = (since, Task {
+            let left = clock.now().duration(to: deadline)
+            if left > .zero {
+                do { try await clock.sleep(left) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
             self.endIdle(turn)
-        }
+        })
     }
 
     private func endIdle(_ turn: Int) {
@@ -357,7 +398,7 @@ public actor LocalProgram {
     @discardableResult private func end(_ start: Int? = nil, now: Bool = false) -> Task<Void, Never>? {
         guard let running, start == nil || running.start == start else { return ending }
         self.running = nil; exiting = running
-        idle?.cancel(); idle = nil
+        idle?.task.cancel(); idle = nil
         let clock = clock, seconds = run.stopSeconds
         ending = Task {
             if running.process.isRunning {

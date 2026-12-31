@@ -30,6 +30,7 @@
     "startSeconds": 180,
     "pollMs": 250,
     "idleSeconds": 30,
+    "pressureIdleSeconds": 2,
     "stopSeconds": 5
   },
   "download": {"minMemoryBytes": 16000000000, "reserveBytes": 2000000000}

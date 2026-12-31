@@ -303,7 +303,10 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                         catch LocalProgramError.file { await local.load(); throw LocalProgramError.file } // gone: it waits for its download again
                     }, send: send)
                 heldOnThisMac = nil
-                Task { await program.endOrphans() } // R28: a program a Delia that ended without ending it left
+                Task {
+                    await program.watchMemoryPressure()
+                    await program.endOrphans() // R28: a program a Delia that ended without ending it left
+                }
             }
             Task { await onThisMac.load() }
             let engines = SummaryEngines(settings: appSettings, config: summaryConfig, model: textModel,

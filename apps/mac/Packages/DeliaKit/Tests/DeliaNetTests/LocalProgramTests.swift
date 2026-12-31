@@ -27,6 +27,7 @@ private final class TestClock: Sendable {
     var elapsed: Duration { state.withLock { $0.now } }
     /// The waits armed and not ended yet.
     var sleepers: Int { state.withLock { $0.sleepers.count } }
+    var remaining: [Duration] { state.withLock { state in state.sleepers.map { $0.until - state.now } } }
     func advance(_ by: Duration) {
         let due = state.withLock { s in
             s.now += by
@@ -202,6 +203,56 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
     clock.advance(.seconds(1))
     #expect(await eventually { await local.pid == nil && !alive(pid) })
     #expect(await eventually { clock.sleepers == 0 }, "nothing waits while it is idle")
+}
+
+// spec: summary R28. A warning shortens the original wait, without adding a second timer or restarting the clock.
+@Test func memoryPressureShortensTheWaitFromTheLastAnswer() async throws {
+    let clock = TestClock()
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: clock.clock,
+                             health: always, listens: own)
+    try await local.send { _, _ in }
+    let first = try #require(await local.pid)
+    #expect(await eventually { clock.remaining == [.seconds(30)] })
+    clock.advance(.seconds(1))
+    local.memoryPressure(.warning)
+    #expect(await eventually { clock.remaining == [.seconds(1)] })
+    clock.advance(.seconds(1))
+    #expect(await eventually { !alive(first) && clock.sleepers == 0 })
+
+    local.memoryPressure(.normal)
+    try await local.send { _, _ in }
+    let next = try #require(await local.pid)
+    #expect(await eventually { clock.remaining == [.seconds(30)] })
+    clock.advance(.seconds(15))
+    local.memoryPressure(.critical)
+    #expect(await eventually { !alive(next) && clock.sleepers == 0 })
+    #expect(await local.starts == 2)
+    await local.stop()
+}
+
+// spec: summary R28. A series of parts and its final answer can share one start under pressure.
+@Test func memoryPressureLeavesActiveAndQueuedRequestsAlone() async throws {
+    let clock = TestClock(), gate = Gate(), seen = Seen()
+    let local = LocalProgram(program: sleeper, model: model, run: try run(), threads: 1, clock: clock.clock,
+                             health: always, listens: own)
+    let first = Task { try await local.send { _, _ in seen.add("started"); await gate.wait() } }
+    #expect(await eventually { seen.all == ["started"] })
+    let second = Task { try await local.send { _, _ in } }
+    #expect(await eventually { await local.waitingCount == 1 })
+    local.memoryPressure(.critical)
+    clock.advance(.seconds(100))
+    #expect(clock.sleepers == 0)
+    gate.open()
+    try await first.value; try await second.value
+    #expect(await eventually { clock.remaining == [.seconds(2)] })
+    clock.advance(.seconds(1))
+    try await local.send { _, _ in }
+    #expect(await local.starts == 1)
+    #expect(await eventually { clock.remaining == [.seconds(2)] })
+    clock.advance(.seconds(2))
+    #expect(await eventually { await local.pid == nil && clock.sleepers == 0 })
+    #expect(await local.cuts == 0)
+    await local.stop()
 }
 
 // spec: summary R28: a call ends it at once, whoever's request it serves, the request failing with `call`, and no start
