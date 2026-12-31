@@ -83,6 +83,7 @@ struct AskOrder: Equatable {
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with; R8: their ids and
 /// starts, which its sources open and name, and whether it shows a source.
 struct AskAnswer {
+    let id: UUID
     let question: String?, text: String, rows: [AnswerRow], titles: [String]
     var ids: [String] = [], starts: [String] = [], cites = false
 }
@@ -151,7 +152,9 @@ extension AskProblem {
         guard scope.isBrief || !whiteSpaceTrimmed(question).isEmpty else { problems[scope] = .blank; return }
         guard asking == nil else { problems[scope] = .running; return }
         let mine = UUID()
-        token = mine; asking = scope; problems[scope] = nil; answers[scope] = nil
+        token = mine; asking = scope; problems[scope] = nil
+        // The last answer is the user's only copy. Keep it with its question until a new answer succeeds.
+        if scope.isBrief { answers[scope] = nil }
         let work = Task { await self.run(scope, question, named, mine) }
         task = work
         await work.value
@@ -219,7 +222,7 @@ extension AskProblem {
                 return (answerRows(blocks), sources != nil && askCites(blocks))
             }.value
             guard token == mine else { return }
-            answers[scope] = AskAnswer(question: scope.isBrief ? nil : whiteSpaceTrimmed(question), text: text, rows: rows,
+            answers[scope] = AskAnswer(id: mine, question: scope.isBrief ? nil : whiteSpaceTrimmed(question), text: text, rows: rows,
                                        titles: fresh.titles, ids: fresh.ids, starts: fresh.starts, cites: cites)
             let took = ContinuousClock.now - began
             log("ask-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")

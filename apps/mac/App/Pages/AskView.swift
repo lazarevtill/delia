@@ -81,7 +81,7 @@ struct AskView: View {
     /// The state of the model on this Mac chosen, Apple's or On this Mac's, followed only while the view shows.
     @State private var model: TextModelState?
     /// The answer Copy put on the pasteboard last.
-    @State private var copied: String?
+    @State private var copied: UUID?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -140,14 +140,14 @@ struct AskView: View {
                     Text(S.askFrom(answer.titles.joined(separator: ", "))).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
                 }
-                let done = copied == answer.text
+                let done = copied == answer.id
                 HStack(spacing: 12) {
                     Button(done ? S.askCopied() : S.askCopy()) {
-                        copyOnPage(answer.text, runtime: runtime); copied = answer.text
+                        copyOnPage(answer.text, runtime: runtime); copied = answer.id
                         AccessibilityNotification.Announcement(S.askCopied()).post()
                     }
                     .accessibilityValue(done ? S.askCopied() : "")
-                    if !waits, let scroll, answer.question != nil {
+                    if !asking, !waits, let scroll, answer.question != nil {
                         Button(S.askReturnQuestion()) {
                             scroll.scrollTo(Anchor.question, anchor: .center)
                             editing = true
@@ -162,6 +162,9 @@ struct AskView: View {
             for await state in local.states { model = state }
         }
         .onDisappear { runtime.ask.leave(scope) }
+        .onChange(of: asking) { if $1 { AccessibilityNotification.Announcement(S.askAsking()).post() } }
+        // A Cancel can restore the controls for an earlier answer. Only a new reply merits an announcement.
+        .onChange(of: ask.answers[scope]?.id) { if $1 != nil { AccessibilityNotification.Announcement(S.askAnswered()).post() } }
         // Search R3: Ask about this in the sidebar fills Home's question; nothing is sent until Ask is clicked.
         .onChange(of: runtime.ui.askFill, initial: true) { if scope == .calls, let words = $1 { question = words; runtime.ui.askFill = nil } }
     }

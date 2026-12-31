@@ -3108,7 +3108,8 @@
       "ru": "Ответ готов.",
       "es": "La respuesta está lista.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "ask.error.blank": {

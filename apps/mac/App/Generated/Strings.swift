@@ -1719,6 +1719,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askAnswered() -> String {
+        let en = "The answer is ready."
+        let ru = "Ответ готов."
+        let es = "La respuesta está lista."
+        return pick(en, ru, es)
+    }
+
     static func askErrorBlank() -> String {
         let en = "Type a question first."
         let ru = "Сначала введите вопрос."

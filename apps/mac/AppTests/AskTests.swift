@@ -1645,6 +1645,25 @@ extension FocusedPageTests {
         try await untilDrawn(window) { visible(S.askButton()) }
         #expect(model.requests.count == 1)
         #expect(ask.answers[.calls]?.text == answer)
+        // The old answer is the only copy. Keep it until a replacement succeeds. While asking, the
+        // field is disabled so neither link should promise to move focus to or from it.
+        let question = "What comes next?", named = await ask.plan(.calls, question: question)
+        model.hold()
+        let next = Task { await ask.send(.calls, question: question, named: named) }
+        defer { model.release() }
+        try await untilShown(window, S.summaryCancel())
+        #expect(ask.answers[.calls]?.question == original)
+        #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.askReturnQuestion()))
+        try #require(pressAccessibilityElement(window, label: S.summaryCancel()))
+        await next.value
+        #expect(ask.answers[.calls]?.text == answer)
+        #expect(ask.problems[.calls] == nil)
+        try await untilShown(window, S.askShowAnswer(), S.askReturnQuestion(), original)
+        model.release()
+        await ask.send(.calls, question: question, named: named)
+        #expect(ask.answers[.calls]?.question == question)
+        ask.leave(.calls)
+        #expect(ask.answers[.calls] == nil)
     }
 
     // spec: ask R7 R8: on Home the line names the calls by title and start, marked as not Delia's words; an answer's mark is a
