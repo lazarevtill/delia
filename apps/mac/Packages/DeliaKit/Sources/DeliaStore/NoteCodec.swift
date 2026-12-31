@@ -29,7 +29,7 @@ public enum NoteCodec {
     public static func header(_ data: Data) throws -> NoteHeader {
         struct Envelope: Decodable { let header: NoteHeader }
         return try autoreleasepool {
-            guard data.last == 44 else { try checkVersion(data); throw NoteFileError.invalid }
+            guard data.last == 44 else { try rejectIncompleteHeader(data) }
             let h = try read(Envelope.self, data.dropLast() + Data("}".utf8)).header
             try validate(StoredNote(header: h))
             return h
@@ -49,9 +49,17 @@ public enum NoteCodec {
         guard ledger.allRead else { throw NoteFileError.invalid }
         return result
     }
-    static func checkVersion(_ data: Data) throws {
+    /// A first line need not be JSON by itself. Still recognize a complete, newer
+    /// single-line file. For a broken whole note the reader preserves the JSON error (MCP R6).
+    static func rejectIncompleteHeader(_ data: Data) throws -> Never {
+        do { try checkVersion(data) }
+        catch NoteFileError.newer { throw NoteFileError.newer }
+        catch { throw NoteFileError.invalid }
+        throw NoteFileError.invalid
+    }
+    private static func checkVersion(_ data: Data) throws {
         parsed()
-        if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let header = root["header"] as? [String: Any], let version = header["schemaVersion"] as? Int, version > newest {
             throw NoteFileError.newer
         }
