@@ -13,6 +13,7 @@ sha2 = "=0.11.1"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Threading"] }
 ureq = { version = "=3.5.1", default-features = false, features = ["win-system-proxy"] }
 
 [lints]

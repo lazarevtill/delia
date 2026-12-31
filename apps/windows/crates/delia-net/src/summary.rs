@@ -171,27 +171,72 @@ pub fn send(request: &WireRequest, limits: &SendLimits) -> Result<(u16, Vec<u8>)
 /// Summary R8, R14 and ask R3: one run, with at most one engine request in flight. A stop
 /// permanently closes the run, whether before a request, during the POST or between parts.
 #[derive(Default)]
-pub struct RequestStop(std::sync::Mutex<RequestState>);
+pub struct RequestStop {
+    state: std::sync::Mutex<RequestState>,
+}
 
 #[derive(Default)]
 enum RequestState {
     #[default]
     Idle,
-    Sending(ureq::Agent),
+    Sending {
+        agent: ureq::Agent,
+        #[cfg(windows)]
+        thread: Option<std::os::windows::io::OwnedHandle>,
+    },
     Stopped,
+}
+
+/// Keep the registration strictly inside this POST, including if the worker unwinds. A thread
+/// from the pool must never be interrupted once it is available to another command.
+struct Sending<'a>(&'a RequestStop);
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap();
+        if matches!(*state, RequestState::Sending { .. }) {
+            *state = RequestState::Idle;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn request_thread() -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
+    // SAFETY: the calling thread is alive here. CancelSynchronousIo requires this access right.
+    // OpenThread returns a new non-inheritable handle or null. OwnedHandle closes it exactly once.
+    unsafe {
+        let handle = OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId());
+        (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
+    }
 }
 
 impl RequestStop {
     pub fn stop(&self) {
-        let before = std::mem::replace(&mut *self.0.lock().unwrap(), RequestState::Stopped);
-        if let RequestState::Sending(agent) = before {
-            // This client belongs to one POST. No other call, download or calendar read shares it.
+        let mut state = self.state.lock().unwrap();
+        if let RequestState::Sending {
+            agent,
+            #[cfg(windows)]
+            thread,
+        } = std::mem::replace(&mut *state, RequestState::Stopped)
+        {
+            // This client belongs to one POST. Nothing else shares it.
             agent.shutdown();
+            // Winsock can leave a synchronous read waiting after shutdown. Wake that read too.
+            #[cfg(windows)]
+            if let Some(thread) = thread {
+                use std::os::windows::io::AsRawHandle;
+                use windows_sys::Win32::System::IO::CancelSynchronousIo;
+                // SAFETY: the handle is owned here. Sending's drop takes this same lock before the
+                // worker can move on. No pending operation simply means there is nothing to wake.
+                unsafe { CancelSynchronousIo(thread.as_raw_handle()) };
+            }
         }
     }
 
     pub fn stopped(&self) -> bool {
-        matches!(*self.0.lock().unwrap(), RequestState::Stopped)
+        matches!(*self.state.lock().unwrap(), RequestState::Stopped)
     }
 
     /// Only register the agent under the lock. A Cancel can close a blocked read without waiting for it.
@@ -208,12 +253,17 @@ impl RequestStop {
         let body = serde_json::to_vec(&request.body).map_err(|_| SendError::Network)?;
         let http = Http::engine(local, limits.request_seconds);
         {
-            let mut state = self.0.lock().unwrap();
+            let mut state = self.state.lock().unwrap();
             if !matches!(*state, RequestState::Idle) {
                 return Err(SendError::Network);
             }
-            *state = RequestState::Sending(http.agent.clone());
+            *state = RequestState::Sending {
+                agent: http.agent.clone(),
+                #[cfg(windows)]
+                thread: request_thread(),
+            };
         }
+        let sending = Sending(self);
         let answer = http
             .post(
                 &request.url,
@@ -226,11 +276,10 @@ impl RequestStop {
                 ureq::Error::BodyExceedsLimit(_) => SendError::TooLarge,
                 _ => SendError::Network,
             });
-        let mut state = self.0.lock().unwrap();
-        if matches!(*state, RequestState::Stopped) {
+        drop(sending);
+        if self.stopped() {
             return Err(SendError::Network);
         }
-        *state = RequestState::Idle;
         answer
     }
 }
