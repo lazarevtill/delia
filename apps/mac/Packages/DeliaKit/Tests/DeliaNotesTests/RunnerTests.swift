@@ -120,7 +120,8 @@ private final class SavedWords:Sendable {let state=Mutex<[VocabularyEntry]>([])}
     try await until{await gate.arrived>0}
     // Saved while the run decodes: the run takes this one. It writes more than it matches, so a second pass would show.
     words.state.withLock{$0=[VocabularyEntry(heard:"hello",written:"hello hello")]}
-    await gate.release();try await run.value
+    await gate.release()
+    #expect(try await run.value == nil)
     // The three words heard, each written as the vocabulary saved last writes it, once.
     let written=["hello hello hello hello hello hello"]
     #expect(try await store.load(id).body.lines.map(\.text)==written)

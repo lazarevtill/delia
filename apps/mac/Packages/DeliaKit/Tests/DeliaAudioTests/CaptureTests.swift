@@ -1397,16 +1397,20 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
 
 // The island reads the levels as soon as the session exists, also before its start: that read returns no sources instead of
 // waiting, gate held, for a writer only the start runs, which would hold Record for ever.
+// Both early-read tests time the read with until. Opening a new worker afterwards gets the normal device deadline.
 // spec: recording R34
 @Test static func aLevelReadBeforeTheStartNeverHoldsIt() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let mic = try syntheticHandle(.microphone)
-    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test", permitted: [.microphone]) { _ in }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: captureConfig(), name: "test", permitted: [.microphone]) { _ in }
     await session.useOpening { _, _, _, _ in mic }
-    let early = Mutex<Int?>(nil)
-    Task { let count = try await session.snapshot().count; early.withLock { $0 = count } }
-    try await until { early.withLock { $0 != nil } }
-    #expect(early.withLock { $0 } == 0)
+    let finished = CounterForTest()
+    let read = Task {
+        defer { finished.increment() }
+        return try await session.snapshot().count
+    }
+    try await until { finished.value == 1 }
+    #expect(try await read.value == 0)
     try #require(await session.start())
     #expect(try await session.snapshot().count == 2)
     _ = try await session.stop(at: mach_continuous_time())
@@ -1416,7 +1420,7 @@ static func source(_ writer: CaptureWriter, _ kind: CaptureSource) async throws 
 @Test static func aLiveReadBeforeStartFailsWithoutBlockingCapture() async throws {
     let dir = try testFolder(); defer { try? FileManager.default.removeItem(at: dir) }
     let mic = try syntheticHandle(.microphone)
-    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: fastConfig(), name: "test", permitted: [.microphone]) { _ in }
+    let session = try CaptureSession(folder: dir, clock: CaptureClock(), config: captureConfig(), name: "test", permitted: [.microphone]) { _ in }
     await session.useOpening { _, _, _, _ in mic }
     let finished = CounterForTest()
     let read = Task {

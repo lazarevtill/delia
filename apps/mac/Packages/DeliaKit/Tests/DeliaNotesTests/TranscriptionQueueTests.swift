@@ -404,8 +404,9 @@ private func note(_ store:NoteStore,_ status:NoteStatus = .processing,samples:In
         await queue?.modelReady(ModelReady(set:"engine",generation:1))
         await queue?.enqueue(PendingTranscription(id:"gone",revision:0,engineSet:"engine"))
         // With nothing left to run it, the request ends and the queue goes too, rather than retrying for ever.
-        weak var gone=queue;queue=nil
-        try await until{gone==nil}
+        let gone = { [weak queue] in queue == nil }
+        queue = nil
+        try await until(gone)
     }
 }
 
