@@ -14,10 +14,17 @@ public struct ExportLabels: Sendable, Equatable {
     }
 }
 
+// Times are written for every transcript line. Reuse the padded fields instead of
+// asking a general-purpose formatter to parse the same format for each line.
+private let clockFields = (0..<60).map { ($0 < 10 ? ":0" : ":") + String($0) }
+
 /// `m:ss` under an hour, `h:mm:ss` from one hour (75000 → "1:15", 3725000 → "1:02:05").
 public func clockText(_ ms: Int64) -> String {
     let s = ms / 1000
-    return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s % 3600 / 60, s % 60) : String(format: "%lld:%02lld", s / 60, s % 60)
+    guard s >= 0 else { return String(format: "%lld:%02lld", s / 60, s % 60) }
+    let seconds = clockFields[Int(s % 60)]
+    if s < 3600 { return String(s / 60) + seconds }
+    return String(s / 3600) + clockFields[Int(s / 60 % 60)] + seconds
 }
 
 /// A call's length in whole minutes, rounded, at least one, as the export and the webhook give it (note R4, webhook R2).

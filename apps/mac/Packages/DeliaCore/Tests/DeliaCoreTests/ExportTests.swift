@@ -81,7 +81,15 @@ private struct SummaryExportCase: Decodable {
     #expect(exportFileName("Release planning: v1.2 / final!", fallback: "Delia notes") == "Release planning v1 2 final.md")
     #expect(exportFileName("  ···  ", fallback: "Delia notes") == "Delia notes.md")
     #expect(exportFileName("Встреча · 2025-11-02", fallback: "Delia notes") == "Встреча 2025-11-02.md")
-    #expect(clockText(75000) == "1:15" && clockText(3725000) == "1:02:05")
+}
+
+// spec: note R4, ask R1. Whole seconds below and above one hour, even for a hand-edited time.
+@Test func theClockPadsEveryFieldAfterTheFirst() {
+    for (ms, expected): (Int64, String) in [
+        (0, "0:00"), (999, "0:00"), (9000, "0:09"), (75000, "1:15"), (3599999, "59:59"),
+        (3600000, "1:00:00"), (3725000, "1:02:05"), (360059999, "100:00:59"),
+        (.max, "2562047788015:12:55"), (.min, "-153722867280912:-55"), (-1000, "0:-1")
+    ] { #expect(clockText(ms) == expected) }
 }
 
 // spec: summary R17: a heading is found and moved down on a line that ends at CRLF, LF or a lone CR, as the page reads it
