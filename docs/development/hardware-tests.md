@@ -90,7 +90,7 @@ The tool verifies the size and SHA-256 of every selected weight and server file 
 gets a fresh offline server on loopback. The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
 the two. `evidence` and `grounded` try alternative prompts for questions across calls. `focused` changes the
-general summary and action list instructions.
+general summary and action list instructions. Scoring rejects unsupported transcript times, including hour-long offsets, and checks a fixed list of common section headings in the other two languages. This catches known mistakes and still requires a human check of the answers.
 
 - `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript
   in each language, 15 requests per round.

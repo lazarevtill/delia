@@ -99,6 +99,16 @@ class ModelResearch(unittest.TestCase):
                         "## Key points\n24 plazas.\n- [ ] Luis reservará la sala antes del martes (1:30)\n"
                         "- [ ] Clara enviará el programa antes del jueves (2:21)", "stop"))
 
+    # spec: summary R2 R22, ask R8
+    def test_foreign_headings_and_extra_unsupported_times_never_count_as_success(self):
+        case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
+        items = "- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"
+        for heading in ["### Puntos Principales (Main Points)", "# Decisiones finales", "**Задачи**"]:
+            self.assertIn("format: untranslated heading", list(bench.writing_problems(case, "summary", heading + "\n" + items)))
+        self.assertIn("citation: unsupported time", list(bench.writing_problems(case, "actions", items + " (1:02:40)")))
+        self.assertIn("citation: unsupported time", list(bench.source_problems(case, "question",
+                      "Nora by Thursday (2:40) [1]. And on Friday (7:45) [1].")))
+
     # spec: summary R2 R28 R30, ask R8
     def test_trial_set_covers_all_languages_and_the_actual_prompts(self):
         calls = list(bench.requests())

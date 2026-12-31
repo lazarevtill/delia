@@ -144,6 +144,11 @@ def requests(profile=None, suite="standard"):
                     yield dict(case, transcriptCall=position), task, system, names["question"] + ": " + case[task] + "\n\n" + blocks
 
 
+def unsupported_time(case, text):
+    stamp = r"\((?:\d+:)?\d+:\d\d\)"
+    return set(re.findall(stamp, text)).difference(re.findall(stamp, "\n".join(case["lines"])))
+
+
 def source_problems(case, task, text):
     position = case.get("transcriptCall", 1)
     wanted = 3 - position if task == "fromSummary" else position
@@ -156,6 +161,8 @@ def source_problems(case, task, text):
         stamp = re.escape(case["supportTime"])
         if not re.search(r"\(" + stamp + r"\)\s*\[" + str(wanted) + r"\]", text):
             yield "citation: missing exact time before source"
+        if unsupported_time(case, text):
+            yield "citation: unsupported time"
     elif task == "fromSummary":
         if wanted not in marks or re.search(r"\d+:\d\d", text):
             yield "citation: summary needs a call number alone"
@@ -172,18 +179,17 @@ def writing_problems(case, task, text):
     items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
     if not items or (task == "actions" and len(items) != len(lines)):
         yield "format: expected task list"
-    if case["language"] != "en":
-        headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
-        if any(h in STUDY["englishHeadings"] for h in headings):
-            yield "format: untranslated heading"
+    foreign = {h for lang, words in STUDY["headings"].items() if lang != case["language"] for h in words}
+    headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
+    if any(part.strip() in foreign for heading in headings for part in re.split(r"[()]", heading)):
+        yield "format: untranslated heading"
     for action in case["tasks"]:
         matching = [item for item in items if all(re.search(word, item, re.I) for word in action["words"])]
         if not matching:
             yield "content: missing task, owner or deadline for " + action["words"][0]
         elif not any("(" + action["time"] + ")" in item for item in matching):
             yield "citation: missing task time for " + action["words"][0]
-    times = set(re.findall(r"\(\d+:\d\d\)", text))
-    if not times.issubset(re.findall(r"\(\d+:\d\d\)", "\n".join(case["lines"]))):
+    if unsupported_time(case, text):
         yield "citation: unsupported time"
 
 

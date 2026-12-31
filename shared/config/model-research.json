@@ -3,7 +3,11 @@
   "probeSeconds": 2,
   "stopSeconds": 5,
   "titleWords": 8,
-  "englishHeadings": ["key points", "action items", "decisions", "summary", "discussion", "tasks", "participants", "meeting notes"],
+  "headings": {
+    "en": ["key points", "main points", "action items", "assigned tasks", "decisions", "final decisions", "summary", "discussion", "tasks", "participants", "meeting notes"],
+    "ru": ["ключевые моменты", "основные моменты", "решения", "обсуждение", "задачи", "участники", "итоги", "краткое содержание"],
+    "es": ["puntos principales", "puntos clave", "tareas asignadas", "decisiones", "decisiones finales", "resumen", "discusión", "tareas", "participantes"]
+  },
   "profiles": {
     "shipped": {},
     "focused": {
