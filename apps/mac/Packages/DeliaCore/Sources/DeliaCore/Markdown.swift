@@ -183,7 +183,7 @@ public func groupByDay(_ notes: [(id: String, startLocal: String)]) -> [DayGroup
     // Days compare as Swift strings, as SwiftUI tells the sections apart by them; only a hand-written start could differ in form alone.
     var groups: [DayGroup] = [], seen: [String: Int] = [:]
     for note in notes {
-        let day = startInstant(note.startLocal) == nil ? "?" + note.startLocal : String(note.startLocal.prefix(10))
+        let day = startDay(note.startLocal)
         if groups.last?.day == day { groups[groups.count - 1].ids.append(note.id); continue }
         seen[day, default: 0] += 1
         groups.append(DayGroup(day: day, times: seen[day, default: 1], ids: [note.id]))

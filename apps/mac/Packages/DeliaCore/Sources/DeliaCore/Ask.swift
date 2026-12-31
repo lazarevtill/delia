@@ -304,9 +304,7 @@ private func dayBefore(_ day: String) -> String? {
     switch (month, date) {
     case (1, 1): (y, m, d) = (year - 1, 12, 31)
     case (_, 1):
-        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-        let last = switch month - 1 { case 2: leap ? 29 : 28; case 4, 6, 9, 11: 30; default: 31 }
-        (y, m, d) = (year, month - 1, last)
+        (y, m, d) = (year, month - 1, daysInGregorianMonth(year: year, month: month - 1))
     default: (y, m, d) = (year, month, date - 1)
     }
     return String(format: "%04d-%02d-%02d", y, m, d)

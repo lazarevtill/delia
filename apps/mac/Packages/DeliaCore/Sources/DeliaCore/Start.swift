@@ -2,21 +2,63 @@
 
 import Foundation
 
-/// R21: `startLocal`, `YYYY-MM-DD HH:MM`, as that wall time in UTC, so a format in UTC never moves it; nil when it is not
-/// of that form or names no real day or time.
-public func startInstant(_ startLocal: String) -> Date? {
-    // Read on its bytes, not by a Regex, which took 50 µs a start: the notes list reads every note's start at each change (R7).
-    let b = Array(startLocal.utf8)
-    guard b.count == 16, b[4] == UInt8(ascii: "-"), b[7] == UInt8(ascii: "-"), b[10] == UInt8(ascii: " "), b[13] == UInt8(ascii: ":") else { return nil }
-    var n: [Int] = []
-    for range in [0..<4, 5..<7, 8..<10, 11..<13, 14..<16] {
-        guard b[range].allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
-        n.append(b[range].reduce(0) { $0 * 10 + Int($1 - UInt8(ascii: "0")) })
+/// R7, R21. Read the stored wall clock in UTC so the user's current time zone cannot move a call.
+private let startCalendar: Calendar = {
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = .gmt
+    return utc
+}()
+
+/// The notes list needs the day on every row, but only visible rows need a Date.
+private struct LocalStart {
+    let year, month, day, hour, minute: Int
+
+    static func read(_ text: String) -> LocalStart? {
+        var text = text
+        return text.withUTF8 { b in
+            guard b.count == 16, b[4] == UInt8(ascii: "-"), b[7] == UInt8(ascii: "-"),
+                  b[10] == UInt8(ascii: " "), b[13] == UInt8(ascii: ":") else { return nil }
+            func digits(_ range: Range<Int>) -> Int? {
+                var n = 0
+                for i in range {
+                    let digit = b[i] &- UInt8(ascii: "0")
+                    guard digit <= 9 else { return nil }
+                    n = n * 10 + Int(digit)
+                }
+                return n
+            }
+            guard let year = digits(0..<4), let month = digits(5..<7), let day = digits(8..<10),
+                  let hour = digits(11..<13), hour < 24, let minute = digits(14..<16), minute < 60 else { return nil }
+            let start = LocalStart(year: year, month: month, day: day, hour: hour, minute: minute)
+            // Preserve Foundation's calendar transition and its treatment of earlier years.
+            if year <= 1582 { return start.parts.isValidDate(in: startCalendar) ? start : nil }
+            guard (1...12).contains(month), (1...daysInGregorianMonth(year: year, month: month)).contains(day) else { return nil }
+            return start
+        }
     }
-    guard n[3] < 24, n[4] < 60 else { return nil }
-    var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
-    let parts = DateComponents(year: n[0], month: n[1], day: n[2], hour: n[3], minute: n[4])
-    return parts.isValidDate(in: utc) ? utc.date(from: parts) : nil
+
+    var parts: DateComponents {
+        DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+    }
+}
+
+func daysInGregorianMonth(year: Int, month: Int) -> Int {
+    switch month {
+    case 2: (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 ? 29 : 28
+    case 4, 6, 9, 11: 30
+    default: 31
+    }
+}
+
+/// R7. Grouping needs a valid day, without turning every start into an instant on the main actor.
+func startDay(_ text: String) -> String {
+    guard LocalStart.read(text) != nil else { return "?" + text }
+    return String(decoding: text.utf8.prefix(10), as: UTF8.self)
+}
+
+/// R21: read a valid stored wall clock as UTC, so formatting in UTC preserves the original time.
+public func startInstant(_ startLocal: String) -> Date? {
+    LocalStart.read(startLocal).flatMap { startCalendar.date(from: $0.parts) }
 }
 
 /// R21: the short month, the day, the hour and the minute in `locale`, the year only when it is not `thisYear`; with `day`

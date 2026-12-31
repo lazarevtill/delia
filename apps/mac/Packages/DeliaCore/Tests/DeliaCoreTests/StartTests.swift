@@ -91,3 +91,22 @@ private func plain(_ text: String) -> [Unicode.Scalar] { text.unicodeScalars.map
         }
     }
 }
+
+// spec: note R7 R21. The list checks a calendar date without creating an instant for every row.
+// The formatter and grouping must agree even at the Gregorian transition and the ends of leap centuries.
+@Test func dayGroupsAndVisibleStartsAgreeAtMonthBoundaries() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    for year in [1500, 1582, 1583, 1600, 1900, 2000, 2024, 2100, 9999] {
+        for month in 1...12 {
+            for day in [0, 10, 28, 29, 30, 31, 32] {
+                let start = String(format: "%04d-%02d-%02d 23:59", year, month, day)
+                let parts = DateComponents(year: year, month: month, day: day, hour: 23, minute: 59)
+                let time = parts.isValidDate(in: calendar) ? calendar.date(from: parts) : nil
+                let key = time == nil ? "?" + start : String(start.prefix(10))
+                #expect(startInstant(start) == time, "\(start)")
+                #expect(groupByDay([("one", start)]).first?.day == key, "\(start)")
+            }
+        }
+    }
+}
