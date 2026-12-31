@@ -62,14 +62,15 @@ def webview2(app, step):
                     "-AppProcessId", str(app.pid), "-Step", step], check=True, timeout=190)
 
 
-def has_text(items, expected):
+def has_text(items, expected, text_api):
     """WebKitGTK exposes some paragraphs as AT-SPI Text with an empty accessible name."""
     if any(name == expected for _, name in items):
         return True
     for node, name in items:
         if not name:
             text = node.get_text_iface()
-            if text and text.get_text(0, -1) == expected:
+            # Both Accessible and Text have a get_text in PyGObject. Only Text takes offsets.
+            if text and text_api.get_text(text, 0, -1) == expected:
                 return True
     return False
 
@@ -135,9 +136,9 @@ def webkitgtk(app, step):
     if step == "copy":
         def feedback(items):
             error = label("mcp.copy-failed").replace("{0}", label("mcp.app.other"))
-            if has_text(items, error):
+            if has_text(items, error, Atspi.Text):
                 raise RuntimeError("WebKitGTK refused the setup copy")
-            return has_text(items, label("mcp.copied") + ". " + label("mcp.paste-other"))
+            return has_text(items, label("mcp.copied") + ". " + label("mcp.paste-other"), Atspi.Text)
 
         button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
         if not button.get_action_iface().do_action(0):

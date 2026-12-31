@@ -18,13 +18,17 @@ class DesktopUI(unittest.TestCase):
 
     # spec: mcp R1
     def test_feedback_in_a_paragraph_can_have_text_but_no_accessible_name(self):
-        unnamed, paragraph = Mock(), Mock()
+        unnamed, paragraph, text_api = Mock(), Mock(), Mock()
         unnamed.get_text_iface.return_value = None
-        paragraph.get_text_iface.return_value.get_text.return_value = "Paste here."
+        paragraph.get_text_iface.return_value = paragraph
+        paragraph.get_text.side_effect = TypeError("Accessible.get_text takes no offsets")
+        text_api.get_text.return_value = "Paste here."
         items = [(unnamed, "Unrelated"), (paragraph, "")]
-        self.assertTrue(ui.has_text(items, "Unrelated"))
-        self.assertTrue(ui.has_text(items, "Paste here."))
-        self.assertFalse(ui.has_text(items, "Paste"))
+        self.assertTrue(ui.has_text(items, "Unrelated", text_api))
+        text_api.get_text.assert_not_called()
+        self.assertTrue(ui.has_text(items, "Paste here.", text_api))
+        text_api.get_text.assert_called_once_with(paragraph, 0, -1)
+        self.assertFalse(ui.has_text(items, "Paste", text_api))
 
     # spec: setup R7 R13 R18, summary R30, mcp R1
     def test_only_the_platform_check_and_assistant_invitation_are_left(self):
