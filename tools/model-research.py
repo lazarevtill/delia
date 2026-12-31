@@ -514,6 +514,11 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                                     "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
                                     "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
                                     "tokens": data["usage"]["completion_tokens"], "text": text})
+                    print(f"Answer {len(answers)} ({case['language']}, {task}, {seconds:.1f}s, {len(errors)} flags)",
+                          file=sys.stderr, flush=True)
+        except KeyboardInterrupt:
+            # Let the server context stop its own child before saving the partial trial.
+            failure.update(failure="interrupted", interrupted=True)
         except TRIAL_ERRORS as error:
             failure["failure"] = failure_reason(error)
     return {**failure, "model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
@@ -567,6 +572,8 @@ def run_trials(args):
             try:
                 measured = trial((args.models / pin["name"]).resolve(), pin, program, run,
                                  STUDY["profiles"][profile], cpus, 1 if alternate else args.rounds, args.suite)
+            except KeyboardInterrupt:
+                measured = {"model": pin["name"], "sha256": pin["sha256"], "failure": "interrupted", "interrupted": True}
             except TRIAL_ERRORS as error:
                 measured = {"model": pin["name"], "sha256": pin["sha256"], "failure": failure_reason(error)}
             if alternate:
@@ -576,10 +583,15 @@ def run_trials(args):
             measured["set"] = name
             measured["profile"] = profile
             result["trials"].append(measured)
-            if len(result["trials"]) == len(grid) * starts:
+            if measured.get("interrupted"):
+                result["interrupted"] = True
+            elif len(result["trials"]) == len(grid) * starts:
                 result["comparison"] = comparison(result["trials"])
             if output:
                 checkpoint(output, result)
+            if result.get("interrupted"):
+                print("Interrupted. No further trials will start.", file=sys.stderr)
+                return result
             if "failure" in measured:
                 print(f"Trial failed: {measured['failure']}", file=sys.stderr)
             else:
@@ -605,6 +617,8 @@ def main():
         parser.error(str(error))
     if not args.output:
         sys.stdout.buffer.write(encoded(result))
+    if result.get("interrupted"):
+        raise SystemExit(130)
     if any("failure" in trial for trial in result["trials"]):
         raise SystemExit(1)
 

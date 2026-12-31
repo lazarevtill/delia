@@ -98,6 +98,50 @@ class ModelResearch(unittest.TestCase):
                 self.assertIn("ответ".encode("utf-8"), path.read_bytes())
                 self.assertEqual(list(Path(folder).iterdir()), [path])
 
+    # spec: summary R28. Stopping a long evaluation keeps completed answers and starts no other model.
+    def test_interrupt_keeps_partial_work_without_ranking_it_or_printing_the_answer(self):
+        import io
+        from types import SimpleNamespace
+        args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=2, suite="all",
+                               profile=["shipped", "greedy"], alternate=True)
+        reply = {"choices": [{"message": {"content": "Synthetic private answer"}, "finish_reason": "stop"}],
+                 "usage": {"completion_tokens": 5}}
+        with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
+                patch.object(bench, "threads", return_value=2), patch.object(bench, "server") as server, \
+                patch.object(bench, "post", side_effect=[reply, KeyboardInterrupt()]), patch.object(bench, "rss", return_value=None), \
+                patch.object(bench.sys, "stderr", new_callable=io.StringIO) as log:
+            process = unittest.mock.Mock()
+            process.poll.return_value = None
+            server.return_value.__enter__.return_value = (1, process, 0.1, None)
+            try:
+                report = bench.run_trials(args)
+            except KeyboardInterrupt:
+                self.fail("interruption lost the active trial")
+        self.assertTrue(report["interrupted"])
+        self.assertNotIn("comparison", report)
+        trial, = report["trials"]
+        self.assertEqual(trial["failure"], "interrupted")
+        self.assertEqual(trial["total"], 1)
+        self.assertEqual(trial["answers"][0]["text"], "Synthetic private answer")
+        self.assertIn("Answer 1 (en, summary", log.getvalue())
+        self.assertNotIn("Synthetic private answer", log.getvalue())
+        server.return_value.__exit__.assert_called_once()
+
+    # spec: summary R28
+    def test_an_interrupt_at_startup_does_not_advance_to_the_next_trial(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=2, suite="all", profile=["shipped", "compact"])
+        with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
+                patch.object(bench, "threads", return_value=2), patch.object(bench, "trial", side_effect=KeyboardInterrupt()) as run, \
+                patch.object(bench.sys, "stderr"):
+            try:
+                report = bench.run_trials(args)
+            except KeyboardInterrupt:
+                self.fail("startup interruption left no status")
+        run.assert_called_once()
+        self.assertTrue(report["interrupted"])
+        self.assertNotIn("comparison", report)
+
     # spec: summary R28. A server failure must leave earlier measurements and later trials available.
     def test_an_incompatible_profile_does_not_erase_the_working_one_or_rank_as_a_success(self):
         from types import SimpleNamespace
