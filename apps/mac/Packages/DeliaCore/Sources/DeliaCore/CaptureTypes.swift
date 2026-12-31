@@ -159,14 +159,26 @@ public struct RetainedAudio: Sendable {
 /// budget (the days kept, R43), then each while the ready notes' audio is over `budget`. The ones before `before` are the
 /// oldest, so one pass in start order gives both.
 public func retentionOrder(_ notes: [RetainedAudio], budget: Int64, before: Int64? = nil) -> [String] {
-    let ready = notes.filter { $0.status == .ready }
-    var total = ready.reduce(Int64(0)) { $0 + $1.bytes }
     var result: [String] = []
-    for n in ready.sorted(by: { ($0.startMs, $0.id) < ($1.startMs, $1.id) })
-    where (total > budget || n.startMs < before ?? .min) && n.bytes > 0 && !n.stuck {
-        result.append(n.id); total -= n.bytes
+    sweepInOrder(notes, budget: budget, before: before) { note in
+        result.append(note.id)
+        return 0
     }
     return result
+}
+
+/// R31, R43, R47. Visit each candidate at most once. A copy can take a hold during a sweep,
+/// and one source can outlast the other. Charge the actual bytes left after each attempt.
+public func sweepInOrder(_ notes: [RetainedAudio], budget: Int64, before: Int64? = nil,
+                         bytesLeft: (RetainedAudio) throws -> Int64) rethrows {
+    var ready = notes.filter { $0.status == .ready && $0.bytes > 0 }
+    var total = ready.reduce(Int128(0)) { $0 + Int128($1.bytes) }
+    guard total > budget || before != nil else { return }
+    ready.sort { ($0.startMs, $0.id) < ($1.startMs, $1.id) }
+    for note in ready where !note.stuck {
+        guard total > budget || note.startMs < (before ?? .min) else { break }
+        total += Int128(try bytesLeft(note)) - Int128(note.bytes)
+    }
 }
 // spec: recording R13
 public func alignedWrite(end: Int, at: Int, count: Int, tolerance: Int) -> (silence: Int, drop: Int) {

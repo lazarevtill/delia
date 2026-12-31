@@ -458,33 +458,31 @@ public actor NoteStore {
             }
             rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes))
         }
-        while let id = retentionOrder(rows, budget: budget, before: before).first {
-            let index = rows.firstIndex { $0.id == id }!
+        try sweepInOrder(rows, budget: budget, before: before) { note in
+            let id = note.id
             do {
                 // Header listing is not proof that the note's transcript and other body fields are valid.
                 guard try load(id).header.status == .ready else { throw NoteFileError.invalid }
             } catch {
                 result.failures.append(NoteStoreFailure(id: id, code: Self.loadFailureCode(error), source: nil))
-                rows[index].stuck = true
-                continue
+                return note.bytes
             }
             // A hold taken since the rows were read, as Try again's while this sweep runs, keeps the note's audio (R47).
-            if copying.withLock({ $0.contains(id) }) { rows[index].stuck = true; continue }
+            if copying.withLock({ $0.contains(id) }) { return note.bytes }
             let dir = try folder(id)
             var left: Int64 = 0
-            var removed = false, failed = false
+            var removed = false
             for source in CaptureSource.allCases {
                 let url = dir.appending(path: source.file)
                 do { try removeRetainedFile(url); removed = true }
                 catch CocoaError.fileNoSuchFile {}
                 catch {
-                    failed = true
                     result.failures.append(NoteStoreFailure(id: id, code: "delete-failed", source: source))
                     left += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 }
             }
-            rows[index].bytes = left; rows[index].stuck = failed
             if removed { result.changed.append(id) }
+            return left
         }
         return result
     }

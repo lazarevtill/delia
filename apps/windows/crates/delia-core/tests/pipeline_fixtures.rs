@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use delia_core::note::{ErrorCode, NoteStatus};
 use delia_core::pipeline::{Pipeline, PipelineEffect, PipelineEvent, Stage};
-use delia_core::retention::{KeptAudio, next_to_sweep};
+use delia_core::retention::{KeptAudio, sweep_in_order};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
@@ -276,7 +276,7 @@ fn retention(text: &str) {
         serde_json::from_str(text).unwrap_or_else(|e| panic!("retention.json: {e}"));
     assert!(!fixture.cases.is_empty(), "retention.json: no cases");
     for case in fixture.cases {
-        let mut notes: Vec<KeptAudio> = case
+        let notes: Vec<KeptAudio> = case
             .notes
             .iter()
             .map(|n| KeptAudio {
@@ -290,11 +290,10 @@ fn retention(text: &str) {
             })
             .collect();
         let mut swept = Vec::new();
-        while let Some(id) = next_to_sweep(&notes, case.budget, None).map(str::to_string) {
-            let note = notes.iter_mut().find(|n| n.id == id).unwrap();
-            note.bytes = 0;
-            swept.push(id);
-        }
+        sweep_in_order(&notes, case.budget, None, |note| {
+            swept.push(note.id.clone());
+            0
+        });
         assert_eq!(swept, case.swept, "retention.json: {}", case.name);
     }
 }

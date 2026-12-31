@@ -76,12 +76,18 @@ private let checkout = URL(filePath: #filePath).deletingLastPathComponent().dele
     #expect(!cases.isEmpty)
     for c in cases {
         #expect(Set(c.keys) == ["name", "budget", "beforeMs", "notes", "swept"])
-        let notes = try #require(c["notes"] as? [[String: Any]]).map { n in
+        let entries = try #require(c["notes"] as? [[String: Any]])
+        let notes = try entries.map { n in
             let status = try #require(NoteStatus(rawValue: n["status"] as? String ?? ""))
             return RetainedAudio(id: try #require(n["id"] as? String), startMs: try #require(n["startMs"] as? Int64),
                                  status: status, bytes: try #require(n["bytes"] as? Int64))
         }
-        let order = retentionOrder(notes, budget: try #require(c["budget"] as? Int64), before: c["beforeMs"] as? Int64)
+        let remaining = Dictionary(uniqueKeysWithValues: zip(notes, entries).map { ($0.id, $1["bytesLeft"] as? Int64 ?? 0) })
+        var order: [String] = []
+        sweepInOrder(notes, budget: try #require(c["budget"] as? Int64), before: c["beforeMs"] as? Int64) { note in
+            order.append(note.id)
+            return remaining[note.id]!
+        }
         #expect(order == (c["swept"] as? [String]), "\(c["name"] ?? "")")
     }
 }

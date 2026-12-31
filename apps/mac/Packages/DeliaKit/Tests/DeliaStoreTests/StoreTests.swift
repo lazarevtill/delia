@@ -274,6 +274,32 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     for id in [failed, processing] { #expect(try names(store.folder(id)) == ["mic.wav", "note.json", "system.wav"]) }
 }
 
+// spec: recording R31 R43 R47. The second note starts being copied after the sweep has
+// selected its first note. The first note still has one source when the delete fails.
+@Test func aNewHoldAndAPartialFailureStillCountAgainstTheSameBudget() async throws {
+    let tmp = try tempDir("sweep-hold")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let owner = Mutex<NoteStore?>(nil)
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144, removeRetainedFile: { url in
+        if url.deletingLastPathComponent().lastPathComponent == "1" && url.lastPathComponent == "mic.wav" {
+            owner.withLock { $0?.holdAudio("2") }
+            throw POSIXError(.EPERM)
+        }
+        try FileManager.default.removeItem(at: url)
+    })
+    owner.withLock { $0 = store }
+    defer { owner.withLock { $0 = nil } }
+    for id in 1...4 {
+        _ = try await readyAudio(store, startMs: Int64(id), bytes: [.microphone: 100, .system: 100])
+    }
+    let sweep = try await store.sweep(budget: 600, before: 2)
+    #expect(sweep.changed == ["1", "3"])
+    #expect(sweep.failures.map(\.id) == ["1"])
+    #expect(try names(store.folder("1")) == ["mic.wav", "note.json"])
+    #expect(try names(store.folder("3")) == ["note.json"])
+    for id in ["2", "4"] { #expect(try names(store.folder(id)) == ["mic.wav", "note.json", "system.wav"]) }
+}
+
 // spec: recording R31
 @Test func aReloadFailureKeepsTheRestOfTheSweep() async throws {
     let tmp = try tempDir("sweep-reload")

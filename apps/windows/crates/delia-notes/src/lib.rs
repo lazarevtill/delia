@@ -20,7 +20,7 @@ use delia_core::note::{
     SourceKind, Speaker,
 };
 use delia_core::quiet::QuietClock;
-use delia_core::retention::{KeptAudio, next_to_sweep};
+use delia_core::retention::{KeptAudio, sweep_in_order};
 use delia_core::speakers::{Merged, merge, unmerge};
 use delia_core::text::push_word;
 use delia_store::losses_file::LossesFile;
@@ -824,40 +824,37 @@ fn sweep_audio_holding(
             })
             .sum::<u64>()
     };
-    let mut kept: Vec<KeptAudio> = notes
+    let kept: Vec<KeptAudio> = notes
         .iter()
+        .filter(|n| n.status == NoteStatus::Ready)
         .map(|n| KeptAudio {
             id: n.id.clone(),
             start_ms: n.start_ms,
-            ready: n.status == NoteStatus::Ready,
+            ready: true,
             bytes: size(&n.id),
             stuck: false,
         })
         .collect();
     let mut first_error = None;
-    while let Some(id) = next_to_sweep(&kept, budget, before_ms).map(str::to_string) {
-        let note = kept
-            .iter_mut()
-            .find(|n| n.id == id)
-            .expect("swept from the list");
+    sweep_in_order(&kept, budget, before_ms, |note| {
+        let id = &note.id;
         let ready = store
-            .load(&id)
+            .load(id)
             .is_ok_and(|note| note.status == NoteStatus::Ready);
-        if held(&id) || !ready {
-            note.stuck = true;
-            continue;
+        if held(id) || !ready {
+            return note.bytes;
         }
-        let result = store.delete_audio(&id);
-        note.bytes = size(&id);
+        let result = store.delete_audio(id);
+        let left = size(id);
         match result {
-            Ok(()) => swept(&id),
+            Ok(()) => swept(id),
             Err(e) => {
                 log("could not sweep the audio of a note", &[("error", &e)]);
-                note.stuck = true;
                 first_error.get_or_insert(std::io::Error::new(e.kind(), format!("note {id}: {e}")));
             }
         }
-    }
+        left
+    });
     first_error.map_or(Ok(()), Err)
 }
 

@@ -88,6 +88,44 @@
       "swept": [
         "a"
       ]
+    },
+    {
+      "name": "audio held or only partly removed stays counted and each note is tried once",
+      "budget": 75,
+      "beforeMs": 3,
+      "notes": [
+        {
+          "id": "d",
+          "startMs": 4,
+          "status": "ready",
+          "bytes": 15
+        },
+        {
+          "id": "a",
+          "startMs": 1,
+          "status": "ready",
+          "bytes": 40,
+          "bytesLeft": 40
+        },
+        {
+          "id": "c",
+          "startMs": 3,
+          "status": "ready",
+          "bytes": 30
+        },
+        {
+          "id": "b",
+          "startMs": 2,
+          "status": "ready",
+          "bytes": 60,
+          "bytesLeft": 20
+        }
+      ],
+      "swept": [
+        "a",
+        "b",
+        "c"
+      ]
     }
   ]
 }

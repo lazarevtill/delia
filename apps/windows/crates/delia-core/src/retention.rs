@@ -14,21 +14,26 @@ pub struct KeptAudio {
     pub stuck: bool,
 }
 
-/// The note whose audio goes next: first the oldest ready note that started before `before_ms`, when the user keeps
-/// audio for a number of days; then, while the ready notes' audio is over `budget`, the oldest ready note. Only a
-/// note that still has audio and is not stuck goes; notes with the same start go in id order.
-pub fn next_to_sweep(notes: &[KeptAudio], budget: u64, before_ms: Option<i64>) -> Option<&str> {
-    let candidates = || notes.iter().filter(|n| n.ready && n.bytes > 0 && !n.stuck);
-    let oldest =
-        |a: &&KeptAudio, b: &&KeptAudio| a.start_ms.cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id));
-    if let Some(cut) = before_ms
-        && let Some(old) = candidates().filter(|n| n.start_ms < cut).min_by(oldest)
-    {
-        return Some(old.id.as_str());
+/// R31, R43, R47. Visit the oldest ready notes first, breaking ties by id. A held or
+/// partially deleted recording still counts. Ask how many bytes remain after each attempt
+/// without sorting again or retrying that note in this sweep.
+pub fn sweep_in_order(
+    notes: &[KeptAudio],
+    budget: u64,
+    before_ms: Option<i64>,
+    mut bytes_left: impl FnMut(&KeptAudio) -> u64,
+) {
+    let mut ready: Vec<_> = notes.iter().filter(|n| n.ready && n.bytes > 0).collect();
+    let mut total: u128 = ready.iter().map(|n| u128::from(n.bytes)).sum();
+    let budget = u128::from(budget);
+    if total <= budget && before_ms.is_none() {
+        return;
     }
-    let total: u64 = notes.iter().filter(|n| n.ready).map(|n| n.bytes).sum();
-    if total <= budget {
-        return None;
+    ready.sort_unstable_by_key(|n| (n.start_ms, n.id.as_str()));
+    for note in ready.into_iter().filter(|n| !n.stuck) {
+        if total <= budget && before_ms.is_none_or(|cut| note.start_ms >= cut) {
+            break;
+        }
+        total = total - u128::from(note.bytes) + u128::from(bytes_left(note));
     }
-    candidates().min_by(oldest).map(|n| n.id.as_str())
 }
