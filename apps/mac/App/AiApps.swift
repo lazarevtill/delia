@@ -23,9 +23,9 @@ struct AiAppsConfig: Decodable, Sendable {
     var clients: [AiClient]
 }
 
-/// One AI app: a `command` Delia runs, a `link` it opens, or a `copy` the user pastes. `{0}` in each text is the helper.
+/// One AI app: a `command` Delia runs, a `link` it opens, or a draft prompt the user reviews. `{0}` in each text is the helper.
 struct AiClient: Decodable, Sendable {
-    enum Kind: String, Decodable, Sendable { case command, copy, link }
+    enum Kind: String, Decodable, Sendable { case command, prompt, link }
     enum Encoding: String, Decodable, Sendable { case base64, percent }
     let id: String
     let kind: Kind
@@ -39,6 +39,11 @@ struct AiClient: Decodable, Sendable {
     var encoding: Encoding?
     /// Its Copy gives an entry for the app's own settings, not a line for Terminal.
     var copiesAnEntry: Bool { copy.hasPrefix("{") }
+}
+
+private func executableFile(_ file: URL) -> Bool {
+    var folder: ObjCBool = false
+    return FileManager.default.fileExists(atPath: file.path, isDirectory: &folder) && !folder.boolValue && FileManager.default.isExecutableFile(atPath: file.path)
 }
 
 /// The helper beside the app's executable.
@@ -55,18 +60,26 @@ func jsonString(_ path: String) -> String {
     String(decoding: (try? JSONSerialization.data(withJSONObject: path, options: [.fragmentsAllowed, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
 }
 
+/// The command or settings entry before any instructions are added.
+func setupEntry(_ client: AiClient, helper: String) -> String {
+    let filled = client.copiesAnEntry ? jsonString(helper) : client.kind == .command ? shellQuoted(helper) : shellQuoted(payload(client, helper: helper))
+    return client.copy.replacingOccurrences(of: "{0}", with: filled)
+}
+
 /// What Copy gives for `client`: `{0}` is the JSON string of the path in an entry, the shell-quoted path in a command, and
 /// the shell-quoted payload in a link app's command.
 func setupText(_ client: AiClient, helper: String) -> String {
-    let filled = client.copiesAnEntry ? jsonString(helper) : client.kind == .command ? shellQuoted(helper) : shellQuoted(payload(client, helper: helper))
-    return client.copy.replacingOccurrences(of: "{0}", with: filled)
+    let entry = setupEntry(client, helper: helper)
+    guard client.kind == .prompt else { return entry }
+    return [S.mcpRequestMac(), S.mcpRequestCheckMac(), S.mcpRequestMergeMac(), S.mcpRequestDataMac(),
+            S.mcpRequestEndMac(), entry].joined(separator: "\n")
 }
 
 /// The link Connect opens for a link app: its payload with the path as a JSON string, then base64 with `+`, `/` and `=`
 /// percent-encoded, or percent-encoded whole; nil for an app without a link.
 func installLink(_ client: AiClient, helper: String) -> URL? {
     guard let link = client.link, let encoding = client.encoding else { return nil }
-    let text = payload(client, helper: helper)
+    let text = client.kind == .prompt ? setupText(client, helper: helper) : payload(client, helper: helper)
     let encoded = switch encoding {
     case .base64: Data(text.utf8).base64EncodedString()
         .replacingOccurrences(of: "+", with: "%2B").replacingOccurrences(of: "/", with: "%2F").replacingOccurrences(of: "=", with: "%3D")
@@ -87,7 +100,7 @@ let wallClock: TimeLimit = { seconds, stop in DispatchQueue.global().asyncAfter(
 enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
 
 /// The one line, or the one card, under an app's row after a click.
-enum AiAppOutcome: Equatable, Sendable { case added, finishIn, failed, slow, notFound, copied }
+enum AiAppOutcome: Equatable, Sendable { case added, finishIn, failed, removed, slow, notFound, copied, copiedEntry, copyFailed }
 
 /// The app's name, in the user's language where it has one.
 func aiAppName(_ id: String) -> String {
@@ -124,10 +137,12 @@ func aiAppName(_ id: String) -> String {
         ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "").split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
-    /// Whether a file is a program Delia can run.
-    @ObservationIgnored var isProgram: @MainActor (URL) -> Bool = { file in
-        var folder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: file.path, isDirectory: &folder) && !folder.boolValue && FileManager.default.isExecutableFile(atPath: file.path)
+    /// Discovery and the bundled helper are independent in a check launch.
+    @ObservationIgnored var isProgram: @MainActor (URL) -> Bool = executableFile
+    @ObservationIgnored var helperAvailable: @MainActor (URL) -> Bool = executableFile
+    @ObservationIgnored var announce: @MainActor (String) -> Void = {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
     /// Where the app with a bundle id is installed, nil when it is not.
     @ObservationIgnored var appURL: @MainActor (String) -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
@@ -138,7 +153,7 @@ func aiAppName(_ id: String) -> String {
     /// Shows a file in Finder.
     @ObservationIgnored var reveal: @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     /// Puts text on the pasteboard.
-    @ObservationIgnored var copy: @MainActor (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
+    @ObservationIgnored var copy: @MainActor (String) -> Bool = { NSPasteboard.general.clearContents(); return NSPasteboard.general.setString($0, forType: .string) }
     /// An open panel with `message`, giving the program the user chose.
     @ObservationIgnored var choose: @MainActor (String) async -> URL? = { message in
         let panel = NSOpenPanel()
@@ -157,6 +172,11 @@ func aiAppName(_ id: String) -> String {
     private(set) var outcomes: [String: AiAppOutcome] = [:]
     /// The rows a click is connecting; a second click on one does nothing.
     private(set) var running: Set<String> = []
+    private(set) var copying: Set<String> = []
+    private(set) var helperReady = true
+    private(set) var switchingOff = false
+    /// A click on Off cancels every older setup, even across a picker or a later click on On.
+    @ObservationIgnored private var revocation = 0
     /// The switch could not be saved.
     private(set) var notSaved = false
     /// The program chosen with Choose…, by row, while Delia runs, and the `PATH` the last Connect's shell gave.
@@ -177,7 +197,8 @@ func aiAppName(_ id: String) -> String {
     /// no app is found, and a link reads as opened.
     func hold() {
         run = { _, _, _, _, _, _ in .ended(0) }; accountShell = { nil }; systemShells = { [] }; isProgram = { _ in false }
-        appURL = { _ in nil }; onReadOnlyVolume = { _ in false }; open = { _ in true }; reveal = { _ in }; copy = { _ in }; choose = { _ in nil }
+        appURL = { _ in nil }; onReadOnlyVolume = { _ in false }; open = { _ in true }; reveal = { _ in }; copy = { _ in true }; choose = { _ in nil }
+        helperAvailable = { _ in true }; announce = { _ in }
     }
 
     /// The switch as Settings shows it: as saved, or as the helper reads it while settings take no change (R1).
@@ -188,6 +209,7 @@ func aiAppName(_ id: String) -> String {
 
     /// Finds the apps again, and where Delia runs from.
     func refresh() {
+        helperReady = helperAvailable(helper)
         mustMove = helper.path.contains("/AppTranslocation/") || onReadOnlyVolume(app)
         let folders = folders
         found = Set(config.clients.filter { client in
@@ -198,56 +220,74 @@ func aiAppName(_ id: String) -> String {
     }
     /// Saved before it is taken; a save that fails leaves the switch as it was and says so.
     func setSwitch(_ on: Bool) async {
-        do { try await settings.update { $0.mcpServer = on }; notSaved = false }
-        catch { appLog.error("settings-save-failed"); notSaved = true }
+        guard !switchingOff else { return }
+        if on {
+            guard checkHelper() else { return }
+        } else {
+            revocation += 1
+            switchingOff = true
+        }
+        defer { switchingOff = false }
+        do {
+            try await settings.update { $0.mcpServer = on }
+            notSaved = false
+            if !on { outcomes.removeAll() }
+        } catch { appLog.error("settings-save-failed"); notSaved = true }
     }
-    // Connect, Choose… and Copy take Quit's wait at the click, before anything else runs, and let it go once the switch is
-    // saved, or needs no save, as `SummaryEngines.check` does; the app's command runs after, outside it.
 
-    /// Connects app `id`: the switch is saved on first when the helper reads it off, then a command app's own remove and
-    /// add run, or a link app's own install link opens.
-    @discardableResult func connect(_ id: String) -> Task<Void, Never> {
-        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy else { return Task {} }
+    // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
+    // An ordinary Connect never removes a working entry. Only an explicit Replace after an add failed may do that.
+    @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
+        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
+              !replace || (client.kind == .command && client.before != nil && outcomes[id] == .failed) else { return Task {} }
         running.insert(id)
-        let saving = quitWaits()
+        let saving = quitWaits(), token = revocation
         return Task {
             defer { running.remove(id) }
             outcomes[id] = nil
-            guard await turnOn(saving) else { return }
-            if client.kind == .link {
+            guard await turnOn(saving, token) else { return }
+            if client.kind != .command {
                 outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
                 return
             }
-            shellPath = await loginPath()
+            if chosen[id] == nil {
+                shellPath = await loginPath()
+                guard token == revocation else { return }
+            }
             guard let program = chosen[id] ?? find(client.program) else { outcomes[id] = .notFound; return }
-            outcomes[id] = await add(client, program)
+            await install(client, program, token: token, replace: replace)
         }
     }
-    /// Choose…: the program the user picks for a command app Delia could not find, then its remove and add.
+    /// Keep the previous guidance when the picker is cancelled. Do not turn access back on after Off.
     @discardableResult func chooseProgram(_ id: String) -> Task<Void, Never> {
-        guard !mustMove, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind == .command else { return Task {} }
+        guard !mustMove, !switchingOff, !running.contains(id),
+              let client = config.clients.first(where: { $0.id == id }), client.kind == .command else { return Task {} }
         running.insert(id)
-        let saving = quitWaits()
+        let saving = quitWaits(), token = revocation
         return Task {
             defer { running.remove(id) }
+            guard token == revocation, checkHelper() else { saving.finish(); return }
             choosing += 1
             let picked = await choose(S.mcpNotFound(aiAppName(id)))
             choosing -= 1
-            guard let program = picked else { saving.finish(); return }
+            guard let program = picked, token == revocation else { saving.finish(); return }
             chosen[id] = program; outcomes[id] = nil
-            guard await turnOn(saving) else { return }
-            outcomes[id] = await add(client, program)
+            guard await turnOn(saving, token) else { return }
+            await install(client, program, token: token, replace: false)
         }
     }
-    /// Copy: the switch is saved on first when the helper reads it off, then the app's setup text goes on the pasteboard.
-    @discardableResult func copySetup(_ id: String) -> Task<Void, Never> {
-        guard !mustMove, let client = config.clients.first(where: { $0.id == id }) else { return Task {} }
-        let saving = quitWaits()
+    /// Give the same request as Connect, or just the settings entry if the user prefers manual setup.
+    @discardableResult func copySetup(_ id: String, entry: Bool = false) -> Task<Void, Never> {
+        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
+              !entry || client.kind == .prompt else { return Task {} }
+        running.insert(id); copying.insert(id)
+        let saving = quitWaits(), token = revocation
         return Task {
+            defer { running.remove(id); copying.remove(id) }
             outcomes[id] = nil
-            guard await turnOn(saving) else { return }
-            copy(setupText(client, helper: helper.path))
-            outcomes[id] = .copied
+            guard await turnOn(saving, token) else { return }
+            let text = entry ? setupEntry(client, helper: helper.path) : setupText(client, helper: helper.path)
+            outcomes[id] = copy(text) ? (entry ? .copiedEntry : .copied) : .copyFailed
         }
     }
     /// Show Delia in Finder, for a Delia that must be moved first.
@@ -257,11 +297,20 @@ func aiAppName(_ id: String) -> String {
     func endPrograms() { groups.endAll() }
 
     /// Saves the switch on unless the helper reads it on already, then lets Quit's wait go; false when that save failed.
-    private func turnOn(_ saving: AsyncStream<Never>.Continuation) async -> Bool {
+    private func turnOn(_ saving: AsyncStream<Never>.Continuation, _ token: Int) async -> Bool {
         defer { saving.finish() }
-        if helperReads() { return true }
-        do { try await settings.update { $0.mcpServer = true }; notSaved = false; return true }
-        catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+        guard token == revocation, checkHelper() else { return false }
+        if on && helperReads() { return true }
+        do {
+            try await settings.update { if token == revocation { $0.mcpServer = true } }
+            guard token == revocation else { return false }
+            notSaved = !helperReads()
+            return !notSaved
+        } catch { appLog.error("settings-save-failed"); notSaved = true; return false }
+    }
+    private func checkHelper() -> Bool {
+        helperReady = helperAvailable(helper)
+        return helperReady
     }
     /// Quit's wait, taken now and held until the returned end is finished.
     private func quitWaits() -> AsyncStream<Never>.Continuation {
@@ -282,18 +331,27 @@ func aiAppName(_ id: String) -> String {
         return await readLoginPath(URL(filePath: shell), line: config.shellLine, seconds: config.shellSeconds, limit: limit, bytes: config.shellBytes,
                                    folder: home, groups: groups)
     }
-    /// A command app's own remove, its outcome ignored, then its add, both in the home folder, with the program's own
-    /// folder, the `folders`, the shell's `PATH` and Delia's own as its `PATH` (Ruling 11).
-    private func add(_ client: AiClient, _ program: URL) async -> AiAppOutcome {
+    /// Run in the user's home with the program's own folder first. A failed remove never leads to an add.
+    private func install(_ client: AiClient, _ program: URL, token: Int, replace: Bool) async {
+        guard token == revocation, checkHelper() else { return }
         let helper = helper.path, home = home
         let path = ([program.deletingLastPathComponent().path] + folders.map(\.path) + [shellPath, ProcessInfo.processInfo.environment["PATH"]].compactMap { $0 })
             .joined(separator: ":")
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
-        if let before = client.before { _ = await run(program, filled(before), path, home, config.commandSeconds, limit) }
-        switch await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds, limit) {
-        case .ended(0): return .added
-        case .timedOut: return .slow
-        case .ended: return .failed
+        if replace, let before = client.before {
+            let removal = await run(program, filled(before), path, home, config.commandSeconds, limit)
+            guard token == revocation else { return }
+            guard removal == .ended(0) else {
+                outcomes[client.id] = removal == .timedOut ? .slow : .failed
+                return
+            }
+        }
+        let result = await run(program, filled(client.arguments ?? []), path, home, config.commandSeconds, limit)
+        guard token == revocation else { return }
+        outcomes[client.id] = switch result {
+        case .ended(0): .added
+        case .timedOut: replace ? .removed : .slow
+        case .ended: replace ? .removed : .failed
         }
     }
 }

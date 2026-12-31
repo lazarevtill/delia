@@ -1,9 +1,10 @@
 // Spec: docs/specs/mcp.md
 // R1: Connect AI assistants: a row for each AI app, its name, and the line Connect or Copy leaves under it.
 
+import { pillSwitch } from "./pill.ts";
 import { S } from "./strings.ts";
 
-export type AppKind = "command" | "link" | "prompt" | "copy";
+export type AppKind = "command" | "link" | "prompt" | "copy" | "terminal";
 
 export interface AppRow {
   id: string;
@@ -11,15 +12,18 @@ export interface AppRow {
   found: boolean;
   /** What Copy gives, with the helper's path in it: a command, an entry, or a request to the app's assistant. */
   copy: string;
+  /** The JSON alone, for manual setup without an assistant. */
+  entry?: string | null;
 }
 
 export interface McpView {
   on: boolean;
+  helperReady: boolean;
   rows: AppRow[];
 }
 
 /** The answer of `mcp_connect`. */
-export type Connected = "added" | "failed" | "slow" | "opened" | "notFound" | "cancelled";
+export type Connected = "added" | "failed" | "removed" | "slow" | "opened" | "notFound" | "cancelled";
 
 /** An app's name; an id the window does not know is shown as it is. */
 export function appName(id: string): string {
@@ -42,6 +46,8 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
       return { text: S.mcpAdded(name), choose: false };
     case "failed":
       return { text: S.mcpFailed(name), choose: false };
+    case "removed":
+      return { text: S.mcpRemoved(name), choose: false };
     case "slow":
       return { text: S.mcpSlow(name), choose: false };
     case "opened":
@@ -58,5 +64,133 @@ export function pasteLine(row: AppRow): string {
   if (row.kind === "prompt") {
     return S.mcpPasteChat(appName(row.id));
   }
-  return row.kind === "command" ? S.mcpPasteConsole() : S.mcpPasteSettings(appName(row.id));
+  return row.kind === "command" || row.kind === "terminal" ? S.mcpPasteConsole() : S.mcpPasteSettings(appName(row.id));
+}
+
+type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed";
+type Action = "connect" | "choose" | "copy" | "replace";
+
+interface SetupState {
+  on: boolean | null;
+  known: boolean;
+  helperReady: boolean;
+  rows: AppRow[];
+  saving: number;
+  running: Record<string, Action | undefined>;
+  outcomes: Record<string, Outcome | undefined>;
+  error: string | null;
+}
+
+interface SetupIO {
+  read(): Promise<McpView>;
+  save(on: boolean): Promise<void>;
+  connect(id: string, choose: boolean, replace: boolean): Promise<Connected>;
+  write(text: string): Promise<void>;
+  clipboardTurn(): () => boolean;
+}
+
+export function setupState(): SetupState {
+  return { on: null, known: false, helperReady: false, rows: [], saving: 0, running: {}, outcomes: {}, error: null };
+}
+
+/** Keep one queue per window across page and language changes. A new Off invalidates requests
+ * already waiting on a save, a program picker or a client, even if access is enabled again. */
+export function assistantSetup(state: SetupState, io: SetupIO) {
+  let revocation = 0;
+  let reading = 0;
+  const chosen = new Set<string>();
+  const saved = pillSwitch(
+    async () => {
+      const mine = ++reading;
+      const view = await io.read().catch((error) => {
+        if (mine === reading) state.helperReady = false;
+        throw error;
+      });
+      if (mine === reading) {
+        state.rows = view.rows;
+        state.helperReady = view.helperReady;
+      }
+      return view.on;
+    },
+    async (on) => {
+      await io.save(on);
+      if (!on) {
+        state.outcomes = {};
+        chosen.clear();
+      }
+    },
+    (on) => { state.on = on; state.known = true; },
+    (error) => { state.error = error; state.known = false; },
+  );
+
+  async function change(on: boolean) {
+    if (on && !state.helperReady) return false;
+    if (!on) revocation++;
+    state.error = null;
+    state.saving++;
+    try {
+      return await saved.change(on);
+    } finally {
+      state.saving--;
+    }
+  }
+
+  async function connect(row: AppRow, choose = false, replace = false) {
+    const id = row.id;
+    if (state.running[id] || !state.helperReady || row.kind === "terminal" || row.kind === "copy") return;
+    if (replace && (row.kind !== "command" || state.outcomes[id] !== "failed")) return;
+    const token = revocation;
+    const pick = choose || (replace && chosen.has(id));
+    // Cancellation keeps the picker's guidance. A retry must never inherit an earlier success.
+    if (!choose || state.outcomes[id] !== "notFound") delete state.outcomes[id];
+    state.running[id] = replace ? "replace" : choose ? "choose" : "connect";
+    try {
+      if (!(await change(true)) || token !== revocation || !state.helperReady || !state.on) return;
+      const result = await io.connect(id, pick, replace);
+      if (token !== revocation || result === "cancelled") return;
+      if (pick) chosen.add(id);
+      else chosen.delete(id);
+      state.outcomes[id] = result;
+    } catch (e) {
+      if (token === revocation) state.error = String(e);
+    } finally {
+      state.running[id] = undefined;
+    }
+  }
+
+  async function copy(row: AppRow, entry = false) {
+    const text = entry ? row.entry : row.copy;
+    if (!text || state.running[row.id] || !state.helperReady) return;
+    const token = revocation;
+    // The clipboard turn starts at the click, so a later copy anywhere wins (note R27).
+    const current = io.clipboardTurn();
+    delete state.outcomes[row.id];
+    state.running[row.id] = "copy";
+    try {
+      if (!(await change(true)) || token !== revocation || !current() || !state.helperReady || !state.on) return;
+      await io.write(text);
+      if (token === revocation && current()) state.outcomes[row.id] = entry ? "copiedEntry" : "copied";
+    } catch {
+      if (token === revocation && current()) state.outcomes[row.id] = "copyFailed";
+    } finally {
+      state.running[row.id] = undefined;
+    }
+  }
+  async function refresh() {
+    state.error = null;
+    await saved.refresh();
+  }
+  return { refresh, change, connect, copy };
+}
+
+export function setupMessage(row: AppRow, action?: Action, outcome?: Outcome): string {
+  const name = appName(row.id);
+  if (action) return action === "copy" ? S.mcpCopying(name) : S.mcpConnecting(name);
+  switch (outcome) {
+    case "copied": return S.mcpCopied() + ". " + pasteLine(row);
+    case "copiedEntry": return S.mcpManual();
+    case "copyFailed": return S.mcpCopyFailed(name);
+    case undefined: return "";
+    default: return connectedLine(row, outcome)?.text ?? "";
+  }
 }

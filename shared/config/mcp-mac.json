@@ -25,7 +25,9 @@
     },
     {
       "id": "claude-desktop",
-      "kind": "copy",
+      "kind": "prompt",
+      "link": "claude://code/new?q={0}",
+      "encoding": "percent",
       "bundleIds": ["com.anthropic.claudefordesktop"],
       "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
     },

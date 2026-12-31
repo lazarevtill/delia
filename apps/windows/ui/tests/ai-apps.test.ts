@@ -1,7 +1,7 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, connectedLine, pasteLine, type AppRow } from "../src/lib/ai-apps.ts";
+import { appName, assistantSetup, connectedLine, pasteLine, setupState, type AppRow, type Connected } from "../src/lib/ai-apps.ts";
 import { S } from "../src/lib/strings.ts";
 
 // spec: mcp R1
@@ -37,10 +37,183 @@ test("a command is pasted in a terminal and an entry in the app's settings", () 
 });
 
 // spec: mcp R1
+test("portable Linux commands are still pasted in a terminal", () => {
+  for (const id of ["claude-code", "codex"]) {
+    const row: AppRow = { id, kind: "terminal", found: false, copy: "" };
+    assert.equal(pasteLine(row), S.mcpPasteConsole());
+    assert.doesNotMatch(pasteLine(row), /PowerShell|Command Prompt/);
+  }
+});
+
+// spec: mcp R1
 test("a request to an app's assistant is sent in its chat", () => {
   const claude: AppRow = { id: "claude-desktop", kind: "prompt", found: true, copy: "" };
   const name = S.mcpAppClaudeDesktop();
   assert.deepEqual(connectedLine(claude, "opened"), { text: S.mcpSendIn(name), choose: false });
   assert.deepEqual(connectedLine(claude, "notFound"), { text: S.mcpNotFoundPc(name), choose: false });
   assert.equal(pasteLine(claude), S.mcpPasteChat(name));
+});
+
+// spec: mcp R1
+test("an unsuccessful replacement explains that the previous entry was removed", () => {
+  const codex: AppRow = { id: "codex", kind: "command", found: true, copy: "" };
+  assert.deepEqual(connectedLine(codex, "removed"), { text: S.mcpRemoved(S.mcpAppCodex()), choose: false });
+});
+
+function assistants() {
+  const row: AppRow = { id: "codex", kind: "command", found: false, copy: "setup" };
+  const state = setupState();
+  let on = false;
+  const saved: boolean[] = [];
+  const calls: string[] = [];
+  const io = {
+    read: async () => ({ on, rows: [row], helperReady: true }),
+    save: async (enabled: boolean) => { saved.push(enabled); on = enabled; },
+    connect: async (_id: string, choose: boolean, replace: boolean): Promise<Connected> => {
+      calls.push(replace ? "replace" : choose ? "choose" : "connect");
+      return choose ? "cancelled" : "notFound";
+    },
+    write: async (text: string) => { calls.push(text); },
+    clipboardTurn: () => () => true,
+  };
+  const actions = assistantSetup(state, io);
+  return { state, row, calls, saved, io, actions };
+}
+
+// spec: mcp R1
+test("Off wins over a pending Connect or Copy, even when a new page has refreshed", async () => {
+  for (const copy of [false, true]) {
+    const { state, row, calls, saved, actions } = assistants();
+    await actions.refresh();
+    const pending = copy ? actions.copy(row) : actions.connect(row);
+    const off = actions.change(false);
+    await Promise.all([pending, off, actions.refresh()]);
+    assert.deepEqual(saved, [true, false]);
+    assert.equal(calls.length, 0);
+    assert.equal(state.on, false);
+    assert.equal(state.outcomes[row.id], undefined);
+  }
+});
+
+// spec: mcp R1
+test("a cancelled picker keeps Choose available and duplicate row actions are ignored", async () => {
+  const { state, row, calls, actions } = assistants();
+  await actions.refresh();
+  await actions.connect(row);
+  assert.equal(state.outcomes[row.id], "notFound");
+  const choosing = actions.connect(row, true);
+  assert.equal(state.running[row.id], "choose");
+  await actions.copy(row);
+  await choosing;
+  assert.deepEqual(calls, ["connect", "choose"]);
+  assert.equal(state.outcomes[row.id], "notFound");
+});
+
+// spec: mcp R1
+test("revoking access while choosing suppresses stale success after another enable", async () => {
+  const { state, row, io, actions } = assistants();
+  await actions.refresh();
+  io.connect = async () => {
+    await actions.change(false);
+    await actions.change(true);
+    return "added";
+  };
+  await actions.connect(row, true);
+  assert.equal(state.on, true);
+  assert.equal(state.outcomes[row.id], undefined);
+});
+
+// spec: mcp R1
+test("replacement requires a failed command and reopens the picker for a chosen program", async () => {
+  const { row, calls, io, actions } = assistants();
+  await actions.refresh();
+  await actions.connect(row, false, true);
+  assert.equal(calls.length, 0);
+  io.connect = async (_id, choose, replace) => {
+    assert.equal(choose, true);
+    calls.push(replace ? "replace" : "choose");
+    return replace ? "added" : "failed";
+  };
+  await actions.connect(row, true);
+  await actions.connect(row, false, true);
+  assert.deepEqual(calls, ["choose", "replace"]);
+});
+
+// spec: mcp R1
+test("a missing helper or failed save never copies or launches a client", async () => {
+  const { state, row, io, calls, saved, actions } = assistants();
+  const read = io.read;
+  io.read = async () => ({ ...(await read()), helperReady: false });
+  await actions.refresh();
+  await actions.connect(row);
+  await actions.copy(row);
+  assert.deepEqual(saved, []);
+  io.read = read;
+  await actions.refresh();
+  io.save = async () => { throw new Error("unavailable"); };
+  await actions.connect(row);
+  await actions.copy(row);
+  assert.equal(calls.length, 0);
+  assert.equal(state.on, false);
+  assert.match(state.error ?? "", /unavailable/);
+});
+
+// spec: mcp R1
+test("Copy JSON gives just the manual entry and reports a clipboard failure in its own row", async () => {
+  const { state, io, actions, calls } = assistants();
+  const row: AppRow = { id: "claude-desktop", kind: "prompt", found: false, copy: "request", entry: "{}" };
+  await actions.refresh();
+  await actions.copy(row, true);
+  assert.deepEqual(calls, ["{}"]);
+  assert.equal(state.outcomes[row.id], "copiedEntry");
+  io.write = async () => { throw new Error("clipboard denied"); };
+  await actions.copy(row);
+  assert.equal(state.outcomes[row.id], "copyFailed");
+  assert.equal(state.error, null);
+});
+
+// spec: mcp R1
+test("a fresh visit clears an old save error after settings can be read again", async () => {
+  const { state, io, actions } = assistants();
+  await actions.refresh();
+  io.save = async () => { throw new Error("refused"); };
+  await actions.change(true);
+  assert.ok(state.error);
+  await actions.refresh();
+  assert.equal(state.error, null);
+  assert.equal(state.on, false);
+});
+
+// spec: mcp R1
+test("a failed read after a save prevents setup with stale helper and access information", async () => {
+  for (const copy of [false, true]) {
+    const { state, row, io, actions, calls } = assistants();
+    await actions.refresh();
+    const read = io.read;
+    io.read = async () => { throw new Error("unavailable"); };
+    if (copy) await actions.copy(row);
+    else await actions.connect(row);
+    assert.deepEqual(calls, []);
+    assert.equal(state.helperReady, false);
+    assert.equal(state.known, false);
+    assert.equal(state.error, "Error: unavailable");
+    io.read = read;
+    await actions.refresh();
+    assert.ok(state.helperReady && state.known && state.on);
+  }
+});
+
+// spec: mcp R1
+test("a failed retry clears the previous success in that row", async () => {
+  for (const copy of [false, true]) {
+    const { state, row, io, actions } = assistants();
+    await actions.refresh();
+    await actions.copy(row);
+    assert.equal(state.outcomes[row.id], "copied");
+    io.save = async () => { throw new Error("unavailable"); };
+    if (copy) await actions.copy(row);
+    else await actions.connect(row);
+    assert.equal(state.outcomes[row.id], undefined);
+    assert.match(state.error ?? "", /unavailable/);
+  }
 });

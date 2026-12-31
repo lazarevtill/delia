@@ -40,7 +40,7 @@
     }
   ],
   "messages": {
-    "off": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps.",
+    "off": "Call access is off. In Delia, open Connect AI assistants and turn on Let AI apps read my calls.",
     "notFound": "No ready call has the id {0}.",
     "badArguments": "These arguments do not match the tool's input schema.",
     "unreadable": "Delia's notes could not be read: {0}",

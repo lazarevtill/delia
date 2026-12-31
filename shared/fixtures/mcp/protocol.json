@@ -626,7 +626,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps."
+                "text": "Call access is off. In Delia, open Connect AI assistants and turn on Let AI apps read my calls."
               }
             ],
             "isError": true,
@@ -647,7 +647,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "Delia's MCP server is turned off. The user can turn it on in Delia's Settings, under AI apps."
+                "text": "Call access is off. In Delia, open Connect AI assistants and turn on Let AI apps read my calls."
               }
             ],
             "isError": true,

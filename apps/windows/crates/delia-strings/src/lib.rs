@@ -1077,6 +1077,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn changes_assistant_setup() -> String {
+        let en = "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.";
+        let ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.";
+        let es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn changes_narrow_window() -> String {
         let en = "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.";
         let ru = "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.";
@@ -1652,51 +1659,51 @@ pub mod s {
     }
 
     pub fn mcp_assistants_intro() -> String {
-        let en = "Use your saved meeting notes in Claude Code, Codex and other AI apps.";
-        let ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.";
-        let es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.";
+        let en = "Ask an AI app about your saved calls.";
+        let ru = "Задавайте ИИ вопросы о сохранённых звонках.";
+        let es = "Pregunta a una aplicación de IA por tus llamadas guardadas.";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_access_on() -> String {
-        let en = "Saved call access: On";
-        let ru = "Доступ к сохранённым звонкам: включён";
-        let es = "Acceso a llamadas guardadas: activado";
+        let en = "Call access is on";
+        let ru = "Доступ к звонкам включён";
+        let es = "Acceso a llamadas activado";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_access_off() -> String {
-        let en = "Saved call access: Off";
-        let ru = "Доступ к сохранённым звонкам: выключен";
-        let es = "Acceso a llamadas guardadas: desactivado";
+        let en = "Call access is off";
+        let ru = "Доступ к звонкам выключен";
+        let es = "Acceso a llamadas desactivado";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_read_only_scope() -> String {
-        let en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio.";
-        let ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.";
-        let es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.";
+        let en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio.";
+        let ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио.";
+        let es = "Las aplicaciones podrán buscar y leer todas las llamadas anteriores y futuras una vez procesadas, sin editar notas ni acceder al audio.";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_revoke_detail() -> String {
-        let en = "Turning access off stops future reads but cannot recall copies already read.";
-        let ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.";
-        let es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.";
+        let en = "Turning this off stops new reads, but apps keep any copies they made.";
+        let ru = "Если выключить доступ, приложения не смогут читать звонки, но сохранят сделанные копии.";
+        let es = "Al desactivarlo se impiden nuevas lecturas, pero las aplicaciones conservan las copias que hayan hecho.";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_setup_enables_access() -> String {
-        let en = "Connect and Copy turn access on if it is off.";
-        let ru = "Подключение и копирование включают доступ, если он выключен.";
-        let es = "Conectar y Copiar activan el acceso si está desactivado.";
+        let en = "Connect and Copy turn on call access.";
+        let ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.";
+        let es = "Conectar y Copiar activan el acceso a las llamadas.";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_separate_summary_engine() -> String {
-        let en = "Connecting AI apps is separate from Delia's summary engine.";
-        let ru = "Подключение ИИ-приложений не связано с движком резюме Delia.";
-        let es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.";
+        let en = "Your summary engine stays the same.";
+        let ru = "Настройки резюме не изменятся.";
+        let es = "El motor de resúmenes seguirá siendo el mismo.";
         pick(en, ru, es).to_string()
     }
 
@@ -1715,9 +1722,9 @@ pub mod s {
     }
 
     pub fn mcp_provider() -> String {
-        let en = "An app you connect can send what it reads to its own AI provider.";
-        let ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.";
-        let es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.";
+        let en = "Connected apps may send what they read to their AI provider.";
+        let ru = "Подключённые приложения могут отправлять прочитанное своему поставщику ИИ.";
+        let es = "Las aplicaciones conectadas pueden enviar lo que lean a su proveedor de IA.";
         pick(en, ru, es).to_string()
     }
 
@@ -1732,6 +1739,90 @@ pub mod s {
         let en = "Copied";
         let ru = "Скопировано";
         let es = "Copiado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_detected() -> String {
+        let en = "Detected";
+        let ru = "Обнаружено";
+        let es = "Detectada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_connecting(a0: &str) -> String {
+        let en = "Connecting to {0}…";
+        let ru = "Подключение к {0}…";
+        let es = "Conectando con {0}…";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_copying(a0: &str) -> String {
+        let en = "Copying setup for {0}…";
+        let ru = "Копирование настроек для {0}…";
+        let es = "Copiando la configuración de {0}…";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_copy_failed(a0: &str) -> String {
+        let en = "Couldn’t copy the setup for {0}, please try again.";
+        let ru = "Не удалось скопировать настройки для {0}, попробуйте ещё раз.";
+        let es = "No se pudo copiar la configuración de {0}, inténtalo de nuevo.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_replace() -> String {
+        let en = "Replace entry";
+        let ru = "Заменить запись";
+        let es = "Reemplazar entrada";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_replace_label(a0: &str) -> String {
+        let en = "Replace the Delia entry in {0}";
+        let ru = "Заменить запись Delia в {0}";
+        let es = "Reemplazar la entrada de Delia en {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_replace_warning() -> String {
+        let en = "Replacing the Delia entry deletes the old one even if the new one fails.";
+        let ru = "При замене старая запись Delia удалится, даже если добавить новую не получится.";
+        let es = "Al reemplazar la entrada de Delia se elimina la anterior aunque falle la nueva.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_removed(a0: &str) -> String {
+        let en = "{0} removed the old entry but didn’t confirm the new one.";
+        let ru = "{0} удалил старую запись, но не подтвердил новую.";
+        let es = "{0} eliminó la entrada anterior sin confirmar la nueva.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_helper_missing() -> String {
+        let en = "Reinstall Delia to restore the missing helper for AI apps.";
+        let ru = "Переустановите Delia, чтобы восстановить компонент для подключения ИИ.";
+        let es = "Vuelve a instalar Delia para recuperar el componente que falta para conectar aplicaciones de IA.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copy_entry() -> String {
+        let en = "Copy JSON";
+        let ru = "Скопировать JSON";
+        let es = "Copiar JSON";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copy_entry_label(a0: &str) -> String {
+        let en = "Copy the settings entry for {0}";
+        let ru = "Скопировать запись для настроек {0}";
+        let es = "Copiar la entrada de configuración para {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_manual() -> String {
+        let en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.";
+        let ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.";
+        let es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.";
         pick(en, ru, es).to_string()
     }
 
@@ -1806,30 +1897,30 @@ pub mod s {
     }
 
     pub fn mcp_paste_console() -> String {
-        let en = "Paste it into PowerShell or Command Prompt and press Enter.";
-        let ru = "Вставьте его в PowerShell или командную строку и нажмите Enter.";
-        let es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
+        let en = "Paste it into a terminal and press Enter.";
+        let ru = "Вставьте команду в терминал и нажмите Enter.";
+        let es = "Pega el comando en una terminal y pulsa Enter.";
         pick(en, ru, es).to_string()
     }
 
     pub fn mcp_request(a0: &str) -> String {
-        let en = "Connect Delia to this Claude app. Delia is the app on this computer that records and transcribes my calls; its local MCP server lets you read them. 1. Find the claude_desktop_config.json this app uses: on Windows under %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude or %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, on Linux in ~/.config/Claude. If there are several, take the one changed last. 2. Keep a copy of it beside it, then add this and leave everything else as it is, replacing an older \"delia\" entry: {0} 3. Check that the file is still valid JSON, then tell me to quit Claude completely and open it again. Change nothing else.";
-        let ru = "Подключи к этому приложению Claude программу Delia, она записывает мои звонки. 1. Найди его claude_desktop_config.json: в Windows %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, в Linux ~/.config/Claude. Нужен изменённый последним. 2. Сохрани копию рядом и добавь это вместо старой записи \"delia\", остальное не меняй: {0} 3. Проверь JSON и скажи мне полностью закрыть Claude и открыть снова.";
-        let es = "Conecta Delia a esta aplicación Claude. Delia graba y transcribe mis llamadas en este ordenador; su servidor MCP local te permite leerlas. 1. Busca el claude_desktop_config.json que usa esta aplicación: en Windows, %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; en Linux, ~/.config/Claude. Si hay varios, usa el último modificado. 2. Guarda una copia al lado, añade esto en lugar de la entrada \"delia\" anterior y deja lo demás como está: {0} 3. Comprueba que el JSON sigue siendo válido y dime que cierre Claude del todo y lo abra de nuevo. No cambies nada más.";
+        let en = "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}";
+        let ru = "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}";
+        let es = "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_paste_chat(a0: &str) -> String {
-        let en = "Paste it into a new chat in the Code tab of {0} and send it. Without that tab, follow its steps yourself.";
-        let ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте. Если такой вкладки нет, выполните его шаги сами.";
-        let es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo. Si no tienes esa pestaña, sigue sus pasos tú mismo.";
+        let en = "Paste the request into a new chat in the Code tab of {0} and review it before sending.";
+        let ru = "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.";
+        let es = "Pega la solicitud en un chat nuevo de la pestaña Code de {0} y revísala antes de enviarla.";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_send_in(a0: &str) -> String {
-        let en = "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.";
-        let ru = "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.";
-        let es = "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.";
+        let en = "Review and send the request in {0}, then restart {0} once setup finishes.";
+        let ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.";
+        let es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.";
         fill(pick(en, ru, es), &[a0])
     }
 

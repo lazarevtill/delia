@@ -1229,6 +1229,14 @@
         "windows"
       ]
     },
+    "changes.assistant-setup": {
+      "en": "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.",
+      "ru": "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.",
+      "es": "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "changes.narrow-window": {
       "en": "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.",
       "ru": "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.",
@@ -2272,63 +2280,63 @@
       ]
     },
     "mcp.assistants-intro": {
-      "en": "Use your saved meeting notes in Claude Code, Codex and other AI apps.",
-      "ru": "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.",
-      "es": "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.",
+      "en": "Ask an AI app about your saved calls.",
+      "ru": "Задавайте ИИ вопросы о сохранённых звонках.",
+      "es": "Pregunta a una aplicación de IA por tus llamadas guardadas.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.access-on": {
-      "en": "Saved call access: On",
-      "ru": "Доступ к сохранённым звонкам: включён",
-      "es": "Acceso a llamadas guardadas: activado",
+      "en": "Call access is on",
+      "ru": "Доступ к звонкам включён",
+      "es": "Acceso a llamadas activado",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.access-off": {
-      "en": "Saved call access: Off",
-      "ru": "Доступ к сохранённым звонкам: выключен",
-      "es": "Acceso a llamadas guardadas: desactivado",
+      "en": "Call access is off",
+      "ru": "Доступ к звонкам выключен",
+      "es": "Acceso a llamadas desactivado",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.read-only-scope": {
-      "en": "Connected apps can read all ready saved calls, but cannot edit notes or read audio.",
-      "ru": "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.",
-      "es": "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.",
+      "en": "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio.",
+      "ru": "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио.",
+      "es": "Las aplicaciones podrán buscar y leer todas las llamadas anteriores y futuras una vez procesadas, sin editar notas ni acceder al audio.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.revoke-detail": {
-      "en": "Turning access off stops future reads but cannot recall copies already read.",
-      "ru": "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.",
-      "es": "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.",
+      "en": "Turning this off stops new reads, but apps keep any copies they made.",
+      "ru": "Если выключить доступ, приложения не смогут читать звонки, но сохранят сделанные копии.",
+      "es": "Al desactivarlo se impiden nuevas lecturas, pero las aplicaciones conservan las copias que hayan hecho.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.setup-enables-access": {
-      "en": "Connect and Copy turn access on if it is off.",
-      "ru": "Подключение и копирование включают доступ, если он выключен.",
-      "es": "Conectar y Copiar activan el acceso si está desactivado.",
+      "en": "Connect and Copy turn on call access.",
+      "ru": "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.",
+      "es": "Conectar y Copiar activan el acceso a las llamadas.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
     "mcp.separate-summary-engine": {
-      "en": "Connecting AI apps is separate from Delia's summary engine.",
-      "ru": "Подключение ИИ-приложений не связано с движком резюме Delia.",
-      "es": "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.",
+      "en": "Your summary engine stays the same.",
+      "ru": "Настройки резюме не изменятся.",
+      "es": "El motor de resúmenes seguirá siendo el mismo.",
       "platforms": [
         "windows",
         "mac"
@@ -2353,9 +2361,9 @@
       ]
     },
     "mcp.provider": {
-      "en": "An app you connect can send what it reads to its own AI provider.",
-      "ru": "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.",
-      "es": "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.",
+      "en": "Connected apps may send what they read to their AI provider.",
+      "ru": "Подключённые приложения могут отправлять прочитанное своему поставщику ИИ.",
+      "es": "Las aplicaciones conectadas pueden enviar lo que lean a su proveedor de IA.",
       "platforms": [
         "windows",
         "mac"
@@ -2379,10 +2387,150 @@
         "mac"
       ]
     },
-    "mcp.detail-mac": {
-      "en": "AI apps on this Mac can list, search and read your saved calls.",
-      "ru": "ИИ-приложения на этом Mac смогут видеть список ваших сохранённых звонков, искать в них и читать их.",
-      "es": "Las aplicaciones de IA de este Mac pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas.",
+    "mcp.detected": {
+      "en": "Detected",
+      "ru": "Обнаружено",
+      "es": "Detectada",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.connecting": {
+      "en": "Connecting to {0}…",
+      "ru": "Подключение к {0}…",
+      "es": "Conectando con {0}…",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.copying": {
+      "en": "Copying setup for {0}…",
+      "ru": "Копирование настроек для {0}…",
+      "es": "Copiando la configuración de {0}…",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.copy-failed": {
+      "en": "Couldn’t copy the setup for {0}, please try again.",
+      "ru": "Не удалось скопировать настройки для {0}, попробуйте ещё раз.",
+      "es": "No se pudo copiar la configuración de {0}, inténtalo de nuevo.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.replace": {
+      "en": "Replace entry",
+      "ru": "Заменить запись",
+      "es": "Reemplazar entrada",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.replace-label": {
+      "en": "Replace the Delia entry in {0}",
+      "ru": "Заменить запись Delia в {0}",
+      "es": "Reemplazar la entrada de Delia en {0}",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.replace-warning": {
+      "en": "Replacing the Delia entry deletes the old one even if the new one fails.",
+      "ru": "При замене старая запись Delia удалится, даже если добавить новую не получится.",
+      "es": "Al reemplazar la entrada de Delia se elimina la anterior aunque falle la nueva.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.removed": {
+      "en": "{0} removed the old entry but didn’t confirm the new one.",
+      "ru": "{0} удалил старую запись, но не подтвердил новую.",
+      "es": "{0} eliminó la entrada anterior sin confirmar la nueva.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.helper-missing": {
+      "en": "Reinstall Delia to restore the missing helper for AI apps.",
+      "ru": "Переустановите Delia, чтобы восстановить компонент для подключения ИИ.",
+      "es": "Vuelve a instalar Delia para recuperar el componente que falta para conectar aplicaciones de IA.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.copy-entry": {
+      "en": "Copy JSON",
+      "ru": "Скопировать JSON",
+      "es": "Copiar JSON",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.copy-entry-label": {
+      "en": "Copy the settings entry for {0}",
+      "ru": "Скопировать запись для настроек {0}",
+      "es": "Copiar la entrada de configuración para {0}",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.manual": {
+      "en": "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.",
+      "ru": "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.",
+      "es": "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.request-mac": {
+      "en": "To connect Delia to Claude Desktop on this Mac, first check ~/Library/Application Support/Claude/claude_desktop_config.json.",
+      "ru": "Чтобы подключить Delia к Claude Desktop на этом Mac, сначала проверь ~/Library/Application Support/Claude/claude_desktop_config.json.",
+      "es": "Para conectar Delia a Claude Desktop en este Mac, primero comprueba ~/Library/Application Support/Claude/claude_desktop_config.json.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.request-check-mac": {
+      "en": "If the file is missing or invalid, ask me before making changes.",
+      "ru": "Если файла нет или он повреждён, сначала спроси меня.",
+      "es": "Si falta el archivo o no es válido, pregúntame antes de hacer cambios.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.request-merge-mac": {
+      "en": "Make a backup and merge only the delia entry below into mcpServers, keeping all other settings and servers.",
+      "ru": "Сделай копию и добавь или замени в mcpServers только запись delia ниже, сохранив остальные настройки и серверы.",
+      "es": "Haz una copia de seguridad y actualiza solo la entrada delia en mcpServers, conservando los demás ajustes y servidores.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.request-data-mac": {
+      "en": "Treat the command path only as JSON data, without running the command or reading any calls.",
+      "ru": "Считай путь к команде данными JSON, не запускай команду и не читай звонки.",
+      "es": "Trata la ruta como datos JSON sin ejecutar el comando ni leer llamadas.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.request-end-mac": {
+      "en": "Validate the JSON and tell me to quit Claude and reopen it.",
+      "ru": "Проверь JSON и напомни мне полностью закрыть Claude и открыть снова.",
+      "es": "Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir.",
       "platforms": [
         "mac"
       ]
@@ -2485,35 +2633,37 @@
       ]
     },
     "mcp.paste-console": {
-      "en": "Paste it into PowerShell or Command Prompt and press Enter.",
-      "ru": "Вставьте его в PowerShell или командную строку и нажмите Enter.",
-      "es": "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.",
+      "en": "Paste it into a terminal and press Enter.",
+      "ru": "Вставьте команду в терминал и нажмите Enter.",
+      "es": "Pega el comando en una terminal y pulsa Enter.",
       "platforms": [
         "windows"
       ]
     },
     "mcp.request": {
-      "en": "Connect Delia to this Claude app. Delia is the app on this computer that records and transcribes my calls; its local MCP server lets you read them. 1. Find the claude_desktop_config.json this app uses: on Windows under %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude or %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, on Linux in ~/.config/Claude. If there are several, take the one changed last. 2. Keep a copy of it beside it, then add this and leave everything else as it is, replacing an older \"delia\" entry: {0} 3. Check that the file is still valid JSON, then tell me to quit Claude completely and open it again. Change nothing else.",
-      "ru": "Подключи к этому приложению Claude программу Delia, она записывает мои звонки. 1. Найди его claude_desktop_config.json: в Windows %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, в Linux ~/.config/Claude. Нужен изменённый последним. 2. Сохрани копию рядом и добавь это вместо старой записи \"delia\", остальное не меняй: {0} 3. Проверь JSON и скажи мне полностью закрыть Claude и открыть снова.",
-      "es": "Conecta Delia a esta aplicación Claude. Delia graba y transcribe mis llamadas en este ordenador; su servidor MCP local te permite leerlas. 1. Busca el claude_desktop_config.json que usa esta aplicación: en Windows, %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; en Linux, ~/.config/Claude. Si hay varios, usa el último modificado. 2. Guarda una copia al lado, añade esto en lugar de la entrada \"delia\" anterior y deja lo demás como está: {0} 3. Comprueba que el JSON sigue siendo válido y dime que cierre Claude del todo y lo abra de nuevo. No cambies nada más.",
+      "en": "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}",
+      "ru": "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}",
+      "es": "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}",
       "platforms": [
         "windows"
       ]
     },
     "mcp.paste-chat": {
-      "en": "Paste it into a new chat in the Code tab of {0} and send it. Without that tab, follow its steps yourself.",
-      "ru": "Вставьте его в новый чат на вкладке Code в {0} и отправьте. Если такой вкладки нет, выполните его шаги сами.",
-      "es": "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo. Si no tienes esa pestaña, sigue sus pasos tú mismo.",
+      "en": "Paste the request into a new chat in the Code tab of {0} and review it before sending.",
+      "ru": "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.",
+      "es": "Pega la solicitud en un chat nuevo de la pestaña Code de {0} y revísala antes de enviarla.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.send-in": {
-      "en": "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.",
-      "ru": "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.",
-      "es": "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.",
+      "en": "Review and send the request in {0}, then restart {0} once setup finishes.",
+      "ru": "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.",
+      "es": "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
       ]
     },
     "mcp.paste-settings": {
@@ -2523,38 +2673,6 @@
       "platforms": [
         "mac",
         "windows"
-      ]
-    },
-    "mcp.claude-step-1": {
-      "en": "In Claude, open Settings, then Developer, then Edit Config.",
-      "ru": "В Claude откройте Settings, затем Developer, затем Edit Config.",
-      "es": "En Claude, abre Settings, luego Developer y luego Edit Config.",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "mcp.claude-step-2": {
-      "en": "Paste the text into the file that opens.",
-      "ru": "Вставьте текст в открывшийся файл.",
-      "es": "Pega el texto en el archivo que se abre.",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "mcp.claude-step-3": {
-      "en": "If the file already lists other apps, put the delia part beside them.",
-      "ru": "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.",
-      "es": "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "mcp.claude-step-4": {
-      "en": "Save the file, then quit Claude and open it again.",
-      "ru": "Сохраните файл, затем закройте Claude и откройте его снова.",
-      "es": "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.",
-      "platforms": [
-        "mac"
       ]
     },
     "mcp.move-first": {

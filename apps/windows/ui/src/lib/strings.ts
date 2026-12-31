@@ -905,6 +905,12 @@ export const S = {
     const es = "La ventana es más sencilla: Configuración es una lista de filas cortas, los botones de una llamada están junto a su fecha y el micrófono, junto a Grabar.";
     return pick(en, ru, es);
   },
+  changesAssistantSetup(): string {
+    const en = "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.";
+    const ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.";
+    const es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.";
+    return pick(en, ru, es);
+  },
   changesNarrowWindow(): string {
     const en = "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.";
     const ru = "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.";
@@ -1401,45 +1407,45 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpAssistantsIntro(): string {
-    const en = "Use your saved meeting notes in Claude Code, Codex and other AI apps.";
-    const ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.";
-    const es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.";
+    const en = "Ask an AI app about your saved calls.";
+    const ru = "Задавайте ИИ вопросы о сохранённых звонках.";
+    const es = "Pregunta a una aplicación de IA por tus llamadas guardadas.";
     return pick(en, ru, es);
   },
   mcpAccessOn(): string {
-    const en = "Saved call access: On";
-    const ru = "Доступ к сохранённым звонкам: включён";
-    const es = "Acceso a llamadas guardadas: activado";
+    const en = "Call access is on";
+    const ru = "Доступ к звонкам включён";
+    const es = "Acceso a llamadas activado";
     return pick(en, ru, es);
   },
   mcpAccessOff(): string {
-    const en = "Saved call access: Off";
-    const ru = "Доступ к сохранённым звонкам: выключен";
-    const es = "Acceso a llamadas guardadas: desactivado";
+    const en = "Call access is off";
+    const ru = "Доступ к звонкам выключен";
+    const es = "Acceso a llamadas desactivado";
     return pick(en, ru, es);
   },
   mcpReadOnlyScope(): string {
-    const en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio.";
-    const ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.";
-    const es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.";
+    const en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio.";
+    const ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио.";
+    const es = "Las aplicaciones podrán buscar y leer todas las llamadas anteriores y futuras una vez procesadas, sin editar notas ni acceder al audio.";
     return pick(en, ru, es);
   },
   mcpRevokeDetail(): string {
-    const en = "Turning access off stops future reads but cannot recall copies already read.";
-    const ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.";
-    const es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.";
+    const en = "Turning this off stops new reads, but apps keep any copies they made.";
+    const ru = "Если выключить доступ, приложения не смогут читать звонки, но сохранят сделанные копии.";
+    const es = "Al desactivarlo se impiden nuevas lecturas, pero las aplicaciones conservan las copias que hayan hecho.";
     return pick(en, ru, es);
   },
   mcpSetupEnablesAccess(): string {
-    const en = "Connect and Copy turn access on if it is off.";
-    const ru = "Подключение и копирование включают доступ, если он выключен.";
-    const es = "Conectar y Copiar activan el acceso si está desactivado.";
+    const en = "Connect and Copy turn on call access.";
+    const ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.";
+    const es = "Conectar y Copiar activan el acceso a las llamadas.";
     return pick(en, ru, es);
   },
   mcpSeparateSummaryEngine(): string {
-    const en = "Connecting AI apps is separate from Delia's summary engine.";
-    const ru = "Подключение ИИ-приложений не связано с движком резюме Delia.";
-    const es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.";
+    const en = "Your summary engine stays the same.";
+    const ru = "Настройки резюме не изменятся.";
+    const es = "El motor de resúmenes seguirá siendo el mismo.";
     return pick(en, ru, es);
   },
   mcpHeading(): string {
@@ -1455,9 +1461,9 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpProvider(): string {
-    const en = "An app you connect can send what it reads to its own AI provider.";
-    const ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру.";
-    const es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA.";
+    const en = "Connected apps may send what they read to their AI provider.";
+    const ru = "Подключённые приложения могут отправлять прочитанное своему поставщику ИИ.";
+    const es = "Las aplicaciones conectadas pueden enviar lo que lean a su proveedor de IA.";
     return pick(en, ru, es);
   },
   mcpCopy(): string {
@@ -1470,6 +1476,78 @@ export const S = {
     const en = "Copied";
     const ru = "Скопировано";
     const es = "Copiado";
+    return pick(en, ru, es);
+  },
+  mcpDetected(): string {
+    const en = "Detected";
+    const ru = "Обнаружено";
+    const es = "Detectada";
+    return pick(en, ru, es);
+  },
+  mcpConnecting(a0: string): string {
+    const en = "Connecting to {0}…";
+    const ru = "Подключение к {0}…";
+    const es = "Conectando con {0}…";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpCopying(a0: string): string {
+    const en = "Copying setup for {0}…";
+    const ru = "Копирование настроек для {0}…";
+    const es = "Copiando la configuración de {0}…";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpCopyFailed(a0: string): string {
+    const en = "Couldn’t copy the setup for {0}, please try again.";
+    const ru = "Не удалось скопировать настройки для {0}, попробуйте ещё раз.";
+    const es = "No se pudo copiar la configuración de {0}, inténtalo de nuevo.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpReplace(): string {
+    const en = "Replace entry";
+    const ru = "Заменить запись";
+    const es = "Reemplazar entrada";
+    return pick(en, ru, es);
+  },
+  mcpReplaceLabel(a0: string): string {
+    const en = "Replace the Delia entry in {0}";
+    const ru = "Заменить запись Delia в {0}";
+    const es = "Reemplazar la entrada de Delia en {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpReplaceWarning(): string {
+    const en = "Replacing the Delia entry deletes the old one even if the new one fails.";
+    const ru = "При замене старая запись Delia удалится, даже если добавить новую не получится.";
+    const es = "Al reemplazar la entrada de Delia se elimina la anterior aunque falle la nueva.";
+    return pick(en, ru, es);
+  },
+  mcpRemoved(a0: string): string {
+    const en = "{0} removed the old entry but didn’t confirm the new one.";
+    const ru = "{0} удалил старую запись, но не подтвердил новую.";
+    const es = "{0} eliminó la entrada anterior sin confirmar la nueva.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpHelperMissing(): string {
+    const en = "Reinstall Delia to restore the missing helper for AI apps.";
+    const ru = "Переустановите Delia, чтобы восстановить компонент для подключения ИИ.";
+    const es = "Vuelve a instalar Delia para recuperar el componente que falta para conectar aplicaciones de IA.";
+    return pick(en, ru, es);
+  },
+  mcpCopyEntry(): string {
+    const en = "Copy JSON";
+    const ru = "Скопировать JSON";
+    const es = "Copiar JSON";
+    return pick(en, ru, es);
+  },
+  mcpCopyEntryLabel(a0: string): string {
+    const en = "Copy the settings entry for {0}";
+    const ru = "Скопировать запись для настроек {0}";
+    const es = "Copiar la entrada de configuración para {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpManual(): string {
+    const en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.";
+    const ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.";
+    const es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.";
     return pick(en, ru, es);
   },
   mcpConnect(): string {
@@ -1533,27 +1611,27 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   mcpPasteConsole(): string {
-    const en = "Paste it into PowerShell or Command Prompt and press Enter.";
-    const ru = "Вставьте его в PowerShell или командную строку и нажмите Enter.";
-    const es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
+    const en = "Paste it into a terminal and press Enter.";
+    const ru = "Вставьте команду в терминал и нажмите Enter.";
+    const es = "Pega el comando en una terminal y pulsa Enter.";
     return pick(en, ru, es);
   },
   mcpRequest(a0: string): string {
-    const en = "Connect Delia to this Claude app. Delia is the app on this computer that records and transcribes my calls; its local MCP server lets you read them. 1. Find the claude_desktop_config.json this app uses: on Windows under %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude or %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, on Linux in ~/.config/Claude. If there are several, take the one changed last. 2. Keep a copy of it beside it, then add this and leave everything else as it is, replacing an older \"delia\" entry: {0} 3. Check that the file is still valid JSON, then tell me to quit Claude completely and open it again. Change nothing else.";
-    const ru = "Подключи к этому приложению Claude программу Delia, она записывает мои звонки. 1. Найди его claude_desktop_config.json: в Windows %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, в Linux ~/.config/Claude. Нужен изменённый последним. 2. Сохрани копию рядом и добавь это вместо старой записи \"delia\", остальное не меняй: {0} 3. Проверь JSON и скажи мне полностью закрыть Claude и открыть снова.";
-    const es = "Conecta Delia a esta aplicación Claude. Delia graba y transcribe mis llamadas en este ordenador; su servidor MCP local te permite leerlas. 1. Busca el claude_desktop_config.json que usa esta aplicación: en Windows, %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; en Linux, ~/.config/Claude. Si hay varios, usa el último modificado. 2. Guarda una copia al lado, añade esto en lugar de la entrada \"delia\" anterior y deja lo demás como está: {0} 3. Comprueba que el JSON sigue siendo válido y dime que cierre Claude del todo y lo abra de nuevo. No cambies nada más.";
+    const en = "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}";
+    const ru = "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}";
+    const es = "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpPasteChat(a0: string): string {
-    const en = "Paste it into a new chat in the Code tab of {0} and send it. Without that tab, follow its steps yourself.";
-    const ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте. Если такой вкладки нет, выполните его шаги сами.";
-    const es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo. Si no tienes esa pestaña, sigue sus pasos tú mismo.";
+    const en = "Paste the request into a new chat in the Code tab of {0} and review it before sending.";
+    const ru = "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.";
+    const es = "Pega la solicitud en un chat nuevo de la pestaña Code de {0} y revísala antes de enviarla.";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpSendIn(a0: string): string {
-    const en = "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.";
-    const ru = "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.";
-    const es = "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.";
+    const en = "Review and send the request in {0}, then restart {0} once setup finishes.";
+    const ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.";
+    const es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpPasteSettings(a0: string): string {

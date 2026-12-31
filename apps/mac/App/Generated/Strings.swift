@@ -1160,51 +1160,51 @@ enum S {
     }
 
     static func mcpAssistantsIntro() -> String {
-        let en = "Use your saved meeting notes in Claude Code, Codex and other AI apps."
-        let ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях."
-        let es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA."
+        let en = "Ask an AI app about your saved calls."
+        let ru = "Задавайте ИИ вопросы о сохранённых звонках."
+        let es = "Pregunta a una aplicación de IA por tus llamadas guardadas."
         return pick(en, ru, es)
     }
 
     static func mcpAccessOn() -> String {
-        let en = "Saved call access: On"
-        let ru = "Доступ к сохранённым звонкам: включён"
-        let es = "Acceso a llamadas guardadas: activado"
+        let en = "Call access is on"
+        let ru = "Доступ к звонкам включён"
+        let es = "Acceso a llamadas activado"
         return pick(en, ru, es)
     }
 
     static func mcpAccessOff() -> String {
-        let en = "Saved call access: Off"
-        let ru = "Доступ к сохранённым звонкам: выключен"
-        let es = "Acceso a llamadas guardadas: desactivado"
+        let en = "Call access is off"
+        let ru = "Доступ к звонкам выключен"
+        let es = "Acceso a llamadas desactivado"
         return pick(en, ru, es)
     }
 
     static func mcpReadOnlyScope() -> String {
-        let en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio."
-        let ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио."
-        let es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio."
+        let en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio."
+        let ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио."
+        let es = "Las aplicaciones podrán buscar y leer todas las llamadas anteriores y futuras una vez procesadas, sin editar notas ni acceder al audio."
         return pick(en, ru, es)
     }
 
     static func mcpRevokeDetail() -> String {
-        let en = "Turning access off stops future reads but cannot recall copies already read."
-        let ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии."
-        let es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas."
+        let en = "Turning this off stops new reads, but apps keep any copies they made."
+        let ru = "Если выключить доступ, приложения не смогут читать звонки, но сохранят сделанные копии."
+        let es = "Al desactivarlo se impiden nuevas lecturas, pero las aplicaciones conservan las copias que hayan hecho."
         return pick(en, ru, es)
     }
 
     static func mcpSetupEnablesAccess() -> String {
-        let en = "Connect and Copy turn access on if it is off."
-        let ru = "Подключение и копирование включают доступ, если он выключен."
-        let es = "Conectar y Copiar activan el acceso si está desactivado."
+        let en = "Connect and Copy turn on call access."
+        let ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам."
+        let es = "Conectar y Copiar activan el acceso a las llamadas."
         return pick(en, ru, es)
     }
 
     static func mcpSeparateSummaryEngine() -> String {
-        let en = "Connecting AI apps is separate from Delia's summary engine."
-        let ru = "Подключение ИИ-приложений не связано с движком резюме Delia."
-        let es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia."
+        let en = "Your summary engine stays the same."
+        let ru = "Настройки резюме не изменятся."
+        let es = "El motor de resúmenes seguirá siendo el mismo."
         return pick(en, ru, es)
     }
 
@@ -1223,9 +1223,9 @@ enum S {
     }
 
     static func mcpProvider() -> String {
-        let en = "An app you connect can send what it reads to its own AI provider."
-        let ru = "Подключённое приложение может отправить прочитанное своему ИИ-провайдеру."
-        let es = "Una aplicación que conectes puede enviar lo que lee a su propio proveedor de IA."
+        let en = "Connected apps may send what they read to their AI provider."
+        let ru = "Подключённые приложения могут отправлять прочитанное своему поставщику ИИ."
+        let es = "Las aplicaciones conectadas pueden enviar lo que lean a su proveedor de IA."
         return pick(en, ru, es)
     }
 
@@ -1243,10 +1243,122 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func mcpDetailMac() -> String {
-        let en = "AI apps on this Mac can list, search and read your saved calls."
-        let ru = "ИИ-приложения на этом Mac смогут видеть список ваших сохранённых звонков, искать в них и читать их."
-        let es = "Las aplicaciones de IA de este Mac pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas."
+    static func mcpDetected() -> String {
+        let en = "Detected"
+        let ru = "Обнаружено"
+        let es = "Detectada"
+        return pick(en, ru, es)
+    }
+
+    static func mcpConnecting(_ a0: String) -> String {
+        let en = "Connecting to {0}…"
+        let ru = "Подключение к {0}…"
+        let es = "Conectando con {0}…"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpCopying(_ a0: String) -> String {
+        let en = "Copying setup for {0}…"
+        let ru = "Копирование настроек для {0}…"
+        let es = "Copiando la configuración de {0}…"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpCopyFailed(_ a0: String) -> String {
+        let en = "Couldn’t copy the setup for {0}, please try again."
+        let ru = "Не удалось скопировать настройки для {0}, попробуйте ещё раз."
+        let es = "No se pudo copiar la configuración de {0}, inténtalo de nuevo."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpReplace() -> String {
+        let en = "Replace entry"
+        let ru = "Заменить запись"
+        let es = "Reemplazar entrada"
+        return pick(en, ru, es)
+    }
+
+    static func mcpReplaceLabel(_ a0: String) -> String {
+        let en = "Replace the Delia entry in {0}"
+        let ru = "Заменить запись Delia в {0}"
+        let es = "Reemplazar la entrada de Delia en {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpReplaceWarning() -> String {
+        let en = "Replacing the Delia entry deletes the old one even if the new one fails."
+        let ru = "При замене старая запись Delia удалится, даже если добавить новую не получится."
+        let es = "Al reemplazar la entrada de Delia se elimina la anterior aunque falle la nueva."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRemoved(_ a0: String) -> String {
+        let en = "{0} removed the old entry but didn’t confirm the new one."
+        let ru = "{0} удалил старую запись, но не подтвердил новую."
+        let es = "{0} eliminó la entrada anterior sin confirmar la nueva."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpHelperMissing() -> String {
+        let en = "Reinstall Delia to restore the missing helper for AI apps."
+        let ru = "Переустановите Delia, чтобы восстановить компонент для подключения ИИ."
+        let es = "Vuelve a instalar Delia para recuperar el componente que falta para conectar aplicaciones de IA."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopyEntry() -> String {
+        let en = "Copy JSON"
+        let ru = "Скопировать JSON"
+        let es = "Copiar JSON"
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopyEntryLabel(_ a0: String) -> String {
+        let en = "Copy the settings entry for {0}"
+        let ru = "Скопировать запись для настроек {0}"
+        let es = "Copiar la entrada de configuración para {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpManual() -> String {
+        let en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude."
+        let ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude."
+        let es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestMac() -> String {
+        let en = "To connect Delia to Claude Desktop on this Mac, first check ~/Library/Application Support/Claude/claude_desktop_config.json."
+        let ru = "Чтобы подключить Delia к Claude Desktop на этом Mac, сначала проверь ~/Library/Application Support/Claude/claude_desktop_config.json."
+        let es = "Para conectar Delia a Claude Desktop en este Mac, primero comprueba ~/Library/Application Support/Claude/claude_desktop_config.json."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestCheckMac() -> String {
+        let en = "If the file is missing or invalid, ask me before making changes."
+        let ru = "Если файла нет или он повреждён, сначала спроси меня."
+        let es = "Si falta el archivo o no es válido, pregúntame antes de hacer cambios."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestMergeMac() -> String {
+        let en = "Make a backup and merge only the delia entry below into mcpServers, keeping all other settings and servers."
+        let ru = "Сделай копию и добавь или замени в mcpServers только запись delia ниже, сохранив остальные настройки и серверы."
+        let es = "Haz una copia de seguridad y actualiza solo la entrada delia en mcpServers, conservando los demás ajustes y servidores."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestDataMac() -> String {
+        let en = "Treat the command path only as JSON data, without running the command or reading any calls."
+        let ru = "Считай путь к команде данными JSON, не запускай команду и не читай звонки."
+        let es = "Trata la ruta como datos JSON sin ejecutar el comando ni leer llamadas."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestEndMac() -> String {
+        let en = "Validate the JSON and tell me to quit Claude and reopen it."
+        let ru = "Проверь JSON и напомни мне полностью закрыть Claude и открыть снова."
+        let es = "Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir."
         return pick(en, ru, es)
     }
 
@@ -1320,39 +1432,25 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func mcpPasteChat(_ a0: String) -> String {
+        let en = "Paste the request into a new chat in the Code tab of {0} and review it before sending."
+        let ru = "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой."
+        let es = "Pega la solicitud en un chat nuevo de la pestaña Code de {0} y revísala antes de enviarla."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpSendIn(_ a0: String) -> String {
+        let en = "Review and send the request in {0}, then restart {0} once setup finishes."
+        let ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}."
+        let es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func mcpPasteSettings(_ a0: String) -> String {
         let en = "Paste it into the settings of {0}."
         let ru = "Вставьте его в настройки {0}."
         let es = "Pégalo en la configuración de {0}."
         return fill(pick(en, ru, es), [a0])
-    }
-
-    static func mcpClaudeStep1() -> String {
-        let en = "In Claude, open Settings, then Developer, then Edit Config."
-        let ru = "В Claude откройте Settings, затем Developer, затем Edit Config."
-        let es = "En Claude, abre Settings, luego Developer y luego Edit Config."
-        return pick(en, ru, es)
-    }
-
-    static func mcpClaudeStep2() -> String {
-        let en = "Paste the text into the file that opens."
-        let ru = "Вставьте текст в открывшийся файл."
-        let es = "Pega el texto en el archivo que se abre."
-        return pick(en, ru, es)
-    }
-
-    static func mcpClaudeStep3() -> String {
-        let en = "If the file already lists other apps, put the delia part beside them."
-        let ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними."
-        let es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas."
-        return pick(en, ru, es)
-    }
-
-    static func mcpClaudeStep4() -> String {
-        let en = "Save the file, then quit Claude and open it again."
-        let ru = "Сохраните файл, затем закройте Claude и откройте его снова."
-        let es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo."
-        return pick(en, ru, es)
     }
 
     static func mcpMoveFirst() -> String {

@@ -9,8 +9,7 @@
 
 <div class="assistants">
   <h1 bind:this={heading} tabindex="-1">{S.mcpOpenAssistants()}</h1>
-  <p>{S.mcpAssistantsIntro()}</p>
-  <p>{S.mcpSeparateSummaryEngine()}</p>
+  <p>{S.mcpAssistantsIntro()} <span>{S.mcpSeparateSummaryEngine()}</span></p>
   <div class="card"><McpServer /></div>
 </div>
 
@@ -24,7 +23,7 @@
     border-radius: var(--radius-control);
     background: var(--fill-card);
   }
-  .card :global(h2) {
-    margin-top: 0;
-  }
+  h1 { margin-bottom: 6px; }
+  p { margin-bottom: 12px; }
+  span { color: var(--delia-muted); }
 </style>

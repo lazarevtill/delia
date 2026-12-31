@@ -1,203 +1,166 @@
 <script module lang="ts">
-  // The apps whose Connect runs, and each row's line, kept while the window lives, so a Settings page made again, as
-  // after a new language, shows a Connect still running and then what it did; the shell refuses a second one beside
-  // it in any case.
-  const running = $state<Record<string, boolean>>({});
-  // What each row's last Connect or Copy did, worded when shown, so the line follows the language Delia shows.
-  const outcomes = $state<Record<string, Connected | "copied" | undefined>>({});
-</script>
-
-<script lang="ts">
-  // Connect AI assistants (docs/specs/mcp.md R1): the local MCP server's switch, the sentence that an app the user
-  // connects can send what it reads to its own provider, and a row for each AI app, the ones found on this PC first:
-  // Connect runs the app's own command, opens its install link or opens its chat with the request ready, Choose… names its program when it was not found,
-  // and Copy gives what to paste into it. Connect and Copy turn the switch on first.
-  import { onMount } from "svelte";
+  // One queue and one set of row outcomes for this window, including across navigation and language changes.
   import { invoke } from "@tauri-apps/api/core";
-  import { pillSwitch } from "../lib/pill.ts";
-  import { appName, connectedLine, pasteLine, type AppRow, type Connected, type McpView } from "../lib/ai-apps.ts";
+  import { assistantSetup, setupState, type Connected, type McpView } from "../lib/ai-apps.ts";
   import { clipboardTurn } from "../lib/copy.ts";
-  import { S } from "../lib/strings.ts";
 
-  let on = $state<boolean | null>(null);
-  let rows = $state<AppRow[]>([]);
-  let error = $state<string | null>(null);
-  let savingAccess = $state(0);
-  // Whether `on` is what the last read or save said: after one that failed the page names no state.
-  let known = $state(false);
-
-  // Saved in the order clicked, as the other switches are; the switch then shows what is saved.
-  const saved = pillSwitch(
-    async () => {
-      const view = await invoke<McpView>("mcp_get");
-      rows = view.rows;
-      return view.on;
-    },
-    (next) => invoke("mcp_set", { on: next }),
-    (next) => {
-      on = next;
-      known = true;
-    },
-    (e) => {
-      error = e;
-      known = false;
-    },
-  );
-
-  async function saveAccess(next: boolean) {
-    savingAccess++;
-    try {
-      return await saved.change(next);
-    } finally {
-      savingAccess--;
-    }
-  }
-
-  function change(next: boolean) {
-    error = null;
-    void saveAccess(next);
-  }
-
-  async function connect(row: AppRow, choose: boolean) {
-    if (running[row.id]) {
-      return;
-    }
-    running[row.id] = true;
-    error = null;
-    outcomes[row.id] = undefined;
-    try {
-      // Turned on as a click on the switch does, in its order, so a later Off revokes it; a failed save stops here.
-      if (await saveAccess(true)) {
-        const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
-        outcomes[row.id] = connected;
-      }
-    } catch (e) {
-      error = String(e);
-    } finally {
-      running[row.id] = false;
-    }
-  }
-
-  // Turned on first, as Connect does; nothing is copied unless that was saved.
-  async function copy(row: AppRow) {
-    error = null;
-    // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
-    const current = clipboardTurn();
-    try {
-      if ((await saveAccess(true)) && current()) {
-        await navigator.clipboard.writeText(row.copy);
-        outcomes[row.id] = "copied";
-      }
-    } catch (e) {
-      error = String(e);
-    }
-  }
-
-  onMount(() => {
-    void saved.refresh();
+  const state = $state(setupState());
+  const actions = assistantSetup(state, {
+    read: () => invoke<McpView>("mcp_get"),
+    save: (on) => invoke<void>("mcp_set", { on }),
+    connect: (id, choose, replace) => invoke<Connected>("mcp_connect", { id, choose, replace }),
+    write: (text) => navigator.clipboard.writeText(text),
+    clipboardTurn,
   });
 </script>
 
-<h2>{S.mcpHeading()}</h2>
+<script lang="ts">
+  // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
+  import { onMount } from "svelte";
+  import { appName, setupMessage } from "../lib/ai-apps.ts";
+  import { S } from "../lib/strings.ts";
+
+  onMount(() => { void actions.refresh(); });
+</script>
+
 <label>
   <input
     type="checkbox"
     role="switch"
-    aria-describedby="mcp-detail"
-    checked={on === true}
-    disabled={on === null}
-    onchange={(event) => change(event.currentTarget.checked)}
+    aria-describedby="mcp-detail mcp-provider mcp-revoke"
+    checked={state.on === true}
+    disabled={state.on === null || (!state.on && !state.helperReady)}
+    onchange={(event) => actions.change(event.currentTarget.checked)}
   />
-  {S.mcpSwitch()}
+  <span>
+    {S.mcpSwitch()}
+    <span role="status">
+      {#if state.known && state.saving === 0}
+        <span class="access-status">{state.on ? S.mcpAccessOn() : S.mcpAccessOff()}</span>
+      {/if}
+    </span>
+  </span>
 </label>
-{#if known && savingAccess === 0}
-  <p class="access-status" role="status">{on ? S.mcpAccessOn() : S.mcpAccessOff()}</p>
+<p id="mcp-detail">{S.mcpReadOnlyScope()}</p>
+<p id="mcp-provider">{S.mcpProvider()}</p>
+<p id="mcp-revoke">{S.mcpRevokeDetail()}</p>
+{#if state.error}
+  <p class="error" role="alert">{state.error}</p>
+  {#if !state.known}
+    <button type="button" onclick={() => actions.refresh()}>{S.setupActionRetry()}</button>
+  {/if}
 {/if}
-<p class="detail" id="mcp-detail">{S.mcpReadOnlyScope()}</p>
-<p class="detail">{S.mcpRevokeDetail()}</p>
-<p class="warning">{S.mcpProvider()}</p>
-{#if on !== true}
-  <!-- Right above the buttons that do it, and named by each. -->
-  <p class="detail" id="mcp-enables">{S.mcpSetupEnablesAccess()}</p>
-{/if}
-<ul class="apps">
-  {#each rows as row (row.id)}
-    {@const name = appName(row.id)}
-    {@const outcome = outcomes[row.id]}
-    {@const line =
-      outcome === undefined
-        ? null
-        : outcome === "copied"
-          ? { text: `${S.mcpCopied()}. ${pasteLine(row)}`, choose: false }
-          : connectedLine(row, outcome)}
-    <li>
-      <div class="row">
-        <span class="name">{name}</span>
-        {#if row.kind !== "copy"}
-          <button
-            type="button"
-            aria-label={S.mcpConnectLabel(name)}
-            aria-describedby={on === true ? undefined : "mcp-enables"}
-            aria-disabled={running[row.id] === true}
-            onclick={() => connect(row, false)}>{S.mcpConnect()}</button
-          >
-        {/if}
-        <button
-          type="button"
-          aria-label={S.mcpCopyLabel(name)}
-          aria-describedby={on === true ? undefined : "mcp-enables"}
-          onclick={() => copy(row)}>{S.mcpCopy()}</button
-        >
-      </div>
-      {#if line}
-        <p class="line" role="status">
-          {line.text}
-          {#if line.choose}
+{#if state.known && !state.helperReady}
+  <p class="error" role="alert">{S.mcpHelperMissing()}</p>
+{:else if state.helperReady}
+  <div class="heading">
+    <h2 id="mcp-apps">{S.mcpHeading()}</h2>
+    {#if state.on !== true}
+      <p id="mcp-enables">{S.mcpSetupEnablesAccess()}</p>
+    {/if}
+  </div>
+  <ul class="apps" aria-labelledby="mcp-apps">
+    {#each state.rows as row (row.id)}
+      {@const name = appName(row.id)}
+      {@const action = state.running[row.id]}
+      {@const outcome = state.outcomes[row.id]}
+      {@const message = setupMessage(row, action, outcome)}
+      {@const detail = state.on === true ? undefined : "mcp-enables"}
+      <li>
+        <div class="row">
+          <span class="name">{name}{#if row.found}<span class="detected">{S.mcpDetected()}</span>{/if}</span>
+          <div class="actions">
+            {#if row.kind !== "copy" && row.kind !== "terminal"}
+              <button
+                type="button"
+                aria-label={S.mcpConnectLabel(name)}
+                aria-describedby={detail}
+                aria-disabled={!!action}
+                onclick={() => actions.connect(row)}>{S.mcpConnect()}</button
+              >
+            {/if}
             <button
               type="button"
-              aria-label={S.mcpChooseLabel(name)}
-              aria-disabled={running[row.id] === true}
-              onclick={() => connect(row, true)}>{S.mcpChoose()}</button
+              aria-label={S.mcpCopyLabel(name)}
+              aria-describedby={detail}
+              aria-disabled={!!action}
+              onclick={() => actions.copy(row)}>{S.mcpCopy()}</button
             >
-          {/if}
-        </p>
-      {/if}
-    </li>
-  {/each}
-</ul>
-{#if error}
-  <p class="error" role="alert">{error}</p>
+          </div>
+        </div>
+        <div role="status" aria-atomic="true">
+          {#if message}<p class="line">{message}</p>{/if}
+        </div>
+        {#if outcome === "notFound" && row.kind === "command"}
+          <button
+            type="button"
+            aria-label={S.mcpChooseLabel(name)}
+            aria-disabled={!!action}
+            onclick={() => actions.connect(row, true)}>{S.mcpChoose()}</button
+          >
+        {:else if outcome === "failed" && row.kind === "command"}
+          <p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>
+          <button
+            type="button"
+            aria-label={S.mcpReplaceLabel(name)}
+            aria-describedby={"replace-" + row.id}
+            aria-disabled={!!action}
+            onclick={() => actions.connect(row, false, true)}>{S.mcpReplace()}</button
+          >
+        {:else if row.kind === "prompt" && row.entry && outcome}
+          <button
+            type="button"
+            aria-label={S.mcpCopyEntryLabel(name)}
+            aria-disabled={!!action}
+            onclick={() => actions.copy(row, true)}>{S.mcpCopyEntry()}</button
+          >
+        {/if}
+      </li>
+    {/each}
+  </ul>
 {/if}
 
 <style>
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  label input {
+    flex: none;
+  }
   .access-status {
-    font-weight: 600;
-  }
-  .apps {
-    list-style: none;
-    margin: 8px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  /* Named in Body Strong, as People is. */
-  .name {
-    flex: 1 1 auto;
-    font-weight: 600;
-  }
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 4px 0 0;
+    display: block;
+    font-weight: 400;
     color: var(--delia-muted);
+  }
+  p { margin: 0 0 4px; }
+  #mcp-revoke, .line { color: var(--delia-muted); }
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin: 14px 0 8px;
+  }
+  .heading h2, .heading p { margin: 0; }
+  .apps { list-style: none; margin: 0; padding: 0; }
+  li { padding: 8px 0; border-top: 1px solid var(--stroke-divider); }
+  li:last-child { padding-bottom: 0; }
+  .row, .actions, .name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+  }
+  .name { flex: 1 1 auto; font-weight: 600; }
+  .detected { font-weight: 400; color: var(--delia-muted); }
+  .line { margin-top: 6px; }
+  @media (max-height: 500px) {
+    .heading { margin: 8px 0 4px; }
+    .heading h2 { font: inherit; font-weight: 600; }
   }
 </style>

@@ -1,39 +1,37 @@
 // Spec: docs/specs/mcp.md
-// Settings › AI apps (R1): one switch, "Let AI apps read my calls", with what it does; then, on or off, that an app can
-// send what it reads to its own provider, and one row per AI app, found ones first: its name, Connect (none for Claude,
-// which is set up by Copy and its steps), Copy, and under it one line, or one card with one button. Every control names
-// its app for VoiceOver. A Delia that runs from a disk image, or from where macOS moved it, shows one card instead.
+// One switch and its consequences before any setup actions. Rows distinguish a detected app from a
+// completed setup. A command can replace an existing entry only on a separate click after a failed add.
 
 import SwiftUI
 
 struct AiAppsSection: View {
     static let id = "ai-apps"
     let apps: AiApps
-    /// Where the switch's save runs, so Quit waits for it; Connect, Choose… and Copy save theirs there too.
     let work: SettingsWork
     var body: some View {
         Section(S.mcpHeading()) {
-            Text(S.mcpAssistantsIntro()).fixedSize(horizontal: false, vertical: true)
-            Text(S.mcpSeparateSummaryEngine()).fixedSize(horizontal: false, vertical: true)
-            Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff())
-                .font(.callout).fontWeight(.medium)
-            Text(S.mcpReadOnlyScope()).fixedSize(horizontal: false, vertical: true)
-            Text(S.mcpRevokeDetail()).fixedSize(horizontal: false, vertical: true)
-            // Saved before it is taken; while settings take no change, it shows what the helper reads and is disabled.
-            Explained(S.mcpDetailMac()) {
+            VStack(alignment: .leading, spacing: 5) {
                 Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
-                    .disabled(!apps.canChange)
+                    .disabled(!apps.canChange || apps.switchingOff || (!apps.on && !apps.helperReady))
+                Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff()).font(.callout).fontWeight(.medium)
+                if apps.notSaved { Text(S.mcpNotSaved()) }
+                Text(S.mcpAssistantsIntro())
+                Text(S.mcpSeparateSummaryEngine()).foregroundStyle(.secondary)
+                Text(S.mcpReadOnlyScope())
+                Text(S.mcpProvider())
+                Text(S.mcpRevokeDetail()).foregroundStyle(.secondary)
+                if !apps.on && !apps.mustMove && apps.helperReady {
+                    Text(S.mcpSetupEnablesAccess()).fontWeight(.medium)
+                }
             }
-            if apps.notSaved { Text(S.mcpNotSaved()).fixedSize(horizontal: false, vertical: true) }
-            Text(S.mcpProvider()).fixedSize(horizontal: false, vertical: true)
-            if !apps.on && !apps.mustMove {
-                Text(S.mcpSetupEnablesAccess()).fixedSize(horizontal: false, vertical: true)
-            }
+            .font(.callout).fixedSize(horizontal: false, vertical: true)
             if apps.mustMove {
                 Text(S.mcpMoveFirst()).fixedSize(horizontal: false, vertical: true)
                 Button(S.mcpShowInFinder()) { apps.revealApp() }
+            } else if !apps.helperReady {
+                Text(S.mcpHelperMissing()).fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(apps.rows, id: \.id) { AiAppRow(apps: apps, client: $0, work: work) }
+                ForEach(apps.rows, id: \.id) { AiAppRow(apps: apps, client: $0) }
             }
         }
         .onAppear { apps.refresh() }
@@ -43,47 +41,70 @@ struct AiAppsSection: View {
 private struct AiAppRow: View {
     let apps: AiApps
     let client: AiClient
-    let work: SettingsWork
+    private var name: String { aiAppName(client.id) }
+    private var outcome: AiAppOutcome? { apps.outcomes[client.id] }
+    private var running: Bool { apps.running.contains(client.id) }
+    private var message: String? {
+        if running { return apps.copying.contains(client.id) ? S.mcpCopying(name) : S.mcpConnecting(name) }
+        switch outcome {
+        case .added: return S.mcpAdded(name)
+        case .finishIn: return client.kind == .prompt ? S.mcpSendIn(name) : S.mcpFinishIn(name)
+        case .failed: return S.mcpFailed(name)
+        case .removed: return S.mcpRemoved(name)
+        case .slow: return S.mcpSlow(name)
+        case .notFound: return S.mcpNotFound(name)
+        case .copied:
+            if client.kind == .prompt { return S.mcpPasteChat(name) }
+            return client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal()
+        case .copiedEntry: return S.mcpManual()
+        case .copyFailed: return S.mcpCopyFailed(name)
+        case nil: return nil
+        }
+    }
     var body: some View {
-        let name = aiAppName(client.id), outcome = apps.outcomes[client.id], running = apps.running.contains(client.id)
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(name).frame(maxWidth: .infinity, alignment: .leading)
-                if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                // A Connect runs until the app answers or its time limit; Quit waits for its switch's save, never for the app.
-                if client.kind != .copy {
-                    Button(S.mcpConnect()) { apps.connect(client.id) }
-                        .disabled(running).accessibilityLabel(S.mcpConnectLabel(name))
-                }
-                Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
-                    .accessibilityLabel(S.mcpCopyLabel(name))
+            ViewThatFits(in: .horizontal) {
+                HStack { title; Spacer(); actions }
+                VStack(alignment: .leading, spacing: 6) { title; actions }
             }
-            switch outcome {
-            case .added?: line(S.mcpAdded(name))
-            case .finishIn?: line(S.mcpFinishIn(name))
-            case .failed?: line(S.mcpFailed(name))
-            case .slow?: line(S.mcpSlow(name))
-            case .notFound?:
-                line(S.mcpNotFound(name))
-                if client.kind == .command {
+            if let message { line(message) }
+            if !running {
+                if outcome == .notFound && client.kind == .command {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
-                        .disabled(running).accessibilityLabel(S.mcpChooseLabel(name))
+                        .accessibilityLabel(S.mcpChooseLabel(name))
                 }
-            case .copied?:
-                if client.kind == .copy {
-                    // Claude's own steps, one sentence each.
-                    ForEach(Array([S.mcpClaudeStep1(), S.mcpClaudeStep2(), S.mcpClaudeStep3(), S.mcpClaudeStep4()].enumerated()), id: \.offset) { step in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(step.offset + 1).").monospacedDigit()
-                            line(step.element)
-                        }
-                    }
-                } else {
-                    line(client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal())
+                if outcome == .failed && client.before != nil {
+                    line(S.mcpReplaceWarning())
+                    Button(S.mcpReplace(), role: .destructive) { apps.connect(client.id, replace: true) }
+                        .accessibilityLabel(S.mcpReplaceLabel(name))
                 }
-            case nil: EmptyView()
+                if client.kind == .prompt && outcome != nil {
+                    Button(S.mcpCopyEntry()) { apps.copySetup(client.id, entry: true) }
+                        .accessibilityLabel(S.mcpCopyEntryLabel(name))
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(apps.switchingOff)
+        .onChange(of: message) { _, text in
+            if let text { apps.announce(text) }
+        }
+    }
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name)
+            if apps.found.contains(client.id) { Text(S.mcpDetected()).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+    private var actions: some View {
+        HStack {
+            if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
+            Button(S.mcpConnect()) { apps.connect(client.id) }
+                .accessibilityLabel(S.mcpConnectLabel(name))
+            Button(outcome == .copied ? S.mcpCopied() : S.mcpCopy()) { apps.copySetup(client.id) }
+                .accessibilityLabel(S.mcpCopyLabel(name))
+        }
+        .disabled(running)
     }
     private func line(_ text: String) -> some View { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true) }
 }

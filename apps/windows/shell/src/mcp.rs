@@ -15,7 +15,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
 #[cfg(windows)]
@@ -49,6 +49,8 @@ enum Kind {
     /// A request to the app's own assistant, which its link opens ready to send: the assistant adds Delia.
     Prompt,
     Copy,
+    /// The host runs this command. A packaged Linux app only gives the user the text.
+    Terminal,
 }
 
 /// How a link carries its payload.
@@ -67,7 +69,7 @@ struct Client {
     /// A command app's program, found by its name with one of `extensions`.
     #[serde(default)]
     program: Option<String>,
-    /// Run first, its outcome ignored: it removes Delia's own entry, so connecting again replaces it.
+    /// Remove Delia's own entry, only at a separate Replace click.
     #[serde(default)]
     before: Vec<String>,
     #[serde(default)]
@@ -141,7 +143,7 @@ fn launcher_setup(setup: &mut Setup, args: &[String]) {
     for client in &mut setup.clients {
         if client.kind == Kind::Command {
             client.copy = client.copy.replace("\"{0}\"", &format!("{{0}} {text}"));
-            client.kind = Kind::Copy;
+            client.kind = Kind::Terminal;
         } else {
             let value = format!("{{0}}, \"args\": {json}");
             client.copy = client.copy.replace("{0}", &value);
@@ -161,6 +163,8 @@ pub struct Row {
     kind: Kind,
     found: bool,
     copy: String,
+    /// A prompt can also be installed by hand without using an assistant.
+    entry: Option<String>,
 }
 
 /// The switch and the rows.
@@ -168,6 +172,7 @@ pub struct Row {
 #[serde(rename_all = "camelCase")]
 pub struct McpView {
     on: bool,
+    helper_ready: bool,
     rows: Vec<Row>,
 }
 
@@ -179,6 +184,8 @@ pub enum Connected {
     Added,
     /// The app's command ended with another status, or could not start.
     Failed,
+    /// Replace removed the old entry but the app did not confirm the new one.
+    Removed,
     /// The app's command did not end within `commandSeconds`.
     Slow,
     /// The app's install link opened; the user finishes there.
@@ -199,29 +206,40 @@ pub fn mcp_get(state: tauri::State<NotesState>) -> Result<McpView, String> {
 /// R1: the switch, saved first and only then taken, so a choice that cannot be saved changes nothing (recording
 /// R28). The server reads it at its next tool call.
 #[tauri::command(async)]
-pub fn mcp_set(state: tauri::State<NotesState>, on: bool) -> Result<McpView, String> {
-    save_switch(&state, on)?;
-    view(on)
+pub fn mcp_set(state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
+    if on {
+        checked_helper()?;
+    } else {
+        Running::cancel_pending();
+    }
+    save_switch(&state, on)
 }
 
-/// R1: Connect, or with `choose` Choose…, once the window turned the switch on: a command app's program, found or
-/// chosen, runs `before` and then its `arguments`; a link app's link opens. One Connect at a time for each app, also
-/// across Settings pages and windows: a click while one runs is a cancel.
+/// R1: Connect adds an entry or opens a link. Only Replace may remove an entry. A picker opened
+/// before access was turned off cannot connect an app later, even if access has since returned.
 #[tauri::command]
-pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Connected, String> {
+pub async fn mcp_connect(
+    app: AppHandle,
+    id: String,
+    choose: bool,
+    replace: bool,
+) -> Result<Connected, String> {
     let client = SETUP
         .clients
         .iter()
-        .find(|client| client.id == id && client.kind != Kind::Copy)
+        .find(|client| client.id == id && !matches!(client.kind, Kind::Copy | Kind::Terminal))
         .ok_or_else(|| s::error_unexpected(&id))?;
-    let Some(_running) = Running::start(&client.id) else {
+    let Some(running) = Running::start(&client.id) else {
         return Ok(Connected::Cancelled);
     };
-    let helper = helper()?;
+    if !mcp_server_on(app.state::<NotesState>().data_dir.root()) {
+        return Ok(Connected::Cancelled);
+    }
+    let helper = checked_helper()?;
     match client.kind {
         Kind::Link | Kind::Prompt => {
             let link = link(client, &helper).ok_or_else(|| s::error_unexpected(&id))?;
-            Ok(match open_on_main(&app, link) {
+            Ok(match open_on_main(&app, link, running) {
                 Ok(()) => Connected::Opened,
                 Err(_) => Connected::NotFound,
             })
@@ -243,7 +261,7 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
                 }
             } else {
                 let name = client.program.clone().unwrap_or_default();
-                match find_program(&name, &search_folders(), &SETUP.extensions, Path::is_file) {
+                match find_program(&name, &search_folders(), &SETUP.extensions, is_program) {
                     Some(program) => program,
                     None => return Ok(Connected::NotFound),
                 }
@@ -253,8 +271,17 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
                 filled(&client.arguments, &helper),
             );
             tauri::async_runtime::spawn_blocking(move || {
-                let _ = run(&program, &before);
-                run(&program, &arguments)
+                add_entry(&before, &arguments, replace, |words| {
+                    if !running.active()
+                        || !mcp_server_on(app.state::<NotesState>().data_dir.root())
+                    {
+                        return Connected::Cancelled;
+                    }
+                    if !helper_ready(&helper) {
+                        return Connected::Failed;
+                    }
+                    run(&program, words)
+                })
             })
             .await
             .map_err(|e| e.to_string())
@@ -262,9 +289,27 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
     }
 }
 
+fn add_entry(
+    before: &[String],
+    arguments: &[String],
+    replace: bool,
+    mut execute: impl FnMut(&[String]) -> Connected,
+) -> Connected {
+    if !replace || before.is_empty() {
+        return execute(arguments);
+    }
+    match execute(before) {
+        Connected::Added => match execute(arguments) {
+            Connected::Added => Connected::Added,
+            _ => Connected::Removed,
+        },
+        other => other,
+    }
+}
+
 /// The apps whose Connect runs now, kept by the shell, so neither a Settings page made again nor another window starts
 /// a second one beside it.
-static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static RUNNING: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 
 /// An app's place in `RUNNING`, given back when its Connect ends, however it ends.
 struct Running(String);
@@ -272,22 +317,42 @@ struct Running(String);
 impl Running {
     fn start(id: &str) -> Option<Running> {
         let mut running = RUNNING.lock().unwrap();
-        if running.iter().any(|other| other == id) {
+        if running.iter().any(|(other, _)| other == id) {
             return None;
         }
-        running.push(id.to_string());
+        running.push((id.to_string(), true));
         Some(Running(id.to_string()))
+    }
+
+    fn cancel_pending() {
+        for (_, active) in RUNNING.lock().unwrap().iter_mut() {
+            *active = false;
+        }
+    }
+
+    fn active(&self) -> bool {
+        RUNNING
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(id, active)| id == &self.0 && *active)
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        RUNNING.lock().unwrap().retain(|other| other != &self.0);
+        RUNNING
+            .lock()
+            .unwrap()
+            .retain(|(other, _)| other != &self.0);
     }
 }
 
 fn save_switch(state: &NotesState, on: bool) -> Result<(), String> {
     let mut settings = state.settings.lock().unwrap();
+    if on && settings.mcp_server && mcp_server_on(state.data_dir.root()) {
+        return Ok(());
+    }
     let mut changed = settings.clone();
     changed.mcp_server = on;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
@@ -295,7 +360,25 @@ fn save_switch(state: &NotesState, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The full path of `delia-mcp.exe` beside the running `delia.exe`.
+/// The bundled executable must exist even if the host uses a different launcher.
+fn helper_ready(command: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::system::flatpak() || crate::system::appimage().is_some() {
+        return (crate::system::flatpak() || is_program(command))
+            && bundled_helper().is_ok_and(|file| is_program(&file));
+    }
+    is_program(command)
+}
+
+fn checked_helper() -> Result<PathBuf, String> {
+    let command = helper()?;
+    if helper_ready(&command) {
+        Ok(command)
+    } else {
+        Err(s::mcp_helper_missing())
+    }
+}
+
 fn helper() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
     if crate::system::flatpak() {
@@ -305,6 +388,10 @@ fn helper() -> Result<PathBuf, String> {
     if let Some(launcher) = crate::system::appimage() {
         return Ok(launcher);
     }
+    bundled_helper()
+}
+
+fn bundled_helper() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| s::error_unexpected(&e.to_string()))?;
     #[cfg(windows)]
     let name = SETUP.exe.clone();
@@ -323,8 +410,8 @@ fn view(on: bool) -> Result<McpView, String> {
     let helper = helper()?;
     let folders = search_folders();
     let found = |client: &Client| match client.kind {
-        Kind::Command => client.program.as_deref().is_some_and(|program| {
-            find_program(program, &folders, &SETUP.extensions, Path::is_file).is_some()
+        Kind::Command | Kind::Terminal => client.program.as_deref().is_some_and(|program| {
+            find_program(program, &folders, &SETUP.extensions, is_program).is_some()
         }),
         Kind::Link | Kind::Prompt | Kind::Copy => client.scheme.as_deref().is_some_and(registered),
     };
@@ -336,10 +423,12 @@ fn view(on: bool) -> Result<McpView, String> {
             kind: client.kind,
             found: found(client),
             copy: setup_text(client, &helper),
+            entry: (client.kind == Kind::Prompt).then(|| copy_text(client, &helper)),
         })
         .collect();
     Ok(McpView {
         on,
+        helper_ready: helper_ready(&helper),
         rows: found_first(rows),
     })
 }
@@ -371,18 +460,20 @@ fn json_path(helper: &Path) -> String {
 /// R1: `copy` with `{0}` the helper's path: as written, inside the command's own quotes, for a command; as a JSON
 /// string in an entry for an app's settings.
 fn copy_text(client: &Client, helper: &Path) -> String {
-    // A portable launcher's path can contain shell metacharacters. Copied command rows
-    // retain `program`, unlike JSON rows; quote those paths for the POSIX shell, not JSON.
+    // Linux terminal commands need POSIX quoting, including native installs with spaces or quotes in their path.
     #[cfg(target_os = "linux")]
-    if client.kind == Kind::Copy && client.program.is_some() {
+    if matches!(client.kind, Kind::Command | Kind::Terminal) {
         let quoted = format!(
             "'{}'",
             helper.display().to_string().replace('\'', "'\"'\"'")
         );
-        return client.copy.replace("{0}", &quoted);
+        return client
+            .copy
+            .replace("\"{0}\"", "{0}")
+            .replace("{0}", &quoted);
     }
     let path = match client.kind {
-        Kind::Command => helper.display().to_string(),
+        Kind::Command | Kind::Terminal => helper.display().to_string(),
         Kind::Link | Kind::Prompt | Kind::Copy => json_path(helper),
     };
     client.copy.replace("{0}", &path)
@@ -547,7 +638,19 @@ fn registered(scheme: &str) -> bool {
     )
 }
 
-/// R1: the first `<folder>\<program>.<extension>` that `exists`, folder by folder, each extension in order.
+#[cfg(windows)]
+fn is_program(path: &Path) -> bool {
+    path.is_file()
+}
+
+#[cfg(target_os = "linux")]
+fn is_program(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+/// R1: the first matching program, folder by folder, each extension in order.
 fn find_program(
     program: &str,
     folders: &[PathBuf],
@@ -635,10 +738,12 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
 }
 
 /// R1: opens a link app's link from the main thread, whose COM the shell call may need; an error when nothing opens it.
-fn open_on_main(app: &AppHandle, link: String) -> Result<(), String> {
+fn open_on_main(app: &AppHandle, link: String, running: Running) -> Result<(), String> {
     let (sender, opened) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
-        let _ = sender.send(crate::system::open_uri(&link));
+        if running.active() {
+            let _ = sender.send(crate::system::open_uri(&link));
+        }
     })
     .map_err(|e| e.to_string())?;
     opened.recv().map_err(|e| e.to_string())?
@@ -709,6 +814,18 @@ mod tests {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
 
+    // spec: mcp R1
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_native_command_has_one_literal_helper_path() {
+        let helper = Path::new("/home/Théo's $files/Delia/delia-mcp");
+        let client = SETUP.clients.iter().find(|c| c.id == "codex").unwrap();
+        assert_eq!(
+            copy_text(client, helper),
+            "codex mcp add delia -- '/home/Théo'\"'\"'s $files/Delia/delia-mcp'"
+        );
+    }
+
     // spec: mcp R1. AppImage mounts disappear; setup must invoke its persistent launcher.
     #[cfg(target_os = "linux")]
     #[test]
@@ -725,6 +842,7 @@ mod tests {
             assert!(text.contains("--mcp"));
             assert_ne!(client.kind, Kind::Command);
             if client.program.is_some() {
+                assert_eq!(client.kind, Kind::Terminal);
                 assert!(text.contains("'/home/Test $user'\"'\"'s/Delia.AppImage'"));
             } else {
                 let value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -753,6 +871,9 @@ mod tests {
             assert!(text.contains("--command=delia-mcp"));
             assert!(text.contains("cloud.lazarev.delia"));
             assert_ne!(client.kind, Kind::Command);
+            if client.program.is_some() {
+                assert_eq!(client.kind, Kind::Terminal);
+            }
             if let Some(payload) = &client.payload {
                 let payload = payload.replace("{0}", "\"flatpak\"");
                 let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
@@ -816,7 +937,7 @@ mod tests {
         for client in &SETUP.clients {
             assert!(client.copy.contains("{0}"), "{}", client.id);
             match client.kind {
-                Kind::Command => {
+                Kind::Command | Kind::Terminal => {
                     assert!(client.program.is_some(), "{}", client.id);
                     assert!(client.arguments.iter().any(|a| a == "{0}"), "{}", client.id);
                 }
@@ -853,10 +974,15 @@ mod tests {
         assert_eq!(fixture.texts.len(), SETUP.clients.len());
         for (text, client) in fixture.texts.iter().zip(&SETUP.clients) {
             assert_eq!(text.id, client.id);
-            assert_eq!(copy_text(client, &fixture.helper), text.copy, "{}", text.id);
+            let expected = if cfg!(target_os = "linux") && client.kind == Kind::Command {
+                text.copy.replace('"', "'")
+            } else {
+                text.copy.clone()
+            };
+            assert_eq!(copy_text(client, &fixture.helper), expected, "{}", text.id);
             assert_eq!(
                 s::each(|| setup_text(client, &fixture.helper))[0],
-                *text.text.as_ref().unwrap_or(&text.copy),
+                *text.text.as_ref().unwrap_or(&expected),
                 "{}",
                 text.id
             );
@@ -927,6 +1053,7 @@ mod tests {
             kind: Kind::Command,
             found,
             copy: String::new(),
+            entry: None,
         };
         let order: Vec<String> = found_first(vec![
             row("a", false),
@@ -949,7 +1076,51 @@ mod tests {
             "a second one while it runs"
         );
         assert!(Running::start("test-other").is_some(), "another app's");
+        assert!(first.active());
+        Running::cancel_pending();
+        assert!(
+            !first.active(),
+            "turning access off cancels pending pickers"
+        );
         drop(first);
-        assert!(Running::start("test-app").is_some(), "once it ended");
+        assert!(
+            Running::start("test-app").unwrap().active(),
+            "a new click can start once it ended"
+        );
+    }
+
+    // spec: mcp R1
+    #[test]
+    fn connect_never_removes_an_entry_and_only_an_explicit_replacement_can_remove_one() {
+        use super::Connected::{Added, Failed, Slow};
+        let remove = ["remove".to_string()];
+        let add = ["add".to_string()];
+        for (replace, first, expected, calls) in [
+            (false, Failed, Failed, vec!["add"]),
+            (false, Slow, Slow, vec!["add"]),
+            (false, Added, Added, vec!["add"]),
+            (true, Failed, Failed, vec!["remove"]),
+            (true, Slow, Slow, vec!["remove"]),
+            (true, Added, Added, vec!["remove", "add"]),
+        ] {
+            let mut seen = Vec::new();
+            let mut result = Some(first);
+            let answer = super::add_entry(&remove, &add, replace, |args| {
+                seen.push(args[0].clone());
+                result.take().unwrap_or(Added)
+            });
+            assert_eq!(seen, calls);
+            assert_eq!(answer, expected);
+        }
+    }
+
+    // spec: mcp R1
+    #[test]
+    fn a_rejected_replacement_does_not_claim_the_old_entry_is_still_there() {
+        use super::Connected::{Added, Failed, Removed};
+        let outcome = super::add_entry(&["remove".into()], &["add".into()], true, |args| {
+            if args[0] == "remove" { Added } else { Failed }
+        });
+        assert_eq!(outcome, Removed);
     }
 }
