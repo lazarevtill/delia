@@ -218,5 +218,6 @@
   .brief {
     display: block;
     padding: 8px 0 12px 16px;
+    overflow-wrap: anywhere;
   }
 </style>

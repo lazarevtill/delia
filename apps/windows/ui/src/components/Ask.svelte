@@ -340,6 +340,8 @@
 <style>
   .ask {
     margin: 24px 0;
+    /* The plan and an uncited answer both name every call, including unbroken titles. */
+    overflow-wrap: anywhere;
   }
   .heading {
     margin: 0 0 8px;
