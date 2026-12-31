@@ -47,21 +47,8 @@ for (const [name, value] of Object.entries(required)) {
   }
 }
 
-// WebView2 creates DevToolsActivePort before the page. Wait for the embedded app,
-// never the blank startup page or another target on the debugging port.
-const timeout = 10_000;
-const poll = () => new Promise((resolve) => setTimeout(resolve, 250));
-async function appPage() {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    const targets = await fetch(`http://127.0.0.1:${port}/json/list`, { redirect: "error" }).then((r) => r.json());
-    const page = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl &&
-      /^https?:\/\/tauri\.localhost\//.test(t.url));
-    if (page) return page;
-    await poll();
-  }
-}
-const page = await appPage();
+const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+const page = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
 if (!page) {
   console.error("no page target on the DevTools port");
   process.exit(1);
@@ -93,13 +80,13 @@ function send(method, params = {}) {
 
 /** Evaluates `expression` in the page until it is true, for up to 10 s; else prints `missing` and exits. */
 async function until(expression, missing) {
-  const deadline = Date.now() + timeout;
+  const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const found = await send("Runtime.evaluate", { expression, returnByValue: true });
     if (found.result.result.value) {
       return;
     }
-    await poll();
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   console.error(missing);
   process.exit(1);

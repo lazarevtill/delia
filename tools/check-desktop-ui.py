@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
@@ -52,20 +51,9 @@ def binaries(windows):
     return (APP / "target" if windows else ROOT / "_prive/linux/target") / "debug"
 
 
-def webview2(app, data, port):
-    def started():
-        with socket.socket() as client:
-            client.settimeout(1)
-            return client.connect_ex(("127.0.0.1", port)) == 0
-
-    try:
-        wait(app, started, "WebView2")
-    except RuntimeError:
-        for name in ("delia.log", "notes", "EBWebView", "EBWebView/Default"):
-            print(f"Created {name}: {(data / name).exists()}")
-        raise
-    subprocess.run(["node", "scripts/ui-check.mjs", "--port", str(port), "--assistants", "--first-run",
-                    "--shot", data / "assistants.png"], cwd=APP, check=True, timeout=90)
+def webview2(app):
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", APP / "scripts/check-assistants.ps1",
+                    "-AppProcessId", str(app.pid)], check=True, timeout=190)
 
 
 def webkitgtk(app):
@@ -146,10 +134,7 @@ def main():
         data = prepare(home)
         env = os.environ.copy()
         if windows:
-            with socket.socket() as listener:
-                listener.bind(("127.0.0.1", 0))
-                port = listener.getsockname()[1]
-            env.update(LOCALAPPDATA=folder, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}")
+            env.update(LOCALAPPDATA=folder, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--force-renderer-accessibility")
         else:
             env.update(HOME=folder, XDG_DATA_HOME=folder, XDG_CONFIG_HOME=str(home / "config"),
                        XDG_CACHE_HOME=str(home / "cache"), GDK_BACKEND="x11", WEBKIT_DISABLE_DMABUF_RENDERER="1",
@@ -157,7 +142,7 @@ def main():
         with subprocess.Popen([debug / ("delia" + suffix)], env=env) as app:
             try:
                 if windows:
-                    webview2(app, data, port)
+                    webview2(app)
                 else:
                     webkitgtk(app)
                 verify(data)

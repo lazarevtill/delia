@@ -48,9 +48,9 @@ The Windows and Linux workflows launch the built desktop app on disposable hoste
 remain pending. It skips both audio probes and the model steps, disables meeting detection and notifications,
 marks login registration complete and sets the removal marker for the local writing model.
 
-The Windows check gives the test WebView2 profile an ephemeral port and runs `apps/windows/scripts/ui-check.mjs`.
+The Windows check reads the WebView2 accessibility tree with UI Automation in `apps/windows/scripts/check-assistants.ps1`.
 The Linux check uses an isolated Xvfb display and D-Bus session. It reads the WebKitGTK accessibility tree through
-AT-SPI and activates only links. Both require the invitation, access off, a working Other apps option and the
+AT-SPI. Both checks activate only navigation links and require the invitation, access off, a working Other apps option and the
 same result through Settings. Both check the saved setting, too. Neither sends keyboard or mouse input, connects an
 assistant or uploads a screenshot. These checks leave real devices, screen readers and installed packages to the
 platform checks.
