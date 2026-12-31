@@ -137,7 +137,7 @@ def webkitgtk(app, step):
             error = label("mcp.copy-failed").replace("{0}", label("mcp.app.other"))
             if has_text(items, error):
                 raise RuntimeError("WebKitGTK refused the setup copy")
-            return has_text(items, label("mcp.paste-other"))
+            return has_text(items, label("mcp.copied") + ". " + label("mcp.paste-other"))
 
         button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
         if not button.get_action_iface().do_action(0):

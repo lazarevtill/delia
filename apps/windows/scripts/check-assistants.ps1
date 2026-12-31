@@ -68,7 +68,7 @@ function Confirm-DeliaAccessOff {
 if ($Step -eq 'copy') {
     $button = Wait-DeliaControl $other
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
-    $null = Wait-DeliaControl $catalog.'mcp.paste-other'.en
+    $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-other'.en)
     return
 }
 if ($Step -eq 'revoke') {
