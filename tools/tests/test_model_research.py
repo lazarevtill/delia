@@ -20,6 +20,48 @@ def measured(passed, total, start=1):
 
 
 class ModelResearch(unittest.TestCase):
+    # spec: summary R2 R15. Repeated evidence is not another task, and only spoken promises carry a time.
+    def test_commitments_require_two_distinct_assignments_even_for_one_speaker(self):
+        rows = list(bench.requests({}, "commitments"))
+        self.assertEqual(len(rows), 18)
+        for lang in ("en", "ru", "es"):
+            group = [(c, u) for c, task, _, u in rows if c["language"] == lang and task == "actions"]
+            self.assertEqual({c["scenario"] for c, _ in group},
+                             {"proposal", "completed", "withdrawn", "repeated", "same-owner", "complementary"})
+            for case, user in group:
+                self.assertIn(case["myNotes"], user)
+                if not case["tasks"]:
+                    good = {"en": "No tasks were agreed.", "ru": "Задач нет.", "es": "No hay tareas."}[lang]
+                    self.assertFalse(bench.misses(case, "actions", good, "stop"))
+                    self.assertTrue(bench.misses(case, "actions", "- [ ] " + case["myNotes"], "stop"))
+        cases = {c["scenario"]: c for c, _, _, _ in rows if c["language"] == "en"}
+
+        def wrong(scenario, answer):
+            return bench.misses(cases[scenario], "actions", answer, "stop")
+
+        spoken = "- [ ] Rowan will print the map by Wednesday (17:42)"
+        typed = "- [ ] Rowan will buy gloves on Friday"
+        other = "- [ ] Mira will label the pots on Tuesday"
+        self.assertFalse(wrong("repeated", spoken))
+        self.assertTrue(wrong("repeated", spoken + "\n" + spoken))
+        self.assertFalse(wrong("same-owner", typed + "\n" + spoken))
+        self.assertTrue(wrong("same-owner", typed + " (17:42)\n" + spoken))
+        self.assertTrue(wrong("same-owner", spoken))
+        self.assertFalse(wrong("complementary", spoken + "\n" + other))
+        self.assertTrue(wrong("complementary", spoken + "\n" + typed))
+
+    # spec: summary R2 R15. The meeting's recipient must not silently turn into the reader.
+    def test_tasks_name_the_recipient_when_the_summary_names_them(self):
+        cases = {c["language"]: c for c, task, _, _ in bench.requests({}, "followups")
+                 if c["scenario"] == "undated" and task == "actions"}
+        for lang, answer, name, pronoun in (
+            ("en", "- [ ] Ari will send Bea the poster (2:08)", "Bea", "you"),
+            ("ru", "- [ ] Вадим пришлёт Марине схему входа (1:49)", "Марине", "тебе"),
+            ("es", "- [ ] Juan enviará la lista a Inés (2:41)", "a Inés", "a ti"),
+        ):
+            self.assertFalse(bench.misses(cases[lang], "actions", answer, "stop"))
+            self.assertTrue(bench.misses(cases[lang], "actions", answer.replace(name, pronoun), "stop"))
+
     # spec: summary R2 R15, ask R8
     def test_previous_replays_the_old_instructions_on_exactly_the_same_content(self):
         shipped = list(bench.requests({}, "all"))
@@ -142,7 +184,7 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 87)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 105)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
 
     # spec: summary R2 R15
@@ -261,6 +303,19 @@ class ModelResearch(unittest.TestCase):
         self.assertFalse(bench.misses(cases["en", "es", "declined"], "actions", "No hay tareas.", "stop"))
         self.assertTrue(bench.misses(cases["es", "ru", "declined"], "actions", "No hay tareas.", "stop"))
 
+    # spec: summary R2 R15. Reviewing does not imply changing. A Tuesday deadline still permits Tuesday.
+    def test_translating_the_day_keeps_the_action_and_the_deadline(self):
+        cases = {(c["spoken"], c["language"]): c for c, *_ in bench.requests({}, "languages")
+                 if c["scenario"] == "reassigned"}
+        for pair, correct, wrong in (
+            (("es", "en"), "Lucas will review the calendar by Thursday (1:05:38)",
+             "Lucas will revise the calendar by Thursday (1:05:38)"),
+            (("en", "es"), "Kit revisará el mapa para el martes (1:03:09)",
+             "Kit revisará el mapa antes del martes (1:03:09)"),
+        ):
+            self.assertFalse(bench.misses(cases[pair], "actions", "- [ ] " + correct, "stop"))
+            self.assertTrue(bench.misses(cases[pair], "actions", "- [ ] " + wrong, "stop"))
+
     # spec: ask R8
     def test_answers_must_cite_the_right_call_and_quote_the_right_time(self):
         case = next(case for case, task, _, user in bench.requests({}, "questions")
@@ -345,8 +400,8 @@ class ModelResearch(unittest.TestCase):
         for bad in (item.replace("Tuesday", "Monday"), item + " and Jo", item + "\n" + item,
                     item.replace("1:03:09", "3:09"), item + " (1:02:03)"):
             self.assertTrue(check("reassigned", bad), bad)
-        self.assertFalse(check("undated", "- [ ] Ari sends the poster (2:08)"))
-        self.assertTrue(check("undated", "- [ ] Ari sends the poster by Friday (2:08)"))
+        self.assertFalse(check("undated", "- [ ] Ari sends Bea the poster (2:08)"))
+        self.assertTrue(check("undated", "- [ ] Ari sends Bea the poster by Friday (2:08)"))
 
     # spec: summary R2 R28 R30, ask R8
     def test_trial_set_covers_all_languages_and_the_actual_prompts(self):

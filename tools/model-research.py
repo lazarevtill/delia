@@ -172,6 +172,25 @@ def written_cases():
             yield dict(case, myNotes=note, people=[], lines=[], summary="", scenario="observation")
 
 
+def commitments():
+    """Check the final state of a promise and combine sources without giving written tasks a time."""
+    none = {c["language"]: c for c in STUDY["followups"] if c["scenario"] == "declined"}
+    for c in STUDY["commitments"]:
+        header = {key: c[key] for key in ("language", "title", "people")}
+        declined = none[c["language"]]
+        for name in ("proposal", "completed", "withdrawn"):
+            yield dict(header, scenario=name, myNotes=c[name], summary="", lines=[], tasks=[],
+                       expect=declined["expect"], reject=declined["reject"])
+        # One assignment can occur in several sources. One person can also accept several assignments.
+        for name, text, summary, extra in (
+            ("repeated", c["repeat"], c["repeat"], []),
+            ("same-owner", c["second"], "", [c["secondTask"]]),
+            ("complementary", c["repeat"] + "\n" + c["another"], c["repeat"], [c["anotherTask"]]),
+        ):
+            yield dict(header, scenario=name, myNotes=text, summary=summary, lines=[c["line"]],
+                       tasks=[c["spokenTask"], *extra], expect={"actions": []}, reject={})
+
+
 def requests(profile=None, suite="standard"):
     profile = profile or {}
     ask = config("ask")
@@ -205,6 +224,9 @@ def requests(profile=None, suite="standard"):
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
     if suite in ("languages", "all"):
         for case in different_languages():
+            yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
+    if suite in ("commitments", "all"):
+        for case in commitments():
             yield from (row for row in writing_requests(case, profile) if row[1] == "actions")
 
 
@@ -278,7 +300,7 @@ def writing_problems(case, task, text):
         matching = [item for item in items if re.search(rf"\b(?:{owner})\b", item, re.I)
                     and all(re.search(word, item, re.I) for word in words)]
         if not matching:
-            yield "content: missing task, owner or deadline for " + owner
+            yield "content: missing task, owner, recipient or deadline for " + owner
         elif action["time"] is None:
             if any(re.search(r"\d+:\d\d", item) for item in matching):
                 yield "citation: time for an untimed note"
@@ -547,7 +569,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
-                                            "languages", "notes", "all"), default="standard")
+                                            "languages", "notes", "commitments", "all"), default="standard")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

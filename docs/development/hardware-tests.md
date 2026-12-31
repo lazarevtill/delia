@@ -112,15 +112,20 @@ general summary and action list instructions. Scoring rejects unsupported transc
   meeting has no tasks. The checks accept equivalent wording such as “No commitments were found” and
   “Ничего не согласовано”. Repeating the language or formatting instructions in that sentence fails the check.
   A reassigned job should give only the final owner, deadline and time, even after an hour.
-  Tasks without dates should stay undated. The report names each scenario.
+  Tasks without dates should stay undated and name the recipient identified by the saved summary.
+  The report names each scenario.
 - `languages` asks for an action list from the declines and reassignments in each of the two other languages,
   12 requests per round. Checks include the translated weekday and the absence of the old owner and deadline.
+  Known mistranslations such as changing review to revision or bringing a deadline forward also fail.
 - `notes` checks 21 task lists. Six have commitments in typed notes alone or beside a separate spoken task.
   A time from the transcript belongs only to the spoken task. The other 15 add a background fact such as
   “Costs are provisional.” on its own or alongside a call. It must never create a new task.
 - `combined` asks two questions in one message, over the same pairs in both orders, 12 requests per round.
   One needs a time and two sources. Another has just one answer and should say which information is missing.
-- `all` runs the union, 87 requests per round.
+- `commitments` checks 18 task lists. A pending question, completed work or a withdrawn promise should
+  leave no tasks. The same promise repeated in speech, typed notes and a summary should appear once, with
+  the time of the spoken commitment. Additional written tasks need a separate line even for the same owner.
+- `all` runs the union, 105 requests per round.
 
 With `--output`, the UTF-8 JSON report under `_prive` is replaced after each trial. Without it the command writes
 one report to standard output at the end. Each report includes artifact and study hashes, each reply and failed
