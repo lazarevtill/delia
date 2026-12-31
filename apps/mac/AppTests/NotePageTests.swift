@@ -544,7 +544,7 @@ import Testing
 // spec: recording R34 note R26: a restore ended because it is no longer needed, as a find's match already in view, keeps and
 // publishes the place the view is at, as a completed one does; the scroll view's report of a scroll is refused for a restore
 // whose row has not measured (the y asked an estimate) and for a y it no longer asks
-@MainActor @Test func aRestoreEndedEarlyKeepsThePlaceAndTheScrollViewsReportIsForTheYAskedLast() {
+@MainActor @Test func aRestoreEndedEarlyKeepsThePlaceAndTheScrollViewsReportIsForTheYAskedLast() throws {
     let v = TranscriptViewport()
     var published = 0
     v.settled = { published += 1 }
@@ -553,8 +553,8 @@ import Testing
     for (i, line) in lines.enumerated() where i < 6 { v.rowFrame(line.id, CGRect(x: 0, y: CGFloat(16 + i * 40), width: 300, height: 40)) }
     v.viewport(CGRect(x: 0, y: 0, width: 300, height: 100), contentHeight: 432)
     v.restore(.anchor(lineID: "l9", offset: 0), lines: lines) // no frame: an estimate asked
-    let estimate = try? #require(v.requestedY)
-    v.landed(asked: estimate ?? 0, at: 0) // the row has not measured: the report ends nothing
+    let estimate: CGFloat = try #require(v.requestedY)
+    v.landed(asked: estimate, at: 0) // the row has not measured: the report ends nothing
     #expect(v.pending != nil, "not ended by the report of an estimate")
     v.viewport(CGRect(x: 0, y: 96, width: 300, height: 100), contentHeight: 432) // the view moved meanwhile
     v.cancel()
