@@ -26,6 +26,23 @@ public struct Mark: Codable, Sendable, Equatable {
     }
 }
 
+/// A highlight follows the line with both the saved id and the saved start (marks R2, R3).
+public struct MarkTarget: Hashable, Sendable {
+    public let line: String
+    public let startMs: Int64
+    public init(_ line: String, _ startMs: Int64) { self.line = line; self.startMs = startMs }
+}
+
+extension Mark {
+    public static func byTarget(_ marks: [Mark]) -> [MarkTarget: Mark] {
+        Dictionary(marks.lazy.map { (MarkTarget($0.line, $0.startMs), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+extension NoteLine {
+    public var markTarget: MarkTarget { MarkTarget(id, startMs) }
+}
+
 /// `shared/config/marks.json`.
 public struct MarkLimits: Codable, Sendable, Equatable {
     public var maxMarks: Int

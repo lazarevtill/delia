@@ -55,29 +55,63 @@ public func markdownExport(title: String, startLocal: String, startMs: Int64, en
     out += "\n"
     if let notes = trimmedNotes(myNotes) { out += "\n## " + labels.myNotes + "\n\n" + notes + "\n" }
     if let summary = summary.flatMap(trimmedNotes) { out += "\n## " + labels.summary + "\n\n" + nested(summary) + "\n" }
-    let name = { speakerName($0, speakers) }
-    let marked = lines.compactMap { line in
-        marks.first { $0.line == line.id && $0.startMs == line.startMs }.map { mark in
-            "- **" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text + (mark.comment.map { " — " + $0 } ?? "")
-        }
-    }
-    if !marked.isEmpty { out += "\n## " + labels.highlights + "\n\n" + marked.joined(separator: "\n") + "\n" }
     if !lines.isEmpty {
-        out += "\n## " + labels.transcript + "\n\n"
-        out += lines.map { line in "**" + name(line) + "** (" + clockText(line.startMs) + "): " + line.text }.joined(separator: "\n\n")
-        out += "\n"
+        let names = speakerNames(speakers)
+        func appendLine(_ line: NoteLine) {
+            out += "**" + (names[line.speaker] ?? line.speaker) + "** (" + clockText(line.startMs) + "): "
+            out += line.text
+        }
+        if !marks.isEmpty {
+            let byTarget = Mark.byTarget(marks)
+            var first = true
+            for line in lines {
+                guard let mark = byTarget[line.markTarget] else { continue }
+                if first { out += "\n## " + labels.highlights + "\n\n"; first = false }
+                out += "- "
+                appendLine(line)
+                if let comment = mark.comment { out += " — " + comment }
+                out += "\n"
+            }
+        }
+        out += "\n## " + labels.transcript + "\n"
+        for line in lines {
+            out += "\n"
+            appendLine(line)
+            out += "\n"
+        }
     }
     return trimmedLines(out)
 }
 
-/// A line's speaker as the export names it (R4): the note's name for that speaker, else the line's speaker id.
-private func speakerName(_ line: NoteLine, _ speakers: [NoteSpeaker]) -> String {
-    speakers.first { $0.id == line.speaker }?.name ?? line.speaker
+/// The first saved name wins even for a transcript assembled in memory with duplicate ids.
+private func speakerNames(_ speakers: [NoteSpeaker]) -> [String: String] {
+    Dictionary(speakers.lazy.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 }
 
 /// `text` split at U+000A, each piece without the White_Space scalars at its end, as every line the export writes (R4).
 private func trimmedLines(_ text: String) -> String {
-    text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(trimmedEnd).joined(separator: "\n")
+    // Keep each unedited run together. A transcript with clean line ends can keep its original storage.
+    let bytes = text.utf8, scalars = text.unicodeScalars
+    var line = scalars.startIndex, pending = line, out = ""
+    while line < scalars.endIndex {
+        let end = bytes[line...].firstIndex(of: 10) ?? scalars.endIndex
+        var keep = end
+        while keep > line {
+            let before = scalars.index(before: keep)
+            guard scalars[before].properties.isWhitespace else { break }
+            keep = before
+        }
+        if keep != end {
+            if pending == scalars.startIndex { out.reserveCapacity(bytes.count) }
+            out += Substring(scalars[pending..<keep])
+            pending = end
+        }
+        if end == scalars.endIndex { break }
+        line = scalars.index(after: end)
+    }
+    if pending == scalars.startIndex { return text }
+    out += Substring(scalars[pending...])
+    return out
 }
 
 // spec: note R27
@@ -109,18 +143,23 @@ public func formattedNotes(_ notes: String) -> String {
 /// `fillers`, the filler words hidden, each line goes without them and a line left with no word goes, as in the export
 /// (fillers R2).
 public func copiedTranscript(speakers: [NoteSpeaker], lines: [NoteLine], fillers: [String]?) -> (text: String, bold: [NSRange]) {
-    var shown: [String] = [], bold: [NSRange] = [], at = 0
+    let names = speakerNames(speakers)
+    var shown = "", bold: [NSRange] = [], at = 0
+    bold.reserveCapacity(lines.count)
     for line in lines {
         let words = fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text
         if fillers != nil, words.isEmpty { continue }
         let rest = trimmedLines(" (" + clockText(line.startMs) + "): " + words)
-        // The trim never reaches back past the parenthesis, so what it keeps before `rest` is the name.
-        let whole = trimmedLines(speakerName(line, speakers) + rest)
-        bold.append(NSRange(location: at, length: whole.utf16.count - rest.utf16.count))
-        at += whole.utf16.count + 1
-        shown.append(whole)
+        let name = names[line.speaker] ?? line.speaker
+        // Only a name containing a line break can lose white space before the opening parenthesis.
+        let whole = name.utf8.contains(10) ? trimmedLines(name + rest) : name + rest
+        let count = whole.utf16.count
+        bold.append(NSRange(location: at, length: count - rest.utf16.count))
+        at += count + 1
+        if bold.count > 1 { shown += "\n" }
+        shown += whole
     }
-    return (shown.joined(separator: "\n"), bold)
+    return (shown, bold)
 }
 
 /// My notes, or a summary, from the start of their first line with text, so its indent stays, to their last text: the blank

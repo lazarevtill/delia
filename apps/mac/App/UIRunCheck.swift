@@ -1017,14 +1017,15 @@ struct UICheckConfig: Decodable {
         try await until("highlight-row") { nodes().contains { $0.label.hasPrefix(label + ",") } }
         try require(performAccessibilityAction(w, label: label, action: S.notesHighlight()), "highlight-action")
         try await until("highlight-list") {
-            runtime.marks.starred(id) == [markKey(line.id, line.startMs)] && UIRunCheckRules.shows(nodes(), S.notesHighlights())
+            runtime.marks.starred(id) == [line.markTarget: Mark(line: line.id, startMs: line.startMs, comment: nil)]
+                && UIRunCheckRules.shows(nodes(), S.notesHighlights())
         }
         try require(try await store.marks(id, limits: runtime.markLimits) == .marks([Mark(line: line.id, startMs: line.startMs, comment: nil)]),
                     "highlight-stored")
         try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: "highlight-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "highlight.png"))
         try require(performAccessibilityAction(w, label: label, action: S.notesUnhighlight()), "unhighlight-action")
-        try await until("unhighlight") { runtime.marks.starred(id) == [] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
+        try await until("unhighlight") { runtime.marks.starred(id) == [:] && !UIRunCheckRules.shows(nodes(), S.notesHighlights()) }
     }
 
     // MARK: People

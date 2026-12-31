@@ -15,14 +15,18 @@ struct HighlightsView: View {
     var body: some View {
         let model = runtime.transcription.transcript, marks = runtime.marks, id = header.id
         // The lines as the transcript shows them: a line of filler words alone is left out while they are hidden (fillers R2).
-        let fillers = runtime.appSettings.value.hideFillers ? runtime.fillerWords : nil
-        let lines = model.noteID == id ? runtime.transcriptDisplay.lines : []
+        let display = model.noteID == id ? runtime.transcriptDisplay : nil
+        let lines = display?.lines ?? []
         let shown = marks.highlights(id, lines: lines), notice = marks.notice(id)
         if header.status == .ready, !shown.isEmpty || notice != nil {
             DisclosureGroup(S.notesHighlights(), isExpanded: $open) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(shown, id: \.line.id) { item in row(item.line, item.mark, fillers: fillers, all: lines) }
+                        if let display {
+                            ForEach(shown, id: \.line.id) { item in
+                                row(item.line, item.mark, words: display.words[item.index], all: lines)
+                            }
+                        }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
@@ -37,7 +41,7 @@ struct HighlightsView: View {
             .background(.background) // as Speaker insights' bar, so a line scrolled under it never shows through its words
         }
     }
-    private func row(_ line: NoteLine, _ mark: Mark, fillers: [String]?, all: [NoteLine]) -> some View {
+    private func row(_ line: NoteLine, _ mark: Mark, words: String, all: [NoteLine]) -> some View {
         let marks = runtime.marks, id = header.id, clock = clockText(line.startMs)
         let name = runtime.transcription.transcript.speakers.first { $0.id == line.speaker }?.name ?? line.speaker
         return VStack(alignment: .leading, spacing: 4) {
@@ -50,7 +54,7 @@ struct HighlightsView: View {
                 Button(S.notesUnhighlight(), systemImage: "star.slash") { marks.remove(id, line) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.notesUnhighlight())
             }
-            Text(fillers.map { withoutFillers(line.text, fillers: $0) } ?? line.text).textSelection(.enabled)
+            Text(words).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 TextField(S.notesHighlightComment(), text: Binding(get: { marks.draft(id, line) ?? mark.comment ?? "" },

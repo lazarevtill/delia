@@ -102,7 +102,7 @@ struct TranscriptView: View {
                     LineRow(line: line, start: start, shown: rows.words[index], speaker: speaker, colour: speakerColour(speaker?.color ?? 0),
                             others: naming == line.id ? model.speakers.filter { $0.id != line.speaker } : [], merged: merged?.line == line.id ? merged?.merge : nil, editable: editable,
                             editing: editingLine == line.id, naming: naming == line.id, playable: playable, heard: heard == line.id,
-                            chosen: chosen.contains(line.id), marked: starred.map { $0.contains(markKey(line.id, line.startMs)) },
+                            chosen: chosen.contains(line.id), marked: starred.map { $0[line.markTarget] != nil },
                             suggestion: suggestions[line.id], found: found[line.id], opened: found[line.id] == nil ? 0 : openGeneration,
                             revealed: currentLine == line.id ? revealed : 0, tint: tint,
                             field: field, outline: outline, actions: actions)

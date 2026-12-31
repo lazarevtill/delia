@@ -322,8 +322,9 @@ public func mcpParts(_ text: String, maxChars: Int) -> [Substring] {
     return ranges.map { Substring(scalars[index($0.lowerBound)..<index($0.upperBound)]) }
 }
 
-/// Each UTF-8 scalar has one leading byte. Count a block at a time, extending
-/// it by one byte for each continuation byte, then finish the last scalar.
+/// Each UTF-8 scalar has one leading byte. At each step the leading bytes
+/// consumed plus `left` equal `count`. Read `left` bytes, then another byte
+/// for each continuation byte that occupied a place. Finish the last scalar.
 private func afterScalars(_ count: Int, in bytes: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
     var edge = start, left = count
     while left > 0 {

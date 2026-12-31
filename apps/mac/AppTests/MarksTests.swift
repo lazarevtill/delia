@@ -29,11 +29,11 @@ import Testing
 @MainActor @Test(.timeLimit(.minutes(1))) func aStarHighlightsALineOnceItsMarksAreReadAndQuitWaitsForIt() async throws {
     let (runtime, note, done) = try await shownNote(); defer { done() }
     let marks = runtime.marks, id = note.header.id, lines = note.body.lines
-    #expect(marks.starred(id) == [] && marks.starred("other") == nil)
+    #expect(marks.starred(id) == [:] && marks.starred("other") == nil)
     marks.toggle(id, lines[2]); marks.toggle(id, lines[0]); marks.toggle(id, lines[2])
     #expect(quitMustWait(runtime), "a highlight being saved is pending")
     await runtime.settingsWork.settle()
-    #expect(marks.starred(id) == [markKey("l1", 1000)])
+    #expect(marks.starred(id) == [MarkTarget("l1", 1000): Mark(line: "l1", startMs: 1000, comment: nil)])
     #expect(try await runtime.recording.store.marks(id, limits: marks.limits) == .marks([Mark(line: "l1", startMs: 1000, comment: nil)]))
     // A page opened for another note shows none of these stars.
     await marks.open("2")
@@ -74,7 +74,15 @@ import Testing
     marks.save(id, lines[2], saved: nil); marks.type(id, lines[2], "today"); marks.save(id, lines[2], saved: nil)
     let shown = lines.filter { !onlyFillers($0.text, fillers: runtime.fillerWords) } // filler words hidden, as by default
     #expect(await marks.exported(id).map(\.line) == ["l3", "l2", "l1"])
-    #expect(marks.highlights(id, lines: shown).map(\.line.id) == ["l1", "l3"])
+    let display = runtime.transcriptDisplay
+    let highlighted = marks.highlights(id, lines: display.lines)
+    #expect(display.lines == shown)
+    #expect(highlighted.map(\.line.id) == ["l1", "l3"])
+    #expect(highlighted.map(\.index) == [0, 1])
+    #expect(highlighted.map { display.words[$0.index] } == shown.map { withoutFillers($0.text, fillers: runtime.fillerWords) })
+    var changed = shown
+    changed[0].startMs += 1
+    #expect(marks.highlights(id, lines: changed).map(\.line.id) == ["l3"])
     let target = try tempDir().root.appending(path: "out.md")
     try await exportMarkdown(ExportSnapshot(note, fillers: runtime.fillerWords, marks: await marks.exported(id)), to: target)
     #expect(try String(contentsOf: target, encoding: .utf8).contains("""

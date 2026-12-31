@@ -10,7 +10,7 @@ import Observation
 
 @MainActor @Observable final class NoteMarks {
     /// What the newest read of a note's marks found.
-    enum Read: Equatable { case marks([Mark]), newer, unreadable }
+    enum Read: Equatable { case marks([MarkTarget: Mark]), newer, unreadable }
     /// The note the page shows, and its newest read; nil until it ends, so the stars wait for it.
     private(set) var noteID: String?
     private(set) var read: Read?
@@ -36,24 +36,23 @@ import Observation
         let result: Read
         do {
             switch try await store.marks(id, limits: limits) {
-            case .marks(let marks): result = .marks(marks)
+            case .marks(let marks): result = .marks(Mark.byTarget(marks))
             case .newer: result = .newer
             }
         } catch { appLog.error("marks-read-failed \((error as NSError).code, privacy: .public)"); result = .unreadable }
         guard token == mine else { return }
         read = result
     }
-    /// The lines of note `id` highlighted, each by its id and start (`markKey`); nil while its marks are not read, or cannot be
-    /// changed, so no star shows.
-    func starred(_ id: String) -> Set<String>? {
+    /// Index the saved highlights once per read or successful change. Nil hides the stars while a note
+    /// is loading or its marks cannot be changed. An empty index still allows highlighting.
+    func starred(_ id: String) -> [MarkTarget: Mark]? {
         guard noteID == id, case .marks(let marks)? = read else { return nil }
-        return Set(marks.map { markKey($0.line, $0.startMs) })
+        return marks
     }
-    /// R3: the marks of note `id` on the lines given, in their order, by id and start.
-    func highlights(_ id: String, lines: [NoteLine]) -> [(line: NoteLine, mark: Mark)] {
-        guard noteID == id, case .marks(let marks)? = read else { return [] }
-        let byKey = Dictionary(marks.map { (markKey($0.line, $0.startMs), $0) }, uniquingKeysWith: { a, _ in a })
-        return lines.compactMap { line in byKey[markKey(line.id, line.startMs)].map { (line, $0) } }
+    /// R3: keep the displayed index so the highlight can use the transcript's already filtered words.
+    func highlights(_ id: String, lines: [NoteLine]) -> [(index: Int, line: NoteLine, mark: Mark)] {
+        guard let marks = starred(id), !marks.isEmpty else { return [] }
+        return lines.enumerated().compactMap { index, line in marks[line.markTarget].map { (index, line, $0) } }
     }
     /// What the page says of note `id`'s highlights: the last change's failure, or why its marks cannot be changed.
     func notice(_ id: String) -> String? {
@@ -106,7 +105,7 @@ import Observation
                 }
                 let after = try await store.mark(id, line: line.id, startMs: line.startMs, marked: highlight, comment: comment, limits: limits)
                 messages[id] = nil
-                if noteID == id { read = .marks(after) }
+                if noteID == id { read = .marks(Mark.byTarget(after)) }
                 return true
             } catch {
                 appLog.error("marks-change-failed \((error as NSError).code, privacy: .public)")
@@ -131,6 +130,4 @@ import Observation
     }
 }
 
-/// A line by its id and start (marks R1).
-func markKey(_ line: String, _ startMs: Int64) -> String { line + "\u{0}" + String(startMs) }
-private func draftKey(_ id: String, _ line: NoteLine) -> String { id + "\u{0}" + markKey(line.id, line.startMs) }
+private func draftKey(_ id: String, _ line: NoteLine) -> String { id + "\u{0}" + line.id + "\u{0}" + String(line.startMs) }

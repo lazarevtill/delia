@@ -1,7 +1,9 @@
 // Spec: docs/specs/note.md
 //! The Markdown export of a note (R4), with its summary (docs/specs/summary.md R17).
 
-use crate::note::Note;
+use crate::note::{Line, Note};
+use std::collections::HashMap;
+use std::fmt::Write;
 
 /// The words of the export that depend on the app's language.
 pub struct MarkdownLabels<'a> {
@@ -44,49 +46,49 @@ pub fn markdown_marked(
     if let Some(text) = summary.and_then(trimmed_notes) {
         out += &format!("\n## {}\n\n{}\n", labels.summary, nested(text));
     }
-    let name = |speaker: &str| {
-        // A note read from a file always names a known speaker (R3); a note built in code may not.
-        note.speakers
-            .iter()
-            .find(|s| s.id == speaker)
-            .map_or(speaker.to_string(), |s| s.name.clone())
-    };
-    let marked: Vec<String> = note
-        .lines
-        .iter()
-        .filter_map(|line| {
-            let (_, _, comment) = marks
-                .iter()
-                .find(|(id, start, _)| *id == line.id && *start == line.start_ms)?;
-            let mut item = format!(
-                "- **{}** ({}): {}",
-                name(&line.speaker),
-                clock(line.start_ms),
-                line.text
-            );
-            if let Some(comment) = comment {
-                item += &format!(" — {comment}");
-            }
-            Some(item)
-        })
-        .collect();
-    if !marked.is_empty() {
-        out += &format!("\n## {highlights}\n\n{}\n", marked.join("\n"));
-    }
     if !note.lines.is_empty() {
-        let lines: Vec<String> = note
-            .lines
-            .iter()
-            .map(|line| {
-                format!(
-                    "**{}** ({}): {}",
-                    name(&line.speaker),
-                    clock(line.start_ms),
-                    line.text
-                )
-            })
-            .collect();
-        out += &format!("\n## {}\n\n{}\n", labels.transcript, lines.join("\n\n"));
+        let mut names = HashMap::with_capacity(note.speakers.len());
+        for speaker in &note.speakers {
+            names
+                .entry(speaker.id.as_str())
+                .or_insert(speaker.name.as_str());
+        }
+        let append_line = |out: &mut String, line: &Line| {
+            let name = names
+                .get(line.speaker.as_str())
+                .copied()
+                .unwrap_or(&line.speaker);
+            let _ = write!(out, "**{name}** ({}): {}", clock(line.start_ms), line.text);
+        };
+        if !marks.is_empty() {
+            let mut by_target = HashMap::with_capacity(marks.len());
+            for &(id, start, comment) in marks {
+                by_target.entry((id, start)).or_insert(comment);
+            }
+            let mut first = true;
+            for line in &note.lines {
+                let Some(comment) = by_target.get(&(line.id.as_str(), line.start_ms)) else {
+                    continue;
+                };
+                if first {
+                    let _ = writeln!(out, "\n## {highlights}\n");
+                    first = false;
+                }
+                out += "- ";
+                append_line(&mut out, line);
+                if let Some(comment) = comment {
+                    out += " — ";
+                    out += comment;
+                }
+                out.push('\n');
+            }
+        }
+        let _ = writeln!(out, "\n## {}", labels.transcript);
+        for line in &note.lines {
+            out.push('\n');
+            append_line(&mut out, line);
+            out.push('\n');
+        }
     }
     out.split('\n')
         .map(str::trim_end)
