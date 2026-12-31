@@ -145,7 +145,7 @@ mod tests {
         assert_eq!(listener(port, std::process::id()), Some(true));
         assert_ne!(listener(port, u32::MAX), Some(true));
         drop(socket);
-        assert_eq!(listener(port, std::process::id()), None);
+        crate::local_engine::tests::assert_listener_closed(port);
     }
     // spec: summary R28. A worker that asked for the server may finish without killing it.
     #[test]

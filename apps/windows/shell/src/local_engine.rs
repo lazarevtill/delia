@@ -1121,7 +1121,20 @@ pub(crate) mod tests {
         assert_eq!(listener_of(port), Some(true));
         assert_ne!(super::listener(port, std::process::id() + 1), Some(true));
         drop(listener);
-        assert_eq!(super::listener(port, std::process::id()), None);
+        assert_listener_closed(port);
+    }
+
+    // A parallel test can be starting a child at the instant we close the socket.
+    // Its descriptor can briefly survive in the system table. Never accept our own
+    // process as the owner after close, and still require the entry to disappear.
+    pub(crate) fn assert_listener_closed(port: u16) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut observed = listener_of(port);
+        while observed == Some(false) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(CONFIG.poll_ms));
+            observed = listener_of(port);
+        }
+        assert_eq!(observed, None);
     }
 
     // spec: summary R28
