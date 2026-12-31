@@ -837,6 +837,46 @@ extension FocusedPageTests {
         #expect(runtime.summaries.written[id]?.run == asked.run)
     }
 
+    // spec: summary R15. At the last paragraph of a long reply the reader can return in one step, even
+    // when the lazy stack has released both the heading and the original follow-up controls.
+    @Test(.timeLimit(.minutes(1))) func theEndOfALongAnswerReturnsToItsOwnActionWithoutWritingAgain() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let long = (0..<100).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let model = FakeTextModel(reply: { _, _ in .success(long) })
+        let runtime = try summaryRuntime(dir, model: model)
+        let id = try await readySummaryNote(runtime, lines: ["We ship on Friday.", "I book it."])
+        let window = try await page(runtime, id, width: 420, height: 500)
+        defer { window.close() }
+        try await write(runtime, window, id)
+        #expect(runtime.summaries.followUp(id, "email") == nil)
+        try await waitUntil { runtime.summaries.saved[id] == 2 && runtime.summaries.running[id] == nil }
+        try await waitUntil { if case .file(let file)? = runtime.noteSummary.file(id) { file.followUps["email"] != nil } else { false } }
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let scroll = try #require(scrolls(content).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        // The return button itself contains the name of the original action. Match the whole
+        // label and the visible scroll area, including the pinned header at the end.
+        func visible(_ label: String) -> Bool {
+            let clip = scroll.contentView, bounds = window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            return accessibilityFrames(window) { $0.role == "AXButton" && $0.label == label }
+                .contains { bounds.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+        }
+        func end() -> Bool {
+            let clip = scroll.contentView
+            let bottom = (scroll.documentView?.frame.height ?? 0) - clip.bounds.height
+            clip.scroll(to: NSPoint(x: 0, y: max(0, bottom)))
+            scroll.reflectScrolledClipView(clip)
+            return visible(S.summaryCopyEmail()) && !visible(S.summaryFollowUpEmailMac())
+        }
+        try await waitUntil(end)
+        let count = model.requests.count
+        let back = S.summaryReturnControls(S.summaryFollowUpEmailMac())
+        try await waitUntil { visible(back) }
+        try #require(pressAccessibilityElement(window, label: back))
+        try await waitUntil { visible(S.summaryFollowUpEmailMac()) && visible(S.summaryFollowUpActionsMac()) }
+        #expect(model.requests.count == count)
+    }
+
     // spec: summary R15: a follow-up asked for on a note that is left before its answer is saved comes into view once that
     // note shows again with its answer read, and is let go
     @Test(.timeLimit(.minutes(1))) func aFollowUpAskedForComesIntoViewWhenItsNoteShowsAgain() async throws {
@@ -877,7 +917,7 @@ extension FocusedPageTests {
         // The controls live above the reply in a lazy stack. Return in one step without
         // sending another request, even after the note was closed and reopened.
         let count = model.requests.count
-        try #require(pressAccessibilityElement(window, label: S.summaryReturnControls()))
+        try #require(pressAccessibilityElement(window, label: S.summaryReturnControls(S.summaryFollowUpEmailMac())))
         try await waitUntil { shows(window, S.summaryFollowUpEmailMac()) && shows(window, S.summaryFollowUpActionsMac()) }
         #expect(model.requests.count == count)
     }

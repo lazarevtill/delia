@@ -3198,11 +3198,11 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn summary_return_controls() -> String {
-        let en = "Back to summary actions";
-        let ru = "К действиям с итогами";
-        let es = "Volver a las acciones del resumen";
-        pick(en, ru, es).to_string()
+    pub fn summary_return_controls(a0: &str) -> String {
+        let en = "Back to “{0}”";
+        let ru = "Назад к «{0}»";
+        let es = "Volver a «{0}»";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_copy_actions() -> String {

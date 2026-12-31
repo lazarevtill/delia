@@ -5334,9 +5334,9 @@
       ]
     },
     "summary.return-controls": {
-      "en": "Back to summary actions",
-      "ru": "К действиям с итогами",
-      "es": "Volver a las acciones del resumen",
+      "en": "Back to “{0}”",
+      "ru": "Назад к «{0}»",
+      "es": "Volver a «{0}»",
       "platforms": [
         "windows",
         "mac"

@@ -1090,10 +1090,12 @@ struct UICheckConfig: Decodable {
         }
         func backToActions(_ kind: String) async throws {
             let saves = runtime.summaries.saved[id], count = model.requests.count
-            try require(pressAccessibilityElement(w, label: S.summaryReturnControls(), after: followUpName(kind)), "summary-return-\(kind)")
+            try require(pressAccessibilityElement(w, label: S.summaryReturnControls(followUpAction(kind))), "summary-return-\(kind)")
             try await until("summary-controls-\(kind)") {
                 let all = nodes()
-                return [S.summaryFollowUpActionsMac(), S.summaryFollowUpEmailMac(), S.summarySpeakers()].allSatisfy { UIRunCheckRules.shows(all, $0) }
+                return [S.summaryFollowUpActionsMac(), S.summaryFollowUpEmailMac(), S.summarySpeakers()].allSatisfy { label in
+                    all.contains { $0.role == "AXButton" && $0.label == label }
+                }
             }
             try require(runtime.summaries.saved[id] == saves && model.requests.count == count, "summary-return-no-write-\(kind)")
         }

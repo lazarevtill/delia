@@ -418,9 +418,8 @@
               <button
                 type="button"
                 class="subtle return-controls"
-                title={S.summaryReturnControls()}
-                aria-label={S.summaryReturnControls()}
-                aria-describedby={heading}
+                title={S.summaryReturnControls(followUpName(kind))}
+                aria-label={S.summaryReturnControls(followUpName(kind))}
                 onclick={() => returnToAction(kind)}><span aria-hidden="true">{"\uE70E"}</span></button
               >
             {/if}
@@ -495,6 +494,11 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    /* The reply can be several screens long. Keep its name and return action in reach through Copy. */
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--delia-surface);
     gap: 8px;
     margin: 0 0 4px;
   }

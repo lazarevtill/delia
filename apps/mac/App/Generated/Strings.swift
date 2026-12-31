@@ -3210,11 +3210,11 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func summaryReturnControls() -> String {
-        let en = "Back to summary actions"
-        let ru = "К действиям с итогами"
-        let es = "Volver a las acciones del resumen"
-        return pick(en, ru, es)
+    static func summaryReturnControls(_ a0: String) -> String {
+        let en = "Back to “{0}”"
+        let ru = "Назад к «{0}»"
+        let es = "Volver a «{0}»"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryCopyActions() -> String {

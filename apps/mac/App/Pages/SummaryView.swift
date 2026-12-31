@@ -44,6 +44,9 @@ struct SummaryView: View {
     @State private var mailUnsaved: String?
     @FocusState private var focusedAction: String?
     @AccessibilityFocusState private var spokenAction: String?
+    /// A request to restore focus survives the scroll that brings the lazy controls back.
+    private struct ReturnTarget: Equatable { let note: String; let kind: String }
+    @State private var returning: ReturnTarget?
     private enum Anchor { case controls }
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) private var scheme
@@ -98,6 +101,7 @@ struct SummaryView: View {
         .frame(maxHeight: roomy ? .infinity : nil, alignment: .top)
         // R16: read when the page shows the note, and again after each save or tick of its summary file.
         .task(id: runner.saved[id, default: 0]) { runtime.noteSummary.open(id) }
+        .onChange(of: id) { returning = nil }
     }
 
     /// The template, Write summary or the run with its Cancel, what goes where, and why the last run wrote nothing. Only a
@@ -170,11 +174,15 @@ struct SummaryView: View {
         let id = note.header.id
         if let run {
             ProgressView().controlSize(.small).accessibilityHidden(true)
-            switch run.phase {
-            case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
-            case .waiting(let state) where local(id): Text(localWaiting(state)) // R28, R30: the call, or how far its file is
-            case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
+            Group {
+                switch run.phase {
+                case .writing(let part, let count): Text(count > 1 ? S.summaryWritingPart(String(part), String(count)) : S.summaryWriting())
+                case .waiting(let state) where local(id): Text(localWaiting(state)) // R28, R30: the call, or how far its file is
+                case .waiting: Text(S.summaryWaitingMac()) // what Cancel stops, with the card of why under it
+                }
             }
+            .focusable().focused($focusedAction, equals: "running")
+            .accessibilityFocused($spokenAction, equals: "running")
             Button(S.summaryCancel()) { runtime.summaries.cancel(id) }
         } else {
             Button(file?.summary == nil ? S.summaryWriteMac() : S.summaryRewrite()) {
@@ -205,9 +213,10 @@ struct SummaryView: View {
         // as a rename there changes them.
         let model = runtime.transcription.transcript, speakers = model.noteID == id ? model.speakers : note.body.speakers
         let suggest = runtime.engines.config.prompt.speakers.flatMap { kind in speakerLabels(speakers).contains(where: \.unnamed) ? kind.id : nil }
-        return LazyVStack(alignment: .leading, spacing: 0) {
+        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
             if let summary = file.summary {
-                answer(summary, slot: .summary, key: "summary", title: nil)
+                Color.clear.frame(height: 12)
+                answer(summary, slot: .summary, key: "summary")
                 // R15: each follow-up takes the summary with it. The buttons wrap to a second line in a narrow column.
                 Wrap(spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
@@ -225,6 +234,16 @@ struct SummaryView: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)
                 .id(Anchor.controls)
+                .task(id: returning) {
+                    guard let target = returning, target.note == id else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, returning == target else { return }
+                    // While writing the actions are disabled. Focus the status, which cannot cancel a run.
+                    let key = runtime.summaries.running[id] == nil ? target.kind : "running"
+                    focusedAction = key
+                    spokenAction = key
+                    returning = nil
+                }
                 // R23: a saved answer says whether its names are beside the speakers; it is never one of the answers below.
                 if let suggest, file.followUps[suggest] != nil {
                     Text(suggestedSpeakerNames(runtime, id, speakers).isEmpty ? S.summarySpeakersNone() : S.summarySpeakersShown())
@@ -234,37 +253,41 @@ struct SummaryView: View {
             }
             ForEach(kinds, id: \.self) { kind in
                 if let saved = file.followUps[kind] {
-                    Divider().padding(.horizontal, 12) // one card, an answer after another
-                    answer(saved, slot: .followUp(kind), key: kind, title: followUpName(kind),
-                           controls: file.summary == nil ? nil : proxy)
+                    Section {
+                        answer(saved, slot: .followUp(kind), key: kind)
+                    } header: {
+                        replyHeading(kind, controls: file.summary == nil ? nil : proxy)
+                    }
                 }
             }
         }
     }
-    /// One answer in the answers' card: its title, its rows, Copy, and for the email Open in mail app; a refused tick under
+    /// The heading stays in reach all the way to Copy, even when an answer fills several screens.
+    private func replyHeading(_ key: String, controls: ScrollViewProxy?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            HStack {
+                Text(followUpName(key)).font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+                if let controls {
+                    Spacer()
+                    let label = S.summaryReturnControls(followUpAction(key))
+                    Button(label, systemImage: "chevron.up") {
+                        returning = ReturnTarget(note: note.header.id, kind: key)
+                        controls.scrollTo(Anchor.controls, anchor: .center)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(label)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.bottom, 4)
+        .background(hexColor(runtime.mascot.colours.mode(scheme).surface))
+        .id(key)
+    }
+    /// One answer in the answers' card: its rows, Copy, and for the email Open in mail app; a refused tick under
     /// it. What Copy and Open in mail app said holds for the text they took, and goes once the answer is written again or
     /// ticked.
-    @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String, title: String?,
-                                     controls: ScrollViewProxy? = nil) -> some View {
+    @ViewBuilder private func answer(_ saved: SummaryAnswer, slot: SummarySlot, key: String) -> some View {
         let id = note.header.id, summaries = runtime.summaries, work = runtime.settingsWork
-        Group {
-            if let title {
-                HStack {
-                    Text(title).font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
-                    if let controls {
-                        Spacer()
-                        Button(S.summaryReturnControls(), systemImage: "chevron.up") {
-                            controls.scrollTo(Anchor.controls, anchor: .center)
-                            focusedAction = key
-                            spokenAction = key
-                        }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(S.summaryReturnControls())
-                        .accessibilityHint(title)
-                    }
-                }.id(key)
-            } else { Color.clear.frame(height: 0) }
-        }
-        .padding(.top, 12).padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
         ForEach(runtime.noteSummary.rows(saved.text)) { row in
             AnswerRowView(row: row, tick: { task, checked in
                 refusals[key] = nil

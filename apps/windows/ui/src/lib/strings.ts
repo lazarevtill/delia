@@ -2728,11 +2728,11 @@ export const S = {
     const es = "Copiar";
     return pick(en, ru, es);
   },
-  summaryReturnControls(): string {
-    const en = "Back to summary actions";
-    const ru = "К действиям с итогами";
-    const es = "Volver a las acciones del resumen";
-    return pick(en, ru, es);
+  summaryReturnControls(a0: string): string {
+    const en = "Back to “{0}”";
+    const ru = "Назад к «{0}»";
+    const es = "Volver a «{0}»";
+    return fill(pick(en, ru, es), [a0]);
   },
   summaryCopyActions(): string {
     const en = "Copy the task list";
