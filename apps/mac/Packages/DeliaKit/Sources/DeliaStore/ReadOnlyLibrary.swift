@@ -1,8 +1,10 @@
 // Spec: docs/specs/mcp.md
 // The local MCP server's reads of the data folder (R2, R7): its switch, its ready calls and their summaries, read without
 // creating, renaming or setting aside anything, as Windows' `NoteStore::existing` and `mcp_server_on`.
+import Darwin
 import DeliaCore
 import Foundation
+import Synchronization
 
 /// R2: whether `settings.json` in `root` turns the server on: an object of version 1 whose `mcpServer` is true, read as the
 /// app's settings read it. No file, a file that cannot be read or one of another shape reads as off, and stays as it is.
@@ -31,12 +33,15 @@ public struct ReadOnlyLibrary: McpLibrary {
         guard let notes else { return [] }
         let folders: [URL]
         do { folders = try noteFolders(notes) } catch CocoaError.fileReadNoSuchFile { return [] }
-        return folders.compactMap { try? readNoteHeader($0, limit: headerLimit) }.filter(isCall).sorted(by: NoteStore.listedFirst)
+        let calls = scanHeaders(in: folders, limit: headerLimit) { isCall($0) ? $0 : nil }
+        return calls.rows.sorted(by: NoteStore.listedFirst)
     }
 
     /// A ready call whole; nil for an id that is not a note's, has no file, or is no call.
     public func call(_ id: String) throws -> StoredNote? {
-        guard let notes, NoteCodec.validID(id), let folder = try? noteFolder(notes, id) else { return nil }
+        guard let notes else { return nil }
+        let folder: URL
+        do { folder = try noteFolder(notes, id) } catch NoteFileError.invalid { return nil }
         do {
             let note = try readNote(folder)
             return isCall(note.header) ? note : nil
@@ -50,11 +55,75 @@ public struct ReadOnlyLibrary: McpLibrary {
     private func isCall(_ header: NoteHeader) -> Bool { header.status == .ready && !header.isDraft }
 }
 
+/// Read only the first line of independent files. The caller decides what to keep and
+/// how to order the rows. A filtered row is not an unreadable note. No note is mutated.
+func scanHeaders<Row: Sendable>(in folders: [URL], limit: Int,
+                                keep: @Sendable (NoteHeader) throws -> Row?) -> (rows: [Row], unreadable: Int) {
+    scanNoteFiles(folders) { try keep(readNoteHeader($0, limit: limit)) }
+}
+
+/// Wait for all independent reads before the caller starts any mutation.
+func scanNoteFiles<Input: Sendable, Row: Sendable>(_ files: [Input], read: @Sendable (Input) throws -> Row?)
+    -> (rows: [Row], unreadable: Int) {
+    let result = Mutex((rows: [Row](), unreadable: 0))
+    DispatchQueue.concurrentPerform(iterations: files.count) { index in
+        autoreleasepool {
+            do {
+                if let row = try read(files[index]) { result.withLock { $0.rows.append(row) } }
+            } catch { result.withLock { $0.unreadable += 1 } }
+        }
+    }
+    return result.withLock { $0 }
+}
+
 /// The note folders in `notes`: folders, not links, named by a valid id. Reading only.
 func noteFolders(_ notes: URL) throws -> [URL] {
-    try FileManager.default.contentsOfDirectory(at: notes, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]).filter {
-        let v = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        return v.isDirectory == true && v.isSymbolicLink != true && NoteCodec.validID($0.lastPathComponent)
+    let directory = try notes.withUnsafeFileSystemRepresentation { path in
+        guard let path else { throw NoteFileError.invalid }
+        guard let opened = opendir(path) else {
+            switch errno {
+            case ENOENT: throw CocoaError(.fileReadNoSuchFile)
+            case EACCES, EPERM: throw CocoaError(.fileReadNoPermission)
+            default: throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+        return opened
+    }
+    defer { closedir(directory) }
+    // APFS returns the type with the name. Check it separately only on a
+    // filesystem that does not report it. A link never counts as a directory.
+    var folders: [URL] = []
+    while true {
+        errno = 0
+        guard let item = readdir(directory) else {
+            if errno == 0 { return folders }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let type = item.pointee.d_type
+        guard type == DT_DIR || type == DT_UNKNOWN else { continue }
+        let length = Int(item.pointee.d_namlen)
+        let name = withUnsafeBytes(of: &item.pointee.d_name) { String(decoding: $0.prefix(length), as: UTF8.self) }
+        guard NoteCodec.validID(name) else { continue }
+        let url = notes.appending(path: name, directoryHint: .isDirectory)
+        if type == DT_UNKNOWN, try isNoteDirectory(url) != true { continue }
+        folders.append(url)
+    }
+}
+
+/// A missing folder can still be created. A link, including one whose target is
+/// missing, is never a note. Check its own type in one filesystem read.
+private func isNoteDirectory(_ url: URL) throws -> Bool? {
+    try url.withUnsafeFileSystemRepresentation { path in
+        guard let path else { throw NoteFileError.invalid }
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            switch errno {
+            case ENOENT: return nil
+            case EACCES, EPERM: throw CocoaError(.fileReadNoPermission)
+            default: throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+        return info.st_mode & S_IFMT == S_IFDIR
     }
 }
 
@@ -62,23 +131,21 @@ func noteFolders(_ notes: URL) throws -> [URL] {
 func noteFolder(_ notes: URL, _ id: String) throws -> URL {
     guard NoteCodec.validID(id) else { throw NoteFileError.invalid }
     let url = notes.appending(path: id, directoryHint: .isDirectory)
-    if FileManager.default.fileExists(atPath: url.path), try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
-        throw NoteFileError.invalid
-    }
+    if try isNoteDirectory(url) == false { throw NoteFileError.invalid }
     return url
 }
 
 /// The note in `folder` as its file holds it, changing nothing, not even an invalid file's quarantine: for search and the
 /// MCP server, which read many notes and must never hold a save (search R1). Atomic writes let it read beside them.
 func readNote(_ folder: URL) throws -> StoredNote {
-    let note = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "note.json")))
+    let note = try NoteCodec.decode(Data(contentsOf: folder.appending(path: "note.json", directoryHint: .notDirectory)))
     guard note.header.id == folder.lastPathComponent else { throw NoteFileError.invalid }
     return note
 }
 
 /// The header of the note in `folder`: its first line, read up to `limit` bytes, never the body.
 func readNoteHeader(_ folder: URL, limit: Int) throws -> NoteHeader {
-    let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json"))
+    let file = try FileHandle(forReadingFrom: folder.appending(path: "note.json", directoryHint: .notDirectory))
     defer { try? file.close() }
     var bytes = Data()
     while bytes.count <= limit {

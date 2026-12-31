@@ -72,9 +72,10 @@ func removeStaleTemps(in folder: URL) {
 
 /// `<name>.<digits>.<digits>.<uuid>.tmp`, or the older `<name>.<digits>.<digits>.tmp`.
 private func isTempName(_ name: String) -> Bool {
+    guard name.hasSuffix(".tmp") else { return false }
     let parts = name.split(separator: ".", omittingEmptySubsequences: false)
     let digits = { (part: Substring) in !part.isEmpty && part.utf8.allSatisfy { (0x30...0x39).contains($0) } }
-    guard parts.count >= 4 && parts.last == "tmp" else { return false }
+    guard parts.count >= 4 else { return false }
     let hasUUID = parts[parts.count - 2].count == 36 && UUID(uuidString: String(parts[parts.count - 2])) != nil
     let suffixCount = hasUUID ? 4 : 3
     return parts.count > suffixCount && digits(parts[parts.count - suffixCount]) && digits(parts[parts.count - suffixCount + 1])

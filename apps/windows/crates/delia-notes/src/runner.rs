@@ -15,6 +15,7 @@ use delia_core::pipeline::{Pipeline, PipelineEffect as Fx, PipelineEvent as Ev};
 use delia_core::transcript::{TimedWord, Turn, build, build_room};
 use delia_core::voice::{centroid, quantize_q15};
 use delia_speech::{Chunk, plan_chunks_from, transcript_params};
+use delia_store::notes::AudioEntry;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -203,11 +204,17 @@ fn prepare(inner: &Inner, id: &str, plan: &mut Plan) -> Option<Ev> {
     *plan = Plan::default();
     for source_kind in [SourceKind::Microphone, SourceKind::System] {
         let path = inner.store.audio_path(id, source_kind);
-        match path.try_exists() {
-            Ok(true) => {}
+        match inner.store.audio_entry(id, source_kind) {
+            Ok(AudioEntry::File(_)) => {}
+            Ok(AudioEntry::Other) => {
+                return Some(Ev::StepFailed {
+                    code: ErrorCode::AudioUnreadable,
+                    detail: String::new(),
+                });
+            }
             // R32: the note has lines and its recording lists this source, which had a WAV: a transcript made without it
             // would drop its side.
-            Ok(false)
+            Ok(AudioEntry::Missing)
                 if !note.lines.is_empty() && note.sources.iter().any(|s| s.kind == source_kind) =>
             {
                 return Some(Ev::StepFailed {
@@ -215,7 +222,7 @@ fn prepare(inner: &Inner, id: &str, plan: &mut Plan) -> Option<Ev> {
                     detail: String::new(),
                 });
             }
-            Ok(false) => continue, // the source never opened: no WAV, no list
+            Ok(AudioEntry::Missing) => continue, // the source never opened: no WAV, no list
             Err(e) => {
                 return Some(Ev::StepFailed {
                     code: ErrorCode::AudioUnreadable,

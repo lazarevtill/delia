@@ -1,3 +1,4 @@
+import Darwin
 import DeliaCore
 import Foundation
 import os
@@ -58,7 +59,16 @@ public actor NoteStore {
     /// production operations.
     public init(dir: DataDir, headerLimit: Int, liveSaveSeconds: Double = 0,
                 atomicWrite: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) },
-                removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) },
+                removeRetainedFile: @escaping @Sendable (URL) throws -> Void = { url in
+                    // Removing a recorded source or stop file must never recurse into a directory.
+                    try url.withUnsafeFileSystemRepresentation { path in
+                        guard let path else { throw NoteFileError.invalid }
+                        guard unlink(path) == 0 else {
+                            if errno == ENOENT { throw CocoaError(.fileNoSuchFile) }
+                            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                        }
+                    }
+                },
                 trashItem: @escaping @Sendable (URL) throws -> URL? = { url in
                     var moved: NSURL?
                     try FileManager.default.trashItem(at: url, resultingItemURL: &moved)
@@ -68,7 +78,8 @@ public actor NoteStore {
         self.atomicWrite = atomicWrite; self.removeRetainedFile = removeRetainedFile; self.trashItem = trashItem
         root = dir.root.appending(path: "notes", directoryHint: .isDirectory); limit = headerLimit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        for folder in try folders() { removeStaleTemps(in: folder) }
+        let found = try folders()
+        DispatchQueue.concurrentPerform(iterations: found.count) { removeStaleTemps(in: found[$0]) }
         // The sound of an import a quit cut short (import R3); Delia runs once at a time, so none is being written. Only the
         // exact name `importTemp` gives, as a plain file: another file, a folder or a link is not Delia's, and stays.
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
@@ -159,32 +170,13 @@ public actor NoteStore {
         // Suspend the caller while independent bounded header reads use the system pool.
         // Atomic note writes permit concurrent readers; no body, index or cache is loaded.
         return await withCheckedContinuation { continuation in
-            let result = Mutex(NoteListing(notes: [], unreadable: 0))
-            let work = DispatchGroup()
-            for folder in folders {
-                DispatchQueue.global().async(group: work) {
-                    do {
-                        let h = try self.readHeader(folder)
-                        let row = ListedNote(header: h, audioKept: try self.audioKeptOnDisk(h))
-                        result.withLock { $0.notes.append(row) }
-                    } catch { result.withLock { $0.unreadable += 1 } }
+            DispatchQueue.global().async {
+                let listing = scanHeaders(in: folders, limit: self.limit) { header in
+                    ListedNote(header: header, audioKept: try self.audioKeptOnDisk(header))
                 }
-            }
-            work.notify(queue: .global()) {
-                continuation.resume(returning: Self.sorted(result.withLock { $0 }))
+                continuation.resume(returning: Self.sorted(NoteListing(notes: listing.rows, unreadable: listing.unreadable)))
             }
         }
-    }
-    // Recovery and retention must keep their read-modify-write operation on this actor.
-    private func mutationListing() throws -> NoteListing {
-        var listing = NoteListing(notes: [], unreadable: 0)
-        for folder in try folders() {
-            do {
-                let h = try readHeader(folder)
-                listing.notes.append(ListedNote(header: h, audioKept: try audioKeptOnDisk(h)))
-            } catch { listing.unreadable += 1 }
-        }
-        return Self.sorted(listing)
     }
     private nonisolated static func sorted(_ value: NoteListing) -> NoteListing {
         var listing = value
@@ -201,15 +193,28 @@ public actor NoteStore {
         guard !h.recorded.isEmpty else { return false }
         let dir = try folder(h.id)
         return h.recorded.allSatisfy { source in
-            let v = try? dir.appending(path: source.file).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            return v?.isRegularFile == true && v?.isSymbolicLink != true && (v?.fileSize ?? 0) >= 44
+            (Self.recordingBytes(dir.appending(path: source.file, directoryHint: .notDirectory)) ?? 0) >= 44
+        }
+    }
+    /// R31. One metadata read for type and size. A symbolic link, even to a valid WAV,
+    /// is neither retained audio nor a source to remove.
+    public nonisolated static func recordingBytes(_ url: URL) -> Int64? {
+        url.withUnsafeFileSystemRepresentation { path in
+            var info = stat()
+            guard let path, lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+            return info.st_size
         }
     }
     /// Persist processing before returning the queue. No model, task or timer starts here.
     public func recover(length: @Sendable (URL) throws -> Int,
                         reconcile: @Sendable (URL, Int) throws -> Void) throws -> RecoveryResult {
         var result = RecoveryResult()
-        for entry in try mutationListing().notes where entry.header.status == .recording || entry.header.status == .processing {
+        // Finish the scan synchronously on this actor before mutating any notes. Ready
+        // calls need no audio check during recovery. Only unfinished notes are sorted.
+        let unfinished = scanHeaders(in: try folders(), limit: limit) { header in
+            header.status == .recording || header.status == .processing ? header : nil
+        }
+        for entry in unfinished.rows.sorted(by: Self.listedFirst) {
             var note: StoredNote
             // A note which fails to load (quarantined if malformed) is reported and skipped, never blocking the others.
             do { note = try load(entry.id) }
@@ -244,7 +249,7 @@ public actor NoteStore {
                 note.header.status = .processing; note.body.error = nil
                 try save(note)
                 result.pending.append(ResumeCandidate(id: entry.id, endMs: note.header.endMs!))
-                if entry.header.status == .recording { result.recovered.append(note.header) }
+                if entry.status == .recording { result.recovered.append(note.header) }
             } catch {
                 let code = (error as? POSIXError)?.code == .EOVERFLOW ? "note-invalid" : "save-failed"
                 result.failures.append(NoteStoreFailure(id: entry.id, code: code, source: nil))
@@ -435,8 +440,7 @@ public actor NoteStore {
     /// The sources whose WAV is in `dir` as a plain file, never a link.
     private nonisolated func wavs(_ dir: URL) -> [CaptureSource] {
         CaptureSource.allCases.filter { source in
-            let v = try? dir.appending(path: source.file).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            return v?.isRegularFile == true && v?.isSymbolicLink != true
+            Self.recordingBytes(dir.appending(path: source.file, directoryHint: .notDirectory)) != nil
         }
     }
     /// Recording R47: the notes whose audio a copy owes, which no sweep takes, as it takes no stuck note's, until it is released.
@@ -449,16 +453,24 @@ public actor NoteStore {
     /// audio of each ready note that started before `before`, whatever the budget; a note a copy holds keeps it (R47).
     public func sweep(budget: Int64, before: Int64? = nil) throws -> RetentionResult {
         var result = RetentionResult()
-        var rows: [RetainedAudio] = []
-        for entry in try mutationListing().notes where entry.header.status == .ready {
-            let dir = try folder(entry.id)
-            // Partial leftovers still occupy the budget even though audioKept is false.
-            let bytes = CaptureSource.allCases.reduce(Int64(0)) { sum, s in
-                sum + Int64((try? dir.appending(path: s.file).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        // Only the metadata reads run concurrently. The actor stays occupied until
+        // validation, copy checks and file removal have all finished, as in recovery.
+        let audio = scanNoteFiles(try folders()) { dir -> (URL, Int64)? in
+            // Partial leftovers still count, including an unlisted source.
+            let bytes = CaptureSource.allCases.reduce(Int64(0)) { sum, source in
+                sum + (Self.recordingBytes(dir.appending(path: source.file, directoryHint: .notDirectory)) ?? 0)
             }
-            rows.append(RetainedAudio(id: entry.id, startMs: entry.header.startMs, status: .ready, bytes: bytes))
+            return bytes > 0 ? (dir, bytes) : nil
+        }.rows
+        // If all sources together fit, the ready subset fits too. Only read headers
+        // for notes with audio and only when size or age could require a deletion.
+        guard before != nil || audio.reduce(Int128(0), { $0 + Int128($1.1) }) > budget else { return result }
+        let ready = scanNoteFiles(audio) { dir, bytes -> RetainedAudio? in
+            let header = try readNoteHeader(dir, limit: self.limit)
+            guard header.status == .ready else { return nil }
+            return RetainedAudio(id: header.id, startMs: header.startMs, status: .ready, bytes: bytes)
         }
-        try sweepInOrder(rows, budget: budget, before: before) { note in
+        try sweepInOrder(ready.rows, budget: budget, before: before) { note in
             let id = note.id
             do {
                 // Header listing is not proof that the note's transcript and other body fields are valid.
@@ -467,18 +479,19 @@ public actor NoteStore {
                 result.failures.append(NoteStoreFailure(id: id, code: Self.loadFailureCode(error), source: nil))
                 return note.bytes
             }
-            // A hold taken since the rows were read, as Try again's while this sweep runs, keeps the note's audio (R47).
-            if copying.withLock({ $0.contains(id) }) { return note.bytes }
             let dir = try folder(id)
             var left: Int64 = 0
             var removed = false
-            for source in CaptureSource.allCases {
-                let url = dir.appending(path: source.file)
+            let sources = wavs(dir)
+            // A hold taken since the rows were read, as Try again's while this sweep runs, keeps the note's audio (R47).
+            if copying.withLock({ $0.contains(id) }) { return note.bytes }
+            for source in sources {
+                let url = dir.appending(path: source.file, directoryHint: .notDirectory)
                 do { try removeRetainedFile(url); removed = true }
                 catch CocoaError.fileNoSuchFile {}
                 catch {
                     result.failures.append(NoteStoreFailure(id: id, code: "delete-failed", source: source))
-                    left += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                    left += Self.recordingBytes(url) ?? 0
                 }
             }
             if removed { result.changed.append(id) }

@@ -274,6 +274,29 @@ private func readyAudio(_ store: NoteStore, startMs: Int64, status: NoteStatus =
     for id in [failed, processing] { #expect(try names(store.folder(id)) == ["mic.wav", "note.json", "system.wav"]) }
 }
 
+// spec: recording R31 R43. Only regular WAV files count against the budget and can be
+// removed, even if another kind of entry has a source's name.
+@Test func theSweepLeavesDirectoriesAndLinksAtAudioNames() async throws {
+    let tmp = try tempDir("sweep-plain-files")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let store = try NoteStore(dir: DataDir.at(tmp), headerLimit: 262144)
+    let id = try await readyAudio(store, startMs: 1, bytes: [:])
+    let folder = try store.folder(id)
+    let directory = folder.appending(path: "mic.wav", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let marker = directory.appending(path: "kept")
+    try Data([1]).write(to: marker)
+    let link = folder.appending(path: "system.wav")
+    let other = try await readyAudio(store, startMs: 2, bytes: [.system: 100])
+    let source = try store.folder(other).appending(path: "system.wav")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
+    #expect(try await store.sweep(budget: 100).changed.isEmpty)
+    #expect(try await store.sweep(budget: 0).changed == [other])
+    #expect(try Data(contentsOf: marker) == Data([1]))
+    #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == source.path)
+    #expect(!store.audioFilesLeft(id))
+}
+
 // spec: recording R31 R43 R47. The second note starts being copied after the sweep has
 // selected its first note. The first note still has one source when the delete fails.
 @Test func aNewHoldAndAPartialFailureStillCountAgainstTheSameBudget() async throws {

@@ -234,6 +234,55 @@ private func readyCall(_ id: String, _ text: String, startMs: Int64) -> StoredNo
     return note
 }
 
+// spec: mcp R7, note R6. The notes directory may also contain a regular file and
+// links, including one whose target has gone. None can name a note.
+@Test func onlyDirectNoteFoldersAreRead() async throws {
+    let (root, done) = try temporaryFolder(); defer { done() }
+    let store = try NoteStore(dir: DataDir.at(root), headerLimit: headerLimit())
+    let library = ReadOnlyLibrary(root: root, headerLimit: try headerLimit())
+    let other = root.appending(path: "other")
+    try write(readyCall("1", "Real", startMs: 1), in: root)
+    try write(readyCall("2", "Linked", startMs: 2), in: other)
+    let notes = root.appending(path: "notes")
+    let manager = FileManager.default
+    try manager.createSymbolicLink(at: notes.appending(path: "2"), withDestinationURL: other.appending(path: "notes/2"))
+    try manager.createSymbolicLink(at: notes.appending(path: "3"), withDestinationURL: other.appending(path: "gone"))
+    try Data().write(to: notes.appending(path: "4"))
+    #expect(try library.calls().map(\.id) == ["1"])
+    #expect(try library.call("2") == nil)
+    #expect(throws: NoteFileError.invalid) { try store.folder("3") }
+    let listing = try await store.list()
+    #expect(listing.notes.map(\.header.id) == ["1"] && listing.unreadable == 0)
+}
+
+// spec: mcp R7, note R6. A mixed directory in arbitrary completion order still gives
+// both readers the same ready calls, including ties, and neither repairs a damaged file.
+@Test func independentHeaderReadsAgreeOnCallsAndLeaveUnreadableNotesInPlace() async throws {
+    let (root, done) = try temporaryFolder(); defer { done() }
+    let store = try NoteStore(dir: DataDir.at(root), headerLimit: headerLimit())
+    let library = ReadOnlyLibrary(root: root, headerLimit: try headerLimit())
+    var expected: [String] = []
+    for index in (1...96).reversed() {
+        let id = String(index)
+        var note = readyCall(id, "test", startMs: Int64(index / 8))
+        if index.isMultiple(of: 3) { note.header.status = .processing }
+        try write(note, in: root)
+        if index.isMultiple(of: 8) {
+            try Data("{".utf8).write(to: store.folder(id).appending(path: "note.json"))
+        } else if note.header.status == .ready { expected.append(id) }
+    }
+    let before = try snapshot(root)
+    for _ in 0..<3 {
+        async let listing = store.list()
+        #expect(try library.calls().map(\.id) == expected)
+        let result = try await listing
+        #expect(result.notes.count == 84 && result.unreadable == 12)
+        #expect(result.notes.filter { $0.header.status == .ready }.map(\.id) == expected)
+        #expect(result.notes.allSatisfy { !$0.audioKept })
+    }
+    #expect(try snapshot(root) == before)
+}
+
 // spec: mcp R2
 @Test func turningTheSwitchOffStopsTheNextCall() throws {
     let (root, done) = try temporaryFolder(); defer { done() }

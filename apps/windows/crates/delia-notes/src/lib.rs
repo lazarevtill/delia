@@ -24,7 +24,7 @@ use delia_core::retention::{KeptAudio, sweep_in_order};
 use delia_core::speakers::{Merged, merge, unmerge};
 use delia_core::text::push_word;
 use delia_store::losses_file::LossesFile;
-use delia_store::notes::NoteStore;
+use delia_store::notes::{AudioEntry, NoteStore};
 use delia_store::stop_file::{StopFile, StopReason};
 use recorder::Recorder;
 use std::collections::{HashMap, HashSet};
@@ -622,7 +622,7 @@ impl Inner {
     fn audio_kept(&self, id: &str) -> bool {
         let missing: Vec<SourceKind> = [SourceKind::Microphone, SourceKind::System]
             .into_iter()
-            .filter(|kind| !self.store.audio_path(id, *kind).exists())
+            .filter(|kind| !matches!(self.store.audio_entry(id, *kind), Ok(AudioEntry::File(_))))
             .collect();
         match missing.as_slice() {
             [] => true,
@@ -817,10 +817,9 @@ fn sweep_audio_holding(
     let size = |id: &str| {
         [SourceKind::Microphone, SourceKind::System]
             .iter()
-            .map(|kind| {
-                std::fs::metadata(store.audio_path(id, *kind))
-                    .map(|m| m.len())
-                    .unwrap_or(0)
+            .map(|kind| match store.audio_entry(id, *kind) {
+                Ok(AudioEntry::File(size)) => size,
+                _ => 0,
             })
             .sum::<u64>()
     };
@@ -2328,10 +2327,15 @@ impl Notes {
         }
         let mut outcome = Ok(());
         for kind in [SourceKind::Microphone, SourceKind::System] {
-            let path = self.inner.store.audio_path(id, kind);
-            if path.is_file()
-                && let Err(e) = move_file(&path)
-            {
+            let moved = self
+                .inner
+                .store
+                .audio_entry(id, kind)
+                .and_then(|entry| match entry {
+                    AudioEntry::File(_) => move_file(&self.inner.store.audio_path(id, kind)),
+                    _ => Ok(()),
+                });
+            if let Err(e) = moved {
                 outcome = Err(TrashError::Failed(e));
                 break;
             }
@@ -2383,7 +2387,12 @@ impl Notes {
     pub fn audio_left(&self, id: &str) -> bool {
         [SourceKind::Microphone, SourceKind::System]
             .into_iter()
-            .any(|kind| self.inner.store.audio_path(id, kind).is_file())
+            .any(|kind| {
+                matches!(
+                    self.inner.store.audio_entry(id, kind),
+                    Ok(AudioEntry::File(_))
+                )
+            })
     }
 
     /// R32: transcribes a ready note again from its kept audio.

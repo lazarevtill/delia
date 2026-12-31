@@ -22,6 +22,14 @@ pub struct NoteStore {
     root: PathBuf,
 }
 
+/// Recording R31, R32. Only a regular file has audio. A different entry at its
+/// name prevents transcription from silently treating that source as absent.
+pub enum AudioEntry {
+    Missing,
+    Other,
+    File(u64),
+}
+
 /// The notes that could be read, newest first, as their headers (R15), and the names of the folders whose note could
 /// not be.
 pub struct Listing {
@@ -166,15 +174,31 @@ impl NoteStore {
         self.root.join(id).join(file)
     }
 
-    /// Deletes both audio files; one that is already gone is fine.
+    /// Recording R31, R32: only regular files directly in a note folder are recorded audio.
+    /// Neither a link at a source name nor a link in place of the note folder owns any audio.
+    pub fn audio_entry(&self, id: &str, kind: SourceKind) -> io::Result<AudioEntry> {
+        let folder = self.folder(id)?;
+        // Most notes have no audio left. Only check the parent when there is a file.
+        match fs::symlink_metadata(self.audio_path(id, kind)) {
+            Ok(file) if file.is_file() && fs::symlink_metadata(folder)?.is_dir() => {
+                Ok(AudioEntry::File(file.len()))
+            }
+            Ok(_) => Ok(AudioEntry::Other),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(AudioEntry::Missing),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Deletes both recorded files. Missing sources and other kinds of entries stay alone.
     pub fn delete_audio(&self, id: &str) -> io::Result<()> {
-        self.folder(id)?;
         let mut outcome = Ok(());
         for kind in [SourceKind::Microphone, SourceKind::System] {
             // One file that can't go does not keep the other.
-            if let Err(e) = missing_ok(fs::remove_file(self.audio_path(id, kind))) {
-                outcome = outcome.and(Err(e));
-            }
+            let removed = self.audio_entry(id, kind).and_then(|entry| match entry {
+                AudioEntry::File(_) => missing_ok(fs::remove_file(self.audio_path(id, kind))),
+                _ => Ok(()),
+            });
+            outcome = outcome.and(removed);
         }
         outcome
     }
@@ -687,6 +711,49 @@ mod tests {
         fs::write(&system, b"RIFF").unwrap();
         store.delete_audio("1").unwrap();
         assert!(!system.exists());
+    }
+
+    // spec: recording R31. A directory with a source's name is not itself a recording.
+    #[test]
+    fn deleting_audio_skips_a_folder_with_a_source_name() {
+        let tmp = TempDir::new("audio-directory");
+        let store = store_with(&tmp, &[1]);
+        let mic = store.audio_path("1", SourceKind::Microphone);
+        let system = store.audio_path("1", SourceKind::System);
+        fs::create_dir(&mic).unwrap();
+        fs::write(mic.join("kept"), b"test").unwrap();
+        fs::write(&system, b"RIFF").unwrap();
+        store.delete_audio("1").unwrap();
+        assert_eq!(fs::read(mic.join("kept")).unwrap(), b"test");
+        assert!(!system.exists());
+    }
+
+    // spec: recording R31. A link has no recording of its own, even when its target is a WAV.
+    #[cfg(unix)]
+    #[test]
+    fn deleting_audio_leaves_a_link_and_its_target() {
+        let tmp = TempDir::new("audio-link");
+        let store = store_with(&tmp, &[1, 2]);
+        let path = store.audio_path("1", SourceKind::System);
+        let target = store.audio_path("2", SourceKind::System);
+        fs::write(&target, b"RIFF").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        store.delete_audio("1").unwrap();
+        assert!(path.is_symlink());
+        assert_eq!(fs::read(target).unwrap(), b"RIFF");
+    }
+
+    // spec: recording R31. A note's directory can change between listing it and sweeping it.
+    #[cfg(unix)]
+    #[test]
+    fn deleting_audio_skips_a_note_folder_replaced_with_a_link() {
+        let tmp = TempDir::new("audio-note-link");
+        let store = store_with(&tmp, &[1]);
+        let target = store.audio_path("1", SourceKind::Microphone);
+        fs::write(&target, b"RIFF").unwrap();
+        std::os::unix::fs::symlink(store.root().join("1"), store.root().join("2")).unwrap();
+        store.delete_audio("2").unwrap();
+        assert_eq!(fs::read(target).unwrap(), b"RIFF");
     }
 
     #[test]

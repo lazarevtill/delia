@@ -1629,6 +1629,32 @@ fn a_system_only_recording_is_transcribed_as_the_others() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+// spec: recording R7 R32. A present but unusable track is not a source that never
+// opened. Even a first transcription must not quietly omit that side of the call.
+#[test]
+fn a_non_file_source_does_not_silently_drop_one_side_on_the_first_run() {
+    let (root, store) = temp_store("not-a-source");
+    let id = store.create(1000).unwrap();
+    let mut both = note(&id, NoteStatus::Processing);
+    let mut second = both.sources[0].clone();
+    second.kind = SourceKind::System;
+    both.sources.push(second);
+    store.save(&both).unwrap();
+    let mic = store.audio_path(&id, SourceKind::Microphone);
+    write_wav(&mic, 1.0, 0.1);
+    std::fs::create_dir(store.audio_path(&id, SourceKind::System)).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    let result = notes.get(&id).unwrap();
+    assert_eq!(result.status, NoteStatus::Failed);
+    assert_eq!(
+        result.error.map(|e| e.code),
+        Some(ErrorCode::AudioUnreadable)
+    );
+    assert!(mic.is_file());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 // spec: recording R7
 #[test]
 fn a_wav_unreadable_at_decode_fails_with_audio_unreadable() {
@@ -1912,6 +1938,47 @@ fn the_budget_counts_only_finished_notes_audio() {
         ready_mic.exists(),
         "the ready note's audio fits the budget; the failed note's is not counted"
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31 R32. Names alone do not make a recording available.
+#[test]
+fn directories_at_both_source_names_are_not_a_kept_recording() {
+    let (root, store) = temp_store("kept-regular-sources");
+    let id = store.create(1000).unwrap();
+    let mut done = note(&id, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    store.save(&done).unwrap();
+    for source in [SourceKind::Microphone, SourceKind::System] {
+        std::fs::create_dir(store.audio_path(&id, source)).unwrap();
+    }
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(!notes.audio_kept(&id));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+// spec: recording R31 R32. The copy in another folder is neither counted nor recycled.
+#[cfg(unix)]
+#[test]
+fn a_link_does_not_charge_the_audio_budget_or_offer_delete_audio() {
+    let (root, store) = temp_store("budget-sources");
+    let id = store.create(1000).unwrap();
+    let mut done = note(&id, NoteStatus::Ready);
+    done.end_ms = Some(2000);
+    store.save(&done).unwrap();
+    let target = root.join("copy.wav");
+    write_wav(&target, 1.0, 0.1);
+    let link = store.audio_path(&id, SourceKind::Microphone);
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    delia_notes::sweep_audio(&store, &store.list().notes, 1, None, |_| panic!("no audio")).unwrap();
+    let notes = open(store, FakeEngines::new());
+    assert!(notes.wait_idle(IDLE));
+    assert!(!notes.audio_left(&id));
+    assert!(!notes.audio_kept(&id));
+    notes.recycle_audio(&id, |_| panic!("no audio")).unwrap();
+    assert!(link.is_symlink());
+    assert!(target.is_file());
     let _ = std::fs::remove_dir_all(root);
 }
 
