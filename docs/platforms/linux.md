@@ -62,7 +62,7 @@ AppImage AI-client setup invokes the persistent image with its configured `--mcp
 
 ## Desktop and audio behavior
 
-PipeWire's PulseAudio compatibility service, or PulseAudio itself, provides separate streams for the physical microphone and the default output sink's monitor. A monitor is never offered as a microphone. Native source/sink/server events refresh device state; capture-session events identify microphone holders by their actual process IDs and executable paths. They add no repeating idle device poll. The private integration check creates its own synthetic sinks and microphone and never connects to the owner's audio server:
+PipeWire's PulseAudio compatibility service, or PulseAudio itself, provides separate streams for the physical microphone and the default output sink's monitor. A monitor is never offered as a microphone. Native source/sink/server events refresh device state; capture-session events identify microphone holders by their actual process IDs and executable paths. They add no repeating idle device poll. The private integration check creates its own synthetic sinks and microphone and never connects to the owner's audio server. It checks equal track lengths and measures one second of 330 Hz on the microphone and 660 Hz on the output monitor. At least eight of ten 100 ms windows must contain the expected tone, allowing for partial windows at the start and end. Quiet padding, including low-level conversion noise, does not count.
 
 ```sh
 apps/linux/scripts/check-audio.sh

@@ -24,12 +24,82 @@ fn isolated_host() -> cpal::Host {
     host
 }
 
-fn play(device: &str, hz: f32, path: &std::path::Path) -> std::process::Child {
-    let samples: Vec<f32> = (0..delia_audio::SAMPLE_RATE)
+fn tone(hz: f32) -> Vec<f32> {
+    (0..delia_audio::SAMPLE_RATE)
         .map(|n| {
             (n as f32 * hz * std::f32::consts::TAU / delia_audio::SAMPLE_RATE as f32).sin() * 0.2
         })
-        .collect();
+        .collect()
+}
+
+// Both test tones have a whole number of cycles in 100 ms. Measure the share of each
+// window's energy at the expected frequency, independent of playback phase and gain.
+// A second of playback can straddle two partial windows. Quiet padding has no vote.
+fn has_tone(samples: &[f32], hz: f32) -> bool {
+    let rate = delia_audio::SAMPLE_RATE as usize;
+    let size = rate / 10;
+    let mut audible = 0;
+    let mut matched = 0;
+    for window in samples.chunks(size) {
+        let energy: f32 = window.iter().map(|x| x * x).sum();
+        if energy < 0.02_f32.powi(2) * size as f32 {
+            continue;
+        }
+        audible += 1;
+        let (mut sine, mut cosine) = (0.0, 0.0);
+        for (i, sample) in window.iter().enumerate() {
+            let (s, c) = (i as f32 * hz * std::f32::consts::TAU / rate as f32).sin_cos();
+            sine += sample * s;
+            cosine += sample * c;
+        }
+        let at_tone = 2.0 * (sine * sine + cosine * cosine) / size as f32;
+        if at_tone >= 0.8 * energy {
+            matched += 1;
+        }
+    }
+    println!("{hz} Hz: {matched} matching windows of {audible} audible");
+    (8..=10).contains(&matched) && audible <= 11 && audible - matched <= 2
+}
+
+fn distinct_sources(mic: &[f32], call: &[f32]) -> bool {
+    let input = has_tone(mic, 330.0);
+    let output = has_tone(call, 660.0);
+    input && output
+}
+
+// spec: recording R13 R15. The WAV timeline includes silence before and after playback.
+#[test]
+fn source_check_ignores_one_bit_noise_in_silence() {
+    let mut mic = tone(330.0);
+    let mut call = tone(660.0);
+    for _ in 0..200 {
+        mic.extend([-1.0 / 32768.0, 1.0 / 32768.0]);
+        call.extend([0.0, 0.0]);
+    }
+    assert!(distinct_sources(&mic, &call));
+    let mut delayed = vec![0.0; delia_audio::SAMPLE_RATE as usize / 20];
+    delayed.extend_from_slice(&call);
+    assert!(distinct_sources(&mic, &delayed));
+}
+
+// spec: recording R13 R15. Both tones must really be present on their own tracks.
+#[test]
+fn source_check_rejects_swapped_duplicated_or_truncated_tracks() {
+    let mic = tone(330.0);
+    let call = tone(660.0);
+    assert!(distinct_sources(&mic, &call));
+    assert!(!distinct_sources(&call, &mic));
+    assert!(!distinct_sources(&mic, &mic));
+    assert!(!distinct_sources(&mic[..mic.len() / 4], &mic));
+    assert!(!distinct_sources(&mic[..mic.len() / 4], &call));
+    assert!(!distinct_sources(&mic, &tone(880.0)));
+    let mixed: Vec<_> = mic.iter().zip(&call).map(|(a, b)| (a + b) / 2.0).collect();
+    assert!(!distinct_sources(&mixed, &call));
+    assert!(!distinct_sources(&mic, &mixed));
+}
+
+fn play(device: &str, hz: f32, path: &std::path::Path) -> std::process::Child {
+    let samples = tone(hz);
     let mut wav = delia_audio::WavWriter::create(path).unwrap();
     wav.write(&samples).unwrap();
     wav.finish().unwrap();
@@ -75,14 +145,8 @@ fn separate_microphone_and_sink_monitor_reach_the_shared_timeline() {
     let mic = delia_audio::read_wav(&root.join("microphone.wav")).unwrap();
     let call = delia_audio::read_wav(&root.join("system.wav")).unwrap();
     assert_eq!(mic.len(), call.len());
-    let crossings = |samples: &[f32]| {
-        samples
-            .windows(2)
-            .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
-            .count()
-    };
     assert!(
-        crossings(&call) > crossings(&mic) * 3 / 2,
+        distinct_sources(&mic, &call),
         "each track must contain its own source"
     );
     std::fs::remove_dir_all(root).unwrap();
