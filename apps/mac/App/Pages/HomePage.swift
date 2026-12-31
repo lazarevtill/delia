@@ -90,6 +90,17 @@ enum HomeLevelSource: Equatable {
         guard visible, state == .recording, !paused, let noteID else { self = .off; return }
         self = island.levelNoteID == noteID ? .island : .home(noteID)
     }
+
+    @MainActor func reading(island: IslandController, local: (id: String, sources: [SourceSnapshot])?) -> [SourceSnapshot]? {
+        let sources: [SourceSnapshot]? = switch self {
+        case .off: nil
+        case .island: island.levelsUnavailable ? nil : island.sources
+        case .home(let id): local?.id == id ? local?.sources : nil
+        }
+        // A read before the writer has started gives no samples. Keep known connections and warnings.
+        guard let sources, !sources.isEmpty else { return nil }
+        return sources
+    }
 }
 
 /// The mascot, Record or Stop, and what goes with them: the shortcut, the microphone, the getting-ready line, and while
@@ -104,11 +115,7 @@ private struct Recorder: View {
         let active = recording.state != .idle, visible = runtime.ui.windowOnScreen
         let reader = HomeLevelSource(noteID: runtime.feed.summary?.noteID, visible: visible, state: recording.state,
                                      paused: recording.pauseState == .paused, island: runtime.island)
-        let live: [SourceSnapshot]? = switch reader {
-        case .off: nil
-        case .island: runtime.island.levelsUnavailable ? nil : runtime.island.sources
-        case .home(let id): levels?.id == id ? levels?.sources : nil
-        }
+        let live = reader.reading(island: runtime.island, local: levels)
         let sources = (live ?? recording.snapshots).filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }
         // The call's sound turned off has no lines; the sound system's own failure is Home's card, not a source's line.
         let kinds = CaptureSource.allCases.filter { $0 == .microphone || runtime.appSettings.value.recordCallSound }

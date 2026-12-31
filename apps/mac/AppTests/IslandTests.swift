@@ -238,8 +238,11 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     }
     island.showRecording(active)
     island.visibilityChanged(true)
+    // Before the first reading, Home must keep the capture controller's known source connections.
+    #expect(home().reading(island: island, local: nil) == nil)
     try await until { island.sources.count == 1 }
     #expect(home() == .island)
+    #expect(home().reading(island: island, local: nil)?.first?.level == 0.5)
     #expect(home("next") == .home("next"))
     #expect(home(nil) == .off)
     #expect(home(visible: false) == .off)
@@ -248,6 +251,10 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     #expect(home(paused: true) == .off)
     island.visibilityChanged(false)
     #expect(home() == .home("r") && !island.scheduled)
+    let connected = SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0.25)
+    #expect(home().reading(island: island, local: ("r", [])) == nil)
+    #expect(home().reading(island: island, local: ("old", [connected])) == nil)
+    #expect(home().reading(island: island, local: ("r", [connected]))?.first?.level == 0.25)
     island.visibilityChanged(true)
     #expect(home() == .island && island.scheduled)
     island.hide()
