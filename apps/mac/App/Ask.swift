@@ -83,7 +83,7 @@ struct AskOrder: Equatable {
 /// An answer, with its rows read once off the main actor, and the titles of the calls it was asked with; R8: their ids and
 /// starts, which its sources open and name, and whether it shows a source.
 struct AskAnswer {
-    let text: String, rows: [AnswerRow], titles: [String]
+    let question: String?, text: String, rows: [AnswerRow], titles: [String]
     var ids: [String] = [], starts: [String] = [], cites = false
 }
 
@@ -214,9 +214,13 @@ extension AskProblem {
         case .success(let text):
             // R8: across calls, each mark of a call it was asked with is a source.
             let sources = scope == .calls ? fresh.ids.count : nil
-            let (rows, cites) = await Task.detached { (answerRows(text, sources: sources), sources.map { askCites(text, calls: $0) } ?? false) }.value
+            let (rows, cites) = await Task.detached {
+                let blocks = summaryBlocks(text, sources: sources)
+                return (answerRows(blocks), sources != nil && askCites(blocks))
+            }.value
             guard token == mine else { return }
-            answers[scope] = AskAnswer(text: text, rows: rows, titles: fresh.titles, ids: fresh.ids, starts: fresh.starts, cites: cites)
+            answers[scope] = AskAnswer(question: scope.isBrief ? nil : whiteSpaceTrimmed(question), text: text, rows: rows,
+                                       titles: fresh.titles, ids: fresh.ids, starts: fresh.starts, cites: cites)
             let took = ContinuousClock.now - began
             log("ask-ms \(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000)")
         }

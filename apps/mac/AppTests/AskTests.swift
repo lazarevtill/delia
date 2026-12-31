@@ -1600,6 +1600,53 @@ extension FocusedPageTests {
         #expect(!nodes.isEmpty && nodes.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(nodes)")
     }
 
+    // spec: ask R3 R8. The answer still belongs to its original question after the field changes. Both
+    // jumps are local navigation, including in a view too short to show the answer and the controls at once.
+    @Test(.timeLimit(.minutes(1))) func aLongAnswerKeepsItsQuestionAndBothWaysBack() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let answer = "Friday (0:01) [1].\n\n" + String(repeating: "- Plan the next update.\n", count: 90) + "- Last point."
+        let model = FakeTextModel(reply: { _, _ in .success(answer) })
+        let runtime = try summaryRuntime(dir, model: model), ask = runtime.ask
+        let id = try await call(runtime, "Planning", at: 1000, lines: ["Hello.", "We ship on Friday."], summary: "Ship Friday.")
+        let window = try await noteWindow(runtime, id); defer { window.close() }
+        runtime.library.selection = .page(.home)
+        try await untilShown(window, S.askStaysMac("1"), S.askButton())
+        let original = "What day will we ship?"
+        await ask.send(.calls, question: original, named: try #require(ask.plans[.calls]))
+        try await untilDrawn(window) { ask.answers[.calls] != nil }
+        #expect(typeIntoField(window, label: S.askPlaceholder(), "What comes next?"))
+        try await untilShown(window, S.askShowAnswer(), S.askReturnQuestion(), original)
+        let title = accessibilityNodes(window).filter { $0.value == original || $0.label == original }
+        #expect(!title.isEmpty && title.allSatisfy { $0.identifier.hasPrefix("external.") })
+        func visible(_ words: String) -> Bool {
+            var found = false
+            _ = accessibilityNodes(window, stop: { node, object in
+                guard node.label == words || node.value == words,
+                      let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue else { return false }
+                found = window.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+                return found
+            })
+            return found
+        }
+        try #require(pressAccessibilityElement(window, label: S.askShowAnswer()))
+        try await untilDrawn(window) { visible(original) }
+        func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+        let content = try #require(window.contentView)
+        let home = try #require(scrolls(content).max { a, b in
+            (a.documentView?.frame.height ?? 0) < (b.documentView?.frame.height ?? 0)
+        })
+        try await untilDrawn(window) {
+            let clip = home.contentView
+            clip.scroll(to: NSPoint(x: 0, y: max(0, (home.documentView?.frame.height ?? 0) - clip.bounds.height)))
+            home.reflectScrolledClipView(clip)
+            return visible(S.askReturnQuestion()) && !visible(S.askButton())
+        }
+        try #require(pressAccessibilityElement(window, label: S.askReturnQuestion()))
+        try await untilDrawn(window) { visible(S.askButton()) }
+        #expect(model.requests.count == 1)
+        #expect(ask.answers[.calls]?.text == answer)
+    }
+
     // spec: ask R7 R8: on Home the line names the calls by title and start, marked as not Delia's words; an answer's mark is a
     // link in its text and its VoiceOver action, named by its call and time, which opens the call at that moment, and with a
     // mark shown the list of the calls does not show
@@ -1615,6 +1662,9 @@ extension FocusedPageTests {
         let named = accessibilityNodes(window).filter { $0.label == names || $0.value == names }
         #expect(!named.isEmpty && named.allSatisfy { $0.identifier.hasPrefix("external.") }, "\(named)")
         await ask.send(.calls, question: "When?", named: try #require(ask.plans[.calls]))
+        // The first row may be outside the lazy stack's visible area on a short Home.
+        try await untilShown(window, S.askShowAnswer())
+        try #require(pressAccessibilityElement(window, label: S.askShowAnswer()))
         try await untilShown(window, text, S.askCopy())
         #expect(!UIRunCheckRules.shows(accessibilityNodes(window), S.askFrom("Planning")))
         #expect(performAccessibilityAction(window, label: text, action: S.askSourceTime("1", "Planning", start, "0:01")))

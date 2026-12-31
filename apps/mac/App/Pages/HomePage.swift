@@ -11,6 +11,10 @@ struct HomePage: View {
     let library: NotesLibrary
     @Environment(\.openSettings) private var openSettings
     var body: some View {
+        ScrollViewReader { proxy in home(proxy) }
+    }
+
+    private func home(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(spacing: 0) {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
@@ -28,7 +32,7 @@ struct HomePage: View {
                 MeetingsView(runtime: runtime)
                 RecentNotes(library: library, recording: runtime.feed.summary?.noteID, transcription: runtime.transcription).padding(.top, 40)
                 // Ask R3, Ruling 11: only once the library holds a ready call, so a new user's Home stays as it is.
-                if !library.callIDs.isEmpty { AskView(runtime: runtime, scope: .calls).padding(.top, 32) }
+                if !library.callIDs.isEmpty { AskView(runtime: runtime, scope: .calls, scroll: proxy).padding(.top, 32) }
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 32)

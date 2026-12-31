@@ -72,6 +72,11 @@ struct AskView: View {
     var time: ((Int64) -> Void)? = nil
     /// R5: a brief's Close; nil for a question.
     var close: (() -> Void)? = nil
+    /// R3, R6: jump within the containing page only on a click. A brief has no typed question.
+    var scroll: ScrollViewProxy? = nil
+    private enum Anchor { case question, answer }
+    @FocusState private var editing: Bool
+    @AccessibilityFocusState private var reading: Bool
     @State private var question = ""
     /// The state of the model on this Mac chosen, Apple's or On this Mac's, followed only while the view shows.
     @State private var model: TextModelState?
@@ -94,6 +99,7 @@ struct AskView: View {
             if !waits { HStack(spacing: 10) {
                 if !brief {
                     TextField(placeholder, text: $question).textFieldStyle(.roundedBorder).accessibilityLabel(placeholder)
+                        .focused($editing).id(Anchor.question)
                         .onSubmit { _ = askClick(runtime, scope, question: question, shown: plan) }.disabled(asking)
                 }
                 if asking {
@@ -109,11 +115,23 @@ struct AskView: View {
                 }
                 if let close { Button(S.briefClose(), action: close) }
             } } else if let close { Button(S.briefClose(), action: close) }
+            if !asking, let scroll, ask.answers[scope]?.question != nil {
+                Button(S.askShowAnswer()) {
+                    editing = false
+                    scroll.scrollTo(Anchor.answer, anchor: .top)
+                    reading = true
+                }.buttonStyle(.link)
+            }
             if let plan, !asking { line(plan, shown: problem?.text) }
             if let problem { noteCard(runtime, scheme: scheme, strong: contrast == .increased, problem.text, icon: "exclamationmark.circle", button: button(problem.fix),
                                    identifier: ask.problems[scope]?.title == nil ? "" : "external.ask-title") }
             if let answer = ask.answers[scope] {
                 let sources = answerSources(answer)
+                if let asked = answer.question {
+                    Text(asked).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("external.ask-question")
+                        .accessibilityFocused($reading).id(Anchor.answer)
+                }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(answer.rows) { AnswerRowView(row: $0, tick: nil, time: time, source: sources).padding(.vertical, 3) }
                 }
@@ -123,11 +141,19 @@ struct AskView: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.ask-from")
                 }
                 let done = copied == answer.text
-                Button(done ? S.askCopied() : S.askCopy()) {
-                    copyOnPage(answer.text, runtime: runtime); copied = answer.text
-                    AccessibilityNotification.Announcement(S.askCopied()).post()
+                HStack(spacing: 12) {
+                    Button(done ? S.askCopied() : S.askCopy()) {
+                        copyOnPage(answer.text, runtime: runtime); copied = answer.text
+                        AccessibilityNotification.Announcement(S.askCopied()).post()
+                    }
+                    .accessibilityValue(done ? S.askCopied() : "")
+                    if !waits, let scroll, answer.question != nil {
+                        Button(S.askReturnQuestion()) {
+                            scroll.scrollTo(Anchor.question, anchor: .center)
+                            editing = true
+                        }.buttonStyle(.link)
+                    }
                 }
-                .accessibilityValue(done ? S.askCopied() : "")
             }
         }
         .task(id: askPlanKey(runtime, scope, question: question, model: model)) { await read() }

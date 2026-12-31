@@ -79,8 +79,13 @@ struct AnswerRow: Sendable, Identifiable {
 /// R16: `text`'s blocks as rows, each list item a row of its own, so the page builds only the rows it shows; ask R8: with
 /// `sources`, an answer across calls' marks of its calls as sources.
 nonisolated func answerRows(_ text: String, sources: Int? = nil) -> [AnswerRow] {
+    answerRows(summaryBlocks(text, sources: sources))
+}
+
+/// Ask R8: share the parsing of an answer with the check for source links.
+nonisolated func answerRows(_ blocks: [SummaryBlock]) -> [AnswerRow] {
     var rows: [AnswerRow] = []
-    for block in summaryBlocks(text, sources: sources) {
+    for block in blocks {
         switch block {
         case .heading(let level, let runs): rows.append(AnswerRow(id: rows.count, kind: .heading(level: level, runs: runs)))
         case .paragraph(let runs): rows.append(AnswerRow(id: rows.count, kind: .paragraph(runs)))

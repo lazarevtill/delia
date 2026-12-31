@@ -74,7 +74,7 @@ struct SummaryView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             if let file { answers(file, running: run != nil, proxy: proxy) }
-                            askRow(under: file != nil)
+                            askRow(under: file != nil, scroll: proxy)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -369,14 +369,14 @@ struct SummaryView: View {
     }
     /// Ask R6: Ask about this call, folded under the summary and its follow-ups until clicked, for a ready call that is no draft;
     /// open, it gives Summary the larger side of the column (`summaryNeedsRoom`), and another note shows it folded again.
-    @ViewBuilder private func askRow(under answers: Bool) -> some View {
+    @ViewBuilder private func askRow(under answers: Bool, scroll: ScrollViewProxy? = nil) -> some View {
         let id = note.header.id
         if note.header.status == .ready, !note.header.isDraft {
             let open = runtime.library.askOpen == id
             VStack(alignment: .leading, spacing: 10) {
                 if answers { Divider() } // apart from the answers above it
                 Unfold(title: S.askCallHeading(), open: open) { runtime.library.askOpen = open ? nil : id }
-                if open { AskView(runtime: runtime, scope: .call(id), time: time) }
+                if open { AskView(runtime: runtime, scope: .call(id), time: time, scroll: scroll) }
             }
             .padding(roomy ? 12 : 0)
         }

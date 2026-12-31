@@ -3067,6 +3067,24 @@
         "mac"
       ]
     },
+    "ask.show-answer": {
+      "en": "Show last answer",
+      "ru": "К последнему ответу",
+      "es": "Ver la última respuesta",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "ask.return-question": {
+      "en": "Back to question",
+      "ru": "К вопросу",
+      "es": "Volver a la pregunta",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "ask.copy": {
       "en": "Copy",
       "ru": "Копировать",

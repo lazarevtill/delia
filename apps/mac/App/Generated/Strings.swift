@@ -1691,6 +1691,20 @@ enum S {
         return fill(pick(en, ru, es), [a0, a1, a2, a3])
     }
 
+    static func askShowAnswer() -> String {
+        let en = "Show last answer"
+        let ru = "К последнему ответу"
+        let es = "Ver la última respuesta"
+        return pick(en, ru, es)
+    }
+
+    static func askReturnQuestion() -> String {
+        let en = "Back to question"
+        let ru = "К вопросу"
+        let es = "Volver a la pregunta"
+        return pick(en, ru, es)
+    }
+
     static func askCopy() -> String {
         let en = "Copy"
         let ru = "Копировать"

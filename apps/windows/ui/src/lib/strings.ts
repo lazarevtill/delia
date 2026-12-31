@@ -1856,6 +1856,18 @@ export const S = {
     const es = "{0}: abrir «{1}», {2}, en {3}";
     return fill(pick(en, ru, es), [a0, a1, a2, a3]);
   },
+  askShowAnswer(): string {
+    const en = "Show last answer";
+    const ru = "К последнему ответу";
+    const es = "Ver la última respuesta";
+    return pick(en, ru, es);
+  },
+  askReturnQuestion(): string {
+    const en = "Back to question";
+    const ru = "К вопросу";
+    const es = "Volver a la pregunta";
+    return pick(en, ru, es);
+  },
   askCopy(): string {
     const en = "Copy";
     const ru = "Копировать";

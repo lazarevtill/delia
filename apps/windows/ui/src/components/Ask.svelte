@@ -51,6 +51,14 @@
   let asking = $state(false);
   // With the question it answers, as the box may hold another by now.
   let answer = $state<(AskAnswer & { question: string }) | null>(null);
+  let answered = $state<HTMLElement>();
+
+  // R3, R6: leaving the preview in place keeps the next send explicit. Move only on a navigation click.
+  function jump(to: HTMLElement | undefined) {
+    to?.focus({ preventScroll: true });
+    to?.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+
   // Why the plan cannot be read, and why the last question failed: kept apart, so a plan read again never hides a
   // failed question.
   let planError = $state<string | null>(null);
@@ -288,6 +296,9 @@
     {/if}
     <!-- The start and the end are said, never the whole answer. -->
     <span class="unseen" role="status">{asking ? S.askAsking() : answer !== null && sendError === null ? S.askAnswered() : ""}</span>
+    {#if answer !== null && !asking}
+      <button type="button" class="link show-answer" onclick={() => jump(answered)}>{S.askShowAnswer()}</button>
+    {/if}
     <!-- R3: once there is a question, as only then a click sends; with no call to ask about, at once. -->
     {#if plan !== null && (plan.taken === 0 || !blank)}
       <!-- The calls of the question before, muted until those of this one are found. -->
@@ -318,21 +329,26 @@
       </div>
     {/if}
   {/if}
-  {#if answer !== null}
-    <div class="answer">
-      <p class="asked">{answer.question}</p>
-      <Markdown text={answer.text} {ontime} {sources} under={only ? 3 : 2} />
-      {#if !only && !cited}
-        <p class="detail">{S.askFrom(named(answer.calls))}</p>
-      {/if}
-      <button type="button" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
-    </div>
-  {/if}
   {#if planError}
     <p class="error" role="alert" tabindex="-1" bind:this={failed}>{planError}</p>
   {/if}
   {#if sendError}
     <p class="error" role="alert">{sendError}</p>
+  {/if}
+  {#if answer !== null}
+    <div class="answer">
+      <p class="asked" tabindex="-1" bind:this={answered}>{answer.question}</p>
+      <Markdown text={answer.text} {ontime} {sources} under={only ? 3 : 2} />
+      {#if !only && !cited}
+        <p class="detail">{S.askFrom(named(answer.calls))}</p>
+      {/if}
+      <div class="answer-actions">
+        <button type="button" class="copy-answer" onclick={copy}>{copied ? S.askCopied() : S.askCopy()}</button>
+        {#if box}
+          <button type="button" class="link return-question" onclick={() => jump(box)}>{S.askReturnQuestion()}</button>
+        {/if}
+      </div>
+    </div>
   {/if}
 </section>
 {/if}
@@ -367,10 +383,20 @@
     border-radius: 8px;
     background: var(--delia-surface);
   }
+  button.show-answer,
+  button.return-question {
+    min-height: var(--control-height);
+  }
+  textarea {
+    /* Include the question heading on the way back. */
+    scroll-margin-block-start: 48px;
+  }
   .asked {
+    scroll-margin-block-start: 20px;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
+  .answer-actions,
   .needs {
     display: flex;
     flex-wrap: wrap;

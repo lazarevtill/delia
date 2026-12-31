@@ -1218,9 +1218,10 @@ struct UICheckConfig: Decodable {
                         name + "-request")
             try require(askSends == 0, name + "-sent-nothing")
             w.makeFirstResponder(nil)
-            func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
-            if let document = w.contentView.map(fields)?.first(where: { $0.placeholderString == placeholder })?.enclosingScrollView?.documentView {
-                document.scrollToVisible(NSRect(x: 0, y: document.isFlipped ? document.bounds.maxY - 1 : 0, width: 1, height: 1))
+            try require(pressAccessibilityElement(w, label: S.askShowAnswer()), name + "-show")
+            try await until(name + "-visible") {
+                guard let answer = ask.answers[scope], answer.question == question else { return false }
+                return shows(answer.text, S.askReturnQuestion())
             }
             await frame(w)
             try accessibilityTree(w, outlineEnds: outlineEnds).write(to: report.appending(path: name == "ask" ? "home-ask-tree.txt" : "note-ask-tree.txt"), atomically: true, encoding: .utf8)

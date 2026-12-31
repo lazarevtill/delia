@@ -367,7 +367,12 @@ func askSources(_ text: String, calls: Int, before: inout [Unicode.Scalar]) -> [
 
 /// R8: whether an answer shows a source: a mark in the text of its blocks, a code span's text being no mark.
 public func askCites(_ text: String, calls: Int) -> Bool {
-    summaryBlocks(text, sources: calls).contains { block in
+    askCites(summaryBlocks(text, sources: calls))
+}
+
+/// R8: which answers already show their sources, without reading the Markdown a second time.
+public func askCites(_ blocks: [SummaryBlock]) -> Bool {
+    blocks.contains { block in
         switch block {
         case .heading(_, let runs), .paragraph(let runs): runs.contains { $0.source != nil }
         case .list(_, let items): items.contains { $0.runs.contains { $0.source != nil } }

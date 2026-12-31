@@ -2183,6 +2183,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0, a1, a2, a3])
     }
 
+    pub fn ask_show_answer() -> String {
+        let en = "Show last answer";
+        let ru = "К последнему ответу";
+        let es = "Ver la última respuesta";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_return_question() -> String {
+        let en = "Back to question";
+        let ru = "К вопросу";
+        let es = "Volver a la pregunta";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn ask_copy() -> String {
         let en = "Copy";
         let ru = "Копировать";
