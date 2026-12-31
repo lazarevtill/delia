@@ -1622,6 +1622,12 @@ export const S = {
     const es = "Delia se agregó a {0}.";
     return fill(pick(en, ru, es), [a0]);
   },
+  mcpCheckConnection(a0: string): string {
+    const en = "To check the connection, type /mcp in a new {0} chat and look for Delia.";
+    const ru = "Чтобы проверить подключение, введите /mcp в новом чате {0} и найдите Delia в списке.";
+    const es = "Para comprobar la conexión, escribe /mcp en un chat nuevo de {0} y busca Delia en la lista.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   mcpFinishIn(a0: string): string {
     const en = "Finish in {0}.";
     const ru = "Завершите подключение в {0}.";
