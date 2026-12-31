@@ -39,13 +39,21 @@ export function appName(id: string): string {
   return names[id]?.() ?? id;
 }
 
+/** Show where to check status without adding anything to the setup command on the clipboard. */
+function withConnectionCheck(row: AppRow, text: string): string {
+  if ((row.kind === "command" || row.kind === "terminal") && (row.id === "claude-code" || row.id === "codex")) {
+    return text + " " + S.mcpCheckConnection(appName(row.id));
+  }
+  return text;
+}
+
 /** The line a Connect leaves under its row; none for a cancelled Choose…. A command app's program not found offers
  * Choose…; a link has nothing to choose. */
 export function connectedLine(row: AppRow, connected: Connected): { text: string; choose: boolean } | null {
   const name = appName(row.id);
   switch (connected) {
     case "added":
-      return { text: S.mcpAdded(name), choose: false };
+      return { text: withConnectionCheck(row, S.mcpAdded(name)), choose: false };
     case "failed":
       return { text: S.mcpFailed(name), choose: false };
     case "removed":
@@ -67,7 +75,9 @@ export function pasteLine(row: AppRow): string {
   if (row.kind === "prompt") {
     return S.mcpPasteChat(appName(row.id));
   }
-  return row.kind === "command" || row.kind === "terminal" ? S.mcpPasteConsole() : S.mcpPasteSettings(appName(row.id));
+  return row.kind === "command" || row.kind === "terminal"
+    ? withConnectionCheck(row, S.mcpPasteConsole())
+    : S.mcpPasteSettings(appName(row.id));
 }
 
 type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed" | "entryFailed";

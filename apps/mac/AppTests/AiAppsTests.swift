@@ -12,6 +12,23 @@ func aiAppsConfig() throws -> AiAppsConfig {
 }
 private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { try #require(config.clients.first { $0.id == id }) }
 
+// spec: mcp R1. The check is guidance for the two command clients only. It never
+// becomes part of the command on the clipboard, including VS Code's Terminal fallback.
+@MainActor @Test func onlyCommandAppsOfferTheConnectionCheck() throws {
+    for client in try aiAppsConfig().clients {
+        let name = aiAppName(client.id)
+        let check = client.id == "claude-code" || client.id == "codex"
+        for line in [S.mcpAdded(name), S.mcpPasteTerminal()] {
+            let shown = client.withConnectionCheck(line)
+            #expect(shown.hasPrefix(line))
+            #expect(shown.contains("/mcp") == check)
+            if check { #expect(shown.contains(name)) }
+            else { #expect(shown == line) }
+        }
+        #expect(!setupText(client, helper: "/Applications/Delia.app/delia-mcp").contains("/mcp "))
+    }
+}
+
 /// The words of a line of plain words and single-quoted parts, as a shell splits it.
 private func shellWords(_ line: String) -> [String] {
     var words: [String] = [], word: String?, quoted = false, escaped = false

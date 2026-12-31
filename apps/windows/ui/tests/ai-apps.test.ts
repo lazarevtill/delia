@@ -27,10 +27,38 @@ test("each app is named by the catalog, and an unknown one as it is", () => {
 });
 
 // spec: mcp R1
+test("command clients explain how to check Delia without sending any call to the assistant", () => {
+  for (const id of ["claude-code", "codex"]) {
+    const row: AppRow = { id, kind: "command", found: true, copy: "setup" };
+    for (const result of each(() => ({
+      added: connectedLine(row, "added")!.text,
+      paste: pasteLine(row),
+      portable: pasteLine({ ...row, kind: "terminal" }),
+      refused: manualSetup(row, "copyFailed")!,
+      failed: connectedLine(row, "failed")!.text,
+    }))) {
+      for (const line of [result.added, result.paste, result.portable, result.refused.hint]) {
+        assert.match(line, /\/mcp\b/);
+        assert.ok(line.includes(appName(id)), line);
+      }
+      assert.equal(result.refused.text, "setup");
+      assert.doesNotMatch(result.failed, /\/mcp\b/);
+    }
+  }
+  for (const id of ["cursor", "vscode", "claude-desktop", "other-mcp"]) {
+    const row: AppRow = { id, kind: "link", found: true, copy: "" };
+    assert.doesNotMatch(pasteLine(row), /\/mcp\b/);
+    assert.doesNotMatch(connectedLine(row, "opened")!.text, /\/mcp\b/);
+  }
+});
+
+// spec: mcp R1
 test("a Connect says what happened, and a program not found offers Choose…", () => {
   const codex: AppRow = { id: "codex", kind: "command", found: false, copy: "" };
   const cursor: AppRow = { id: "cursor", kind: "link", found: false, copy: "" };
-  assert.deepEqual(connectedLine(codex, "added"), { text: S.mcpAdded(S.mcpAppCodex()), choose: false });
+  assert.deepEqual(connectedLine(codex, "added"), {
+    text: S.mcpAdded(S.mcpAppCodex()) + " " + S.mcpCheckConnection(S.mcpAppCodex()), choose: false,
+  });
   assert.deepEqual(connectedLine(codex, "failed"), { text: S.mcpFailed(S.mcpAppCodex()), choose: false });
   assert.deepEqual(connectedLine(codex, "slow"), { text: S.mcpSlow(S.mcpAppCodex()), choose: false });
   assert.deepEqual(connectedLine(cursor, "opened"), { text: S.mcpFinishIn(S.mcpAppCursor()), choose: false });
@@ -46,7 +74,7 @@ test("a Connect says what happened, and a program not found offers Choose…", (
 // spec: mcp R1
 test("a command is pasted in a terminal and an entry in the app's settings", () => {
   const row = (id: string, kind: AppRow["kind"]): AppRow => ({ id, kind, found: true, copy: "" });
-  assert.equal(pasteLine(row("claude-code", "command")), S.mcpPasteConsole());
+  assert.equal(pasteLine(row("claude-code", "command")), S.mcpPasteConsole() + " " + S.mcpCheckConnection(S.mcpAppClaudeCode()));
   assert.equal(pasteLine(row("cursor", "link")), S.mcpPasteSettings(S.mcpAppCursor()));
   assert.equal(pasteLine(row("claude-desktop", "copy")), S.mcpPasteSettings(S.mcpAppClaudeDesktop()));
 });
@@ -55,7 +83,7 @@ test("a command is pasted in a terminal and an entry in the app's settings", () 
 test("portable Linux commands are still pasted in a terminal", () => {
   for (const id of ["claude-code", "codex"]) {
     const row: AppRow = { id, kind: "terminal", found: false, copy: "" };
-    assert.equal(pasteLine(row), S.mcpPasteConsole());
+    assert.equal(pasteLine(row), S.mcpPasteConsole() + " " + S.mcpCheckConnection(appName(id)));
     assert.doesNotMatch(pasteLine(row), /PowerShell|Command Prompt/);
   }
 });

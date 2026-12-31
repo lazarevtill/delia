@@ -39,6 +39,11 @@ struct AiClient: Decodable, Sendable {
     var encoding: Encoding?
     /// Its Copy gives an entry for the app's own settings, not a line for Terminal.
     var copiesAnEntry: Bool { copy.hasPrefix("{") }
+    /// /mcp lists servers in a new Claude Code or Codex chat. Keep the hint out of the copied command.
+    @MainActor func withConnectionCheck(_ text: String) -> String {
+        guard kind == .command, id == "claude-code" || id == "codex" else { return text }
+        return text + " " + S.mcpCheckConnection(aiAppName(id))
+    }
 }
 
 private func executableFile(_ file: URL) -> Bool {

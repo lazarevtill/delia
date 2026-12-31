@@ -64,7 +64,7 @@ private struct AiAppRow: View {
     private var paste: String {
         if client.kind == .copy { return S.mcpPasteOther() }
         if client.kind == .prompt { return S.mcpPasteChat(name) }
-        return client.copiesAnEntry ? S.mcpPasteSettings(name) : S.mcpPasteTerminal()
+        return client.copiesAnEntry ? S.mcpPasteSettings(name) : client.withConnectionCheck(S.mcpPasteTerminal())
     }
     private var message: String? {
         if running { return apps.copying.contains(client.id) ? S.mcpCopying(name) : S.mcpConnecting(name) }
@@ -73,7 +73,7 @@ private struct AiAppRow: View {
     }
     private var result: String? {
         switch outcome {
-        case .added: return S.mcpAdded(name)
+        case .added: return client.withConnectionCheck(S.mcpAdded(name))
         case .finishIn: return client.kind == .prompt ? S.mcpSendIn(name) : S.mcpFinishIn(name)
         case .failed: return S.mcpFailed(name)
         case .removed: return S.mcpRemoved(name)

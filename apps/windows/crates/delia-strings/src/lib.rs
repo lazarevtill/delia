@@ -1910,6 +1910,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_check_connection(a0: &str) -> String {
+        let en = "To check the connection, type /mcp in a new {0} chat and look for Delia.";
+        let ru = "Чтобы проверить подключение, введите /mcp в новом чате {0} и найдите Delia в списке.";
+        let es = "Para comprobar la conexión, escribe /mcp en un chat nuevo de {0} y busca Delia en la lista.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn mcp_finish_in(a0: &str) -> String {
         let en = "Finish in {0}.";
         let ru = "Завершите подключение в {0}.";
