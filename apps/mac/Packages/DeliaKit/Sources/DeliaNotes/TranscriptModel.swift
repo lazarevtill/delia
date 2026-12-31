@@ -51,7 +51,9 @@ public final class TranscriptDisplay: Sendable {
 @MainActor @Observable public final class TranscriptModel {
     public private(set) var noteID:String?
     public private(set) var epoch=UUID()
-    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil } }
+    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil; onlyLive = false } }
+    // True only after we have checked every row in this array. Any replacement resets it.
+    @ObservationIgnored private var onlyLive = false
     @ObservationIgnored private var displayRows: TranscriptDisplay?
     /// Playhead, scrolling and pointer changes reuse the same rows. Read lines even on a hit so the view
     /// keeps observing edits, live lines, a final transcript and a change of selection.
@@ -120,10 +122,43 @@ public final class TranscriptDisplay: Sendable {
         if note.header.status == .ready {
             apply(.replace(BuiltTranscript(speakers:note.body.speakers,lines:note.body.lines)),stamp:stamp,wasAtBottom:wasAtBottom,anchor:anchor);return true
         }
-        for (n,source) in CaptureSource.allCases.enumerated() {
-            apply(.live(source,note.body.lines.filter{$0.id.hasPrefix("live-"+source.rawValue+"-")},note.body.speakers),stamp:next(n),wasAtBottom:wasAtBottom,anchor:anchor)
+        // replaceLive has already interleaved both sources. Share its array and follow
+        // once, preserving the revision and sequence advances of the individual deltas.
+        if canUseSnapshot(note.body.lines) {
+            // Equal Swift strings may have different code units. Preserve the saved
+            // wording, including the original spelling of each accent.
+            if lines != note.body.lines || !lines.elementsEqual(note.body.lines, by: { $0.text.utf8.elementsEqual($1.text.utf8) }) {
+                lines = note.body.lines
+            }
+            onlyLive = true
+            speakers = note.body.speakers
+            follow = followAction(wasAtBottom: wasAtBottom, anchor: anchor, lines: lines)
+            followRevision += CaptureSource.allCases.count
+        } else {
+            for (n, source) in CaptureSource.allCases.enumerated() {
+                let prefix = Self.livePrefixes[n]
+                apply(.live(source, note.body.lines.filter { $0.id.hasPrefix(prefix) }, note.body.speakers),
+                      stamp: next(n), wasAtBottom: wasAtBottom, anchor: anchor)
+            }
         }
         failure(note.body.error?.code,stamp:next(CaptureSource.allCases.count))
+        return true
+    }
+    private static let livePrefixes = CaptureSource.allCases.map { "live-" + $0.rawValue + "-" }
+    /// A non-live row already displayed must survive. Unsorted lines, duplicate ids or
+    /// other sources still need the per-source checks and ordering of a live delta.
+    private func canUseSnapshot(_ incoming: [NoteLine]) -> Bool {
+        func live(_ id: String) -> Bool { Self.livePrefixes.contains { id.hasPrefix($0) } }
+        guard onlyLive || lines.allSatisfy({ live($0.id) }) else { return false }
+        var ids = Set<String>(minimumCapacity: incoming.count)
+        for i in incoming.indices {
+            let line = incoming[i]
+            guard live(line.id), ids.insert(line.id).inserted else { return false }
+            if i > 0 {
+                let start = incoming[i - 1].startMs
+                if line.startMs < start || (line.startMs == start && line.id < incoming[i - 1].id) { return false }
+            }
+        }
         return true
     }
     /// The user's own change to the shown ready note, a speaker's name or a line's words (docs/specs/note.md R19, R20),

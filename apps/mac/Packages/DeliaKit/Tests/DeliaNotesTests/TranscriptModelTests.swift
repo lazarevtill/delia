@@ -16,6 +16,71 @@ private func note(_ id:String,status:NoteStatus = .recording)->StoredNote {
 private let live=liveSpeakers(me:"Me",others:"Others")
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct TranscriptModelTests {
+    // spec: recording R34 R35, fillers R2. The store has already interleaved both sources.
+    @Test func aSavedLiveSnapshotKeepsTheReadersPlaceAndReusesUnchangedRows() {
+        var saved = note("1")
+        let first = line("live-microphone-0", "me", 500, "a")
+        let second = line("live-system-0", "others", 500, "b")
+        saved.body.lines = [first, second]
+        saved.body.speakers = live
+        let model = TranscriptModel()
+        model.select(note("1"))
+        let anchor = ViewportAnchor(timeMs: 600, offset: 7)
+        let stamp = model.stamp("1", count: 3)!
+        #expect(model.apply(saved, stamp: stamp, wasAtBottom: false, anchor: anchor))
+        #expect(model.lines == [first, second])
+        #expect(model.follow == .anchor(lineID: second.id, offset: 7))
+        let before = model.display(fillers: nil, paragraphChars: 6)
+        saved.body.error = NoteFailure(code: "audio-unreadable")
+        let next = model.stamp("1", count: 3)!
+        #expect(model.apply(saved, stamp: next, wasAtBottom: true, anchor: nil))
+        #expect(model.failureCode == "audio-unreadable" && model.follow == .bottom)
+        #expect(model.display(fillers: nil, paragraphChars: 6) === before)
+        saved.body.lines[0].text = "corrected"
+        saved.body.error = nil
+        #expect(!model.apply(saved, stamp: stamp, wasAtBottom: false, anchor: anchor))
+        #expect(model.lines.first?.text == "a")
+        let current = model.stamp("1", count: 3)!
+        #expect(model.apply(saved, stamp: current, wasAtBottom: false, anchor: anchor))
+        #expect(model.display(fillers: nil, paragraphChars: 6).words == ["corrected", "b"])
+        #expect(model.failureCode == nil)
+        // Swift String equality alone would keep the old spelling across this replacement.
+        for text in ["caf\u{E9}", "cafe\u{301}"] {
+            saved.body.lines[0].text = text
+            #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+            let shown = model.display(fillers: nil, paragraphChars: 6)
+            #expect(shown.words[0].utf8.elementsEqual(text.utf8))
+        }
+        saved.body.lines.removeAll()
+        #expect(model.apply(saved, stamp: model.stamp("1", count: 3)!, wasAtBottom: false, anchor: anchor))
+        #expect(model.lines.isEmpty && model.follow == .none)
+    }
+
+    // spec: recording R34 R35. A malformed source cannot erase the other source or a final line.
+    @Test func anUnorderedOrMalformedLiveSnapshotStillChecksEachSource() {
+        var selected = note("1")
+        let earlier = line("live-system-0", "others", 500, "earlier")
+        let first = line("live-microphone-0", "me", 100, "first")
+        let second = line("live-microphone-1", "me", 700, "second")
+        let final = line("f1", "me", 400, "final")
+        selected.body.lines = [earlier]
+        let model = TranscriptModel()
+        model.select(selected)
+        var stored = selected
+        stored.body.lines = [second, first, earlier]
+        #expect(model.apply(stored, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.lines == [first, earlier, second])
+        let duplicate = line("live-system-0", "others", 200, "invalid")
+        stored.body.lines = [duplicate, earlier, second]
+        #expect(model.apply(stored, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.lines == [earlier, second])
+        selected.body.lines = [final]
+        model.select(selected)
+        stored.body.lines = [first, earlier]
+        #expect(model.apply(stored, stamp: model.stamp("1", count: 3)!, wasAtBottom: true, anchor: nil))
+        #expect(model.lines == [first, final, earlier])
+    }
+
     // spec: fillers R2, note R20 R28, recording R35
     @Test func onlyTheCurrentTranscriptReusesItsDisplayedWordsAndTurns() {
         let model = TranscriptModel()
