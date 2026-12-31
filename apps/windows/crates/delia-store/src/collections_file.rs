@@ -91,6 +91,11 @@ pub enum Change {
         note: String,
         collection: Option<String>,
     },
+    /// R5: the list moves one selection with a single write.
+    MoveMany {
+        notes: Vec<String>,
+        collection: Option<String>,
+    },
     /// R3: a note that became ready, sorted once: a note already sorted or moved stays where it is.
     Sorted {
         note: String,
@@ -185,9 +190,7 @@ impl Collections {
                     && c.rules.iter().all(|r| rule_ok(r, limits))
             })
             && self.notes.iter().all(|(note, collection)| {
-                !note.is_empty()
-                    && note.bytes().all(|b| b.is_ascii_digit())
-                    && collection.as_deref().is_none_or(|id| ids.contains(id))
+                valid_note_id(note) && collection.as_deref().is_none_or(|id| ids.contains(id))
             })
     }
 
@@ -251,10 +254,10 @@ impl Collections {
                 after.collections[at].rules = kept;
             }
             Change::Move { note, collection } => {
-                if let Some(id) = collection {
-                    self.position(id)?;
-                }
-                after.notes.insert(note.clone(), collection.clone());
+                after.move_notes(std::slice::from_ref(note), collection.as_deref())?;
+            }
+            Change::MoveMany { notes, collection } => {
+                after.move_notes(notes, collection.as_deref())?;
             }
             Change::Sorted { note, collection } => {
                 if let Some(id) = collection {
@@ -267,6 +270,24 @@ impl Collections {
             }
         }
         Ok(after)
+    }
+
+    fn move_notes(
+        &mut self,
+        notes: &[String],
+        collection: Option<&str>,
+    ) -> Result<(), ChangeError> {
+        if notes.is_empty() || !notes.iter().all(|note| valid_note_id(note)) {
+            return Err(ChangeError::Missing);
+        }
+        if let Some(id) = collection {
+            self.position(id)?;
+        }
+        for note in notes {
+            self.notes
+                .insert(note.clone(), collection.map(str::to_owned));
+        }
+        Ok(())
     }
 
     /// R5: the collection of note `id`, if it is in one.
@@ -305,6 +326,10 @@ impl Collections {
         }
         Ok(name.to_string())
     }
+}
+
+fn valid_note_id(note: &str) -> bool {
+    !note.is_empty() && note.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `k` of an id `collection-<k>`: a whole number of at least 1 written without leading zeros.

@@ -167,13 +167,12 @@ private struct ChoiceBar: View {
         .background(.background) // the page's own, over the rows it covers
         .onExitCommand { library.chosen = [] }
     }
-    /// Each chosen note to `collection`, in turn, as the page's Collection moves one (collections R5).
+    /// Take the selection at the click and queue one save, so a failure never moves only some of the notes (collections R5).
     private func move(_ notes: [ListedNote], to collection: String?) {
-        let moves = notes.map { collections.change(.move(note: $0.id, collection: collection)) }
+        guard !notes.isEmpty else { return }
+        let move = collections.change(.moveMany(notes: notes.map(\.id), collection: collection))
         Task {
-            var saved = true
-            for move in moves { if await !move.value { saved = false } }
-            failure = saved ? nil : collections.message ?? S.noteChangeFailed()
+            failure = await move.value ? nil : collections.message ?? S.noteChangeFailed()
         }
     }
 }

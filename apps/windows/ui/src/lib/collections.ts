@@ -8,6 +8,11 @@ export type CollectionsView = { collections: Collection[]; notes: Record<string,
 
 export const NO_COLLECTIONS: CollectionsView = { collections: [], notes: {}, newer: false };
 
+/** R5: a list selection is one change. Capture the ids before a save can change the filtered list. */
+export function moveSelection(notes: readonly { id: string }[], collection: string | null) {
+  return { kind: "moveMany", notes: notes.map((note) => note.id), collection };
+}
+
 /** R5: the collection note `id` is in, when it is in one that is there. */
 export function collectionOf(view: CollectionsView, id: string): Collection | null {
   const at = view.notes[id];

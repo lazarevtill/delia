@@ -648,6 +648,186 @@
       }
     },
     {
+      "name": "one move covers chosen notes, changing a previous None and preserving the rest",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1": null,
+          "2": "collection-1",
+          "9": "collection-1"
+        }
+      },
+      "change": {
+        "kind": "moveMany",
+        "notes": [
+          "1",
+          "3",
+          "1"
+        ],
+        "collection": "collection-1"
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1": "collection-1",
+            "2": "collection-1",
+            "9": "collection-1",
+            "3": "collection-1"
+          }
+        }
+      }
+    },
+    {
+      "name": "moving a selection to None remembers each choice and leaves other notes alone",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1": null,
+          "2": "collection-1",
+          "9": "collection-1"
+        }
+      },
+      "change": {
+        "kind": "moveMany",
+        "notes": [
+          "2",
+          "3"
+        ],
+        "collection": null
+      },
+      "expected": {
+        "after": {
+          "next": 2,
+          "collections": [
+            {
+              "id": "collection-1",
+              "name": "Sales",
+              "template": null,
+              "rules": []
+            }
+          ],
+          "notes": {
+            "1": null,
+            "2": null,
+            "9": "collection-1",
+            "3": null
+          }
+        }
+      }
+    },
+    {
+      "name": "the whole selection stays put if the destination was deleted",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1": null,
+          "2": "collection-1",
+          "9": "collection-1"
+        }
+      },
+      "change": {
+        "kind": "moveMany",
+        "notes": [
+          "1",
+          "2"
+        ],
+        "collection": "collection-8"
+      },
+      "expected": {
+        "error": "missing"
+      }
+    },
+    {
+      "name": "one invalid id refuses the whole selection",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1": null,
+          "2": "collection-1",
+          "9": "collection-1"
+        }
+      },
+      "change": {
+        "kind": "moveMany",
+        "notes": [
+          "1",
+          "2x"
+        ],
+        "collection": "collection-1"
+      },
+      "expected": {
+        "error": "missing"
+      }
+    },
+    {
+      "name": "a move needs at least one note",
+      "before": {
+        "next": 2,
+        "collections": [
+          {
+            "id": "collection-1",
+            "name": "Sales",
+            "template": null,
+            "rules": []
+          }
+        ],
+        "notes": {
+          "1": null,
+          "2": "collection-1",
+          "9": "collection-1"
+        }
+      },
+      "change": {
+        "kind": "moveMany",
+        "notes": [],
+        "collection": null
+      },
+      "expected": {
+        "error": "missing"
+      }
+    },
+    {
       "name": "a note sorted the first time goes to its collection",
       "before": {
         "next": 3,

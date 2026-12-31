@@ -80,6 +80,8 @@ public enum CollectionChange: Sendable, Equatable {
     case rules(id: String, rules: [CollectionRule])
     /// R5: the user puts a note in a collection, or in none.
     case move(note: String, collection: String?)
+    /// R5: one click moves the entire selection in a single save.
+    case moveMany(notes: [String], collection: String?)
     /// R3: a note that became ready, sorted once: a note already sorted or moved stays where it is.
     case sorted(note: String, collection: String?)
 }
@@ -149,7 +151,7 @@ public struct Collections: Codable, Sendable, Equatable {
                     && c.rules.count <= limits.maxRules && c.rules.allSatisfy { ruleOK($0, limits) }
             }
             && notes.allSatisfy { note, collection in
-                !note.isEmpty && note.utf8.allSatisfy { (48...57).contains($0) } && (collection.map { ids.contains($0) } ?? true)
+                validNoteID(note) && (collection.map { ids.contains($0) } ?? true)
             }
     }
 
@@ -183,8 +185,11 @@ public struct Collections: Codable, Sendable, Equatable {
                 return CollectionRule(kind: rule.kind, text: text)
             }
         case .move(let note, let collection):
+            return try changed(.moveMany(notes: [note], collection: collection), limits: limits)
+        case .moveMany(let notes, let collection):
+            guard !notes.isEmpty, notes.allSatisfy(validNoteID) else { throw .missing }
             if let collection { _ = try position(collection) }
-            after.notes[note] = .some(collection)
+            for note in notes { after.notes[note] = .some(collection) }
         case .sorted(let note, let collection):
             if let collection { _ = try position(collection) }
             if after.notes[note] == nil { after.notes[note] = .some(collection) }
@@ -216,6 +221,8 @@ public struct Collections: Codable, Sendable, Equatable {
 public func sortInto(_ collections: [(id: String, rules: [CollectionRule])], title: String, people: [String]) -> String? {
     collections.first { $0.rules.contains { $0.matches(title: title, people: people) } }?.id
 }
+
+private func validNoteID(_ note: String) -> Bool { !note.isEmpty && note.utf8.allSatisfy { (48...57).contains($0) } }
 
 /// `k` of an id `collection-<k>`: a whole number of at least 1 written without leading zeros.
 private func number(_ id: String) -> Int? {

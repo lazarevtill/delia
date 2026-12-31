@@ -14,8 +14,8 @@ private struct RulesFixture: Decodable {
 private struct ChangesFixture: Decodable {
     struct Change: Decodable {
         let kind: String; let name: String?; let id: String?; let template: String?; let rules: [CollectionRule]?
-        let note: String?; let collection: String?
-        var change: CollectionChange {
+        let note: String?; let notes: [String]?; let collection: String?
+        var change: CollectionChange? {
             switch kind {
             case "add": .add(name: name!)
             case "rename": .rename(id: id!, name: name!)
@@ -23,7 +23,9 @@ private struct ChangesFixture: Decodable {
             case "template": .template(id: id!, template: template)
             case "rules": .rules(id: id!, rules: rules!)
             case "move": .move(note: note!, collection: collection)
-            default: .sorted(note: note!, collection: collection)
+            case "moveMany": .moveMany(notes: notes!, collection: collection)
+            case "sorted": .sorted(note: note!, collection: collection)
+            default: nil
             }
         }
     }
@@ -49,8 +51,9 @@ private struct ChangesFixture: Decodable {
     let f = try JSONDecoder().decode(ChangesFixture.self, from: Data(contentsOf: shared.appending(path: "fixtures/collections/changes.json")))
     #expect(f.rules == ["R1", "R2", "R3", "R5"] && f.cases.count >= 20 && f.files.count >= 6)
     for c in f.cases {
+        let change = try #require(c.change.change, "Unknown change: \(c.change.kind)")
         do {
-            let after = try c.before.changed(c.change.change, limits: f.limits)
+            let after = try c.before.changed(change, limits: f.limits)
             #expect(after == c.expected.after, "\(c.name)")
         } catch { #expect(error.rawValue == c.expected.error, "\(c.name)") }
     }

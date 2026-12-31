@@ -22,7 +22,7 @@
     toggleRow,
     transcribeBar,
   } from "../lib/notes.ts";
-  import { NO_COLLECTIONS, collectionOf, type CollectionsView } from "../lib/collections.ts";
+  import { NO_COLLECTIONS, collectionOf, moveSelection, type CollectionsView } from "../lib/collections.ts";
   import { latestRead } from "../lib/summary.ts";
   import { chooseAllKey } from "../lib/shortcuts.ts";
   import type { StepView } from "../lib/setup.ts";
@@ -284,15 +284,13 @@
     }
   }
 
-  // Collections R5: each move is saved at once, the one checked too, as None for a note no collection holds yet keeps
+  // Collections R5: save the selection at once, the one checked too, as None for a note no collection holds yet keeps
   // the rules from sorting it after; the rows show it once `collections-changed` comes.
   async function move(notes: readonly NoteListItem[], collection: string | null) {
     closeMenu(true);
     error = null;
     try {
-      for (const note of notes) {
-        await invoke("collections_change", { change: { kind: "move", note: note.id, collection } });
-      }
+      if (notes.length) await invoke("collections_change", { change: moveSelection(notes, collection) });
     } catch (e) {
       error = String(e);
     }

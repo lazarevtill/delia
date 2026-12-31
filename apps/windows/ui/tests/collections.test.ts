@@ -8,6 +8,7 @@ import {
   inCollection,
   keptDraft,
   keptFilter,
+  moveSelection,
   type CollectionsView,
 } from "../src/lib/collections.ts";
 
@@ -20,6 +21,15 @@ const view: CollectionsView = {
   newer: false,
 };
 const notes = [{ id: "1" }, { id: "2" }, { id: "3" }, { id: "4" }];
+
+// spec: collections R5. Only the selection at the click travels, as one change, including a choice of None.
+test("one collection change carries the whole selection even if the list changes during the save", () => {
+  const selected = notes.slice(0, 3);
+  const change = moveSelection(selected, null);
+  selected.splice(0);
+  assert.deepEqual(change, { kind: "moveMany", notes: ["1", "2", "3"], collection: null });
+  assert.deepEqual(moveSelection([notes[0]], "collection-1"), { kind: "moveMany", notes: ["1"], collection: "collection-1" });
+});
 
 // spec: collections R5
 test("a note is in the collection the file names, while that collection is there", () => {

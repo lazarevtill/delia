@@ -3,6 +3,7 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 private let limits = CollectionLimits(maxCollections: 2, maxNameChars: 8, maxRules: 2, maxRuleChars: 12)
@@ -11,6 +12,34 @@ private func store() throws -> (CollectionsStore, URL, () -> Void) {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     return (CollectionsStore(dir: dir, limits: limits), dir.root.appending(path: "collections.json"),
             { try? FileManager.default.removeItem(at: dir.root) })
+}
+
+// spec: collections R5. Move thousands of notes with one write. A refusal or a failed save moves none.
+@Test func movingASelectionReplacesTheCollectionsFileOnceOrNotAtAll() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let writes = Mutex(0), refuse = Mutex(false)
+    let store = CollectionsStore(dir: dir, limits: limits) { data, url in
+        writes.withLock { $0 += 1 }
+        if refuse.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) }
+        try writeAtomic(data, to: url)
+    }
+    let destination = "collection-1", ids = (1...10_000).map(String.init)
+    _ = try await store.change(.add(name: "Sales"))
+    writes.withLock { $0 = 0 }
+    let moved = try await store.change(.moveMany(notes: ids, collection: destination))
+    #expect(moved.notes.count == ids.count && moved.notes.values.allSatisfy { $0 == destination })
+    #expect(writes.withLock { $0 } == 1)
+    await #expect(throws: CollectionError.missing) {
+        _ = try await store.change(.moveMany(notes: ["1", "invalid"], collection: nil))
+    }
+    #expect(writes.withLock { $0 } == 1)
+    refuse.withLock { $0 = true }
+    await #expect(throws: CocoaError.self) {
+        _ = try await store.change(.moveMany(notes: ids, collection: nil))
+    }
+    #expect(writes.withLock { $0 } == 2)
+    #expect(try await store.read() == .collections(moved))
 }
 
 // spec: collections R1
