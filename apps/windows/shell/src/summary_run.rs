@@ -219,6 +219,9 @@ fn stop(run: &mut Run, why: Stop) -> bool {
     let first = *run.stopped.get_or_insert(why) == why;
     if !run.committing {
         run.cancel.stop();
+        if run.on_this_pc.is_some() {
+            crate::local_engine::wake_cancelled();
+        }
     }
     first
 }

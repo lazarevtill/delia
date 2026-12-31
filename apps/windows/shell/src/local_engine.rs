@@ -26,7 +26,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
@@ -213,9 +213,8 @@ struct Owner {
     starts: u64,
     /// A start on the graphics chip failed in this launch: every later one is on the processor.
     processor_only: bool,
-    /// The run whose request holds the slot, by its ticket; none for a request of no run, as Ask's or Check's. Kept
-    /// under this lock, which a Cancel's check and end and the slot's release and taking share.
-    holder: Option<u64>,
+    /// The one request in the program. A check has no ticket, but still occupies the slot.
+    holder: Option<Holder>,
 }
 
 static OWNER: Mutex<Owner> = Mutex::new(Owner {
@@ -355,39 +354,56 @@ pub(crate) fn as_run<T>(mark: RunMark, act: impl FnOnce() -> T) -> T {
 
 /// R28: one request at a time, as the program has one slot (`-np 1`); a request waits here, before its time limit
 /// starts, so one queued behind another never times out inside the program.
-static SLOT: Mutex<()> = Mutex::new(());
+static AVAILABLE: Condvar = Condvar::new();
 
-/// The slot, held for one request; a run's Cancel that came while it waited for it ends the request before it is sent.
-pub(crate) struct Slot {
-    _held: MutexGuard<'static, ()>,
+#[derive(Debug, PartialEq, Eq)]
+enum Holder {
+    Check,
+    Run(u64),
 }
+
+/// Held until the request ends. A cancelled waiter must release its transcript and worker even if
+/// the request in front takes the whole timeout. Nothing polls the slot.
+pub(crate) struct Slot(());
 
 impl Slot {
     pub(crate) fn take() -> Result<Slot, Failure> {
-        let held = SLOT.lock().unwrap_or_else(PoisonError::into_inner);
         let mark = RUN.with(|run| run.borrow().clone());
-        if mark.as_ref().is_some_and(|m| m.cancel.stopped()) {
+        let stopped = || mark.as_ref().is_some_and(|m| m.cancel.stopped());
+        let mut owner = AVAILABLE
+            .wait_while(owner(), |owner| owner.holder.is_some() && !stopped())
+            .unwrap_or_else(PoisonError::into_inner);
+        if stopped() {
             return Err(Failure::Stopped);
         }
-        owner().holder = mark.map(|m| m.ticket);
-        Ok(Slot { _held: held })
+        owner.holder = Some(mark.map_or(Holder::Check, |m| Holder::Run(m.ticket)));
+        Ok(Slot(()))
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
         owner().holder = None;
+        AVAILABLE.notify_all();
     }
 }
 
+/// A settings change or a new call can stop a summary without ending the program. Synchronize with
+/// the waiter's test under the same lock, so even a stop just before it sleeps is observed.
+pub(crate) fn wake_cancelled() {
+    let _owner = owner();
+    AVAILABLE.notify_all();
+}
+
 /// R28: a Cancel of the run `ticket` ends the program only while that run's request holds the slot; a run waiting
-/// for it sees its own Cancel as it takes it.
+/// for it wakes at once and sends nothing.
 pub(crate) fn end_for(ticket: u64) {
     // The check and the end under one lock, which the slot's release and taking share, so the program another
     // request holds the slot for is never ended.
     let ended = {
         let mut owner = owner();
-        if owner.holder == Some(ticket) {
+        AVAILABLE.notify_all();
+        if owner.holder == Some(Holder::Run(ticket)) {
             owner.running.take()
         } else {
             None
@@ -409,6 +425,10 @@ impl Lease {
     /// `/health` with 200. A start that fails on the graphics chip is made again on the processor, once.
     pub(crate) fn ready(&self, program: &Program) -> Result<Ready, Failure> {
         match self.ready_once(program) {
+            // A stop while checking the listener is not a failure of the graphics chip.
+            Err(Failure::Start) if requests().is_some_and(|run| run.stopped()) => {
+                Err(Failure::Stopped)
+            }
             Err(Failure::Start) if !owner().processor_only => {
                 owner().processor_only = true;
                 log(
@@ -1150,6 +1170,36 @@ pub(crate) mod tests {
             observed = listener_of(port);
         }
         assert_eq!(observed, None);
+    }
+
+    // spec: summary R14 R28, ask R3
+    #[test]
+    fn a_cancelled_waiter_returns_before_the_current_request_releases_its_slot() {
+        use std::sync::mpsc;
+        let _one = one();
+        let active = RunMark::new(false);
+        let waiting = RunMark::new(false);
+        let held = as_run(active.clone(), || Slot::take().unwrap());
+        let (entered, ready) = mpsc::channel();
+        let (finished, result) = mpsc::channel();
+        let worker = std::thread::spawn({
+            let mark = waiting.clone();
+            move || {
+                as_run(mark, || {
+                    entered.send(()).unwrap();
+                    finished.send(Slot::take().err()).unwrap();
+                })
+            }
+        });
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        waiting.cancel.stop();
+        end_for(waiting.ticket);
+        let stopped = result.recv_timeout(Duration::from_secs(3));
+        assert_eq!(owner().holder, Some(Holder::Run(active.ticket)));
+        drop(held);
+        worker.join().unwrap();
+        assert_eq!(stopped, Ok(Some(Failure::Stopped)));
+        assert!(Slot::take().is_ok());
     }
 
     // spec: summary R28
