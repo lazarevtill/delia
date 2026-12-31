@@ -42,4 +42,5 @@ jobs:
         timeout-minutes: 5
         run: |
           sudo apt-get install --no-install-recommends -y xvfb xauth python3-gi gir1.2-atspi-2.0 at-spi2-core
-          dbus-run-session -- xvfb-run -a /usr/bin/python3 tools/check-desktop-ui.py
+          # Keep the display alive between GTK clients and let D-Bus services inherit it.
+          xvfb-run -a --server-args="-screen 0 1280x1024x24 -noreset" dbus-run-session -- /usr/bin/python3 tools/check-desktop-ui.py
