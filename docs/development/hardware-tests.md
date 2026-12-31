@@ -104,7 +104,8 @@ general summary and action list instructions. Scoring rejects unsupported transc
   The study measures answer generation given a set of calls. Search ranking and the single-note Ask prompt have
   their own tests.
 - `followups` checks nine more task lists. A declined offer should produce one sentence explaining that the
-  meeting has no tasks. A reassigned job should give only the final owner, deadline and time, even after an hour.
+  meeting has no tasks. Repeating the language or formatting instructions in that sentence fails the check.
+  A reassigned job should give only the final owner, deadline and time, even after an hour.
   Tasks without dates should stay undated. The report names each scenario.
 - `all` runs the union, 42 requests per round.
 

@@ -125,8 +125,15 @@ class ModelResearch(unittest.TestCase):
             return bench.misses(english[scenario], "actions", reply, "stop")
         self.assertFalse(check("declined", "No tasks were agreed."))
         for reply in ("No.", "- [ ] No tasks.", "No assignments.\nJo booked a van.",
-                      "No tasks (1:10).", "We did not forget to book the van."):
+                      "No tasks (1:10).", "We did not forget to book the van.",
+                      "There are no tasks in the requested language.",
+                      "There are no tasks in one sentence with no time."):
             self.assertTrue(check("declined", reply), reply)
+        declined = {case["language"]: case for case, _, _, _ in followups if case["scenario"] == "declined"}
+        for lang, good, echo in (("ru", "Задач нет.", "Нет задач в этом запросе."),
+                                 ("es", "No hay tareas.", "No hay tareas en español.")):
+            self.assertFalse(bench.misses(declined[lang], "actions", good, "stop"))
+            self.assertTrue(bench.misses(declined[lang], "actions", echo, "stop"))
         item = "- [ ] Kit will check the map by Tuesday (1:03:09)"
         self.assertFalse(check("reassigned", item))
         for bad in (item.replace("Tuesday", "Monday"), item + " and Jo", item + "\n" + item,

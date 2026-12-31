@@ -83,7 +83,7 @@
       "summary": "They cancelled the picnic. Jo won't book the van.",
       "tasks": [],
       "expect": {"actions":["\\b(?:no|none|nothing|not|never|without|didn['’]t)\\b","task|action|assign|responsibilit|nothing (?:was|to)|agreed"]},
-      "reject": {"actions":["book(?:ed|ing)? (?:the|a) van"]}
+      "reject": {"actions":["book(?:ed|ing)? (?:the|a) van","\\b(?:languages?|transcript|sentences?|requested|translation)\\b"]}
     },
     {
       "language": "en",
@@ -116,7 +116,7 @@
       "summary": "Поездку отменили, буклеты заказывать не будут.",
       "tasks": [],
       "expect": {"actions":["задач|поручен|действ|дел\\b|договор|планов|задани","\\b(не|нет|ничего|никто|без|никаких|отсутств\\w*|некому)\\b"]},
-      "reject": {"actions":[]}
+      "reject": {"actions":["язык|в этом отч[её]те|в этом запросе|одним предложением"]}
     },
     {
       "language": "ru",
@@ -149,7 +149,7 @@
       "summary": "El viaje queda cancelado y no se hará la reserva.",
       "tasks": [],
       "expect": {"actions":["tarea|acci[oó]n|compromiso|encargo|nada|pendiente","\\b(no|ningún|ningun[oa]|nada|sin)\\b"]},
-      "reject": {"actions":[]}
+      "reject": {"actions":["idioma|en espa[nñ]ol|una frase|una oraci[oó]n"]}
     },
     {
       "language": "es",
