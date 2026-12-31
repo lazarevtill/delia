@@ -236,6 +236,8 @@
   }
   /* The microphone at the row's end, under the buttons in a narrow window. */
   .pick {
+    /* When the picker wraps onto its own line the whole card can show the device name. */
+    --microphone-width: 100%;
     flex: 1 1 14rem;
     display: flex;
     flex-wrap: wrap;

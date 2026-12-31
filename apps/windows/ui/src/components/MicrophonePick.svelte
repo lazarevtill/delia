@@ -12,6 +12,8 @@
   let { setting = false }: { setting?: boolean } = $props();
 
   let view = $state<MicrophoneView | null>(null);
+  const options = $derived(view === null ? [] : microphoneOptions(view));
+  const selected = $derived(options.find((item) => item.value === (view?.chosen?.uid ?? "")));
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -62,12 +64,13 @@
     {/if}
     <select
       aria-label={S.recordSourceMicrophone()}
+      title={selected?.label}
       value={view.chosen?.uid ?? ""}
       aria-disabled={busy}
       onfocus={() => void load()}
       onchange={(event) => choose(event.currentTarget)}
     >
-      {#each microphoneOptions(view) as option (option.value)}
+      {#each options as option (option.value)}
         <option value={option.value}>{option.label}</option>
       {/each}
     </select>
@@ -95,7 +98,7 @@
   .microphone select {
     field-sizing: content;
     min-width: 0;
-    max-width: min(22rem, 40vw);
+    max-width: var(--microphone-width, min(22rem, 40vw));
     padding-left: 6px;
     border-color: transparent;
     background: transparent;
