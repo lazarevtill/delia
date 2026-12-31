@@ -308,6 +308,14 @@ private func replay(_ f: RequestFixture) throws {
     #expect(scriptGrammar("Обсудили релиз.", scripts: ranges)?.hasPrefix(#"root ::= [^\u0600-\u06FF"#) == true, "Arabic first")
 }
 
+// spec: summary R28. Script names do not put ranges in scalar order. Only an actual letter opens a block.
+@Test func aLateLetterAndRepeatedSignsSurviveTheWholeLocalRequest() {
+    let scripts: [[ClosedRange<Unicode.Scalar>]] = [[], ["\u{20000}"..."\u{2fa1f}"], ["A"..."Z"], ["0"..."9"]]
+    let lines = String(repeating: "\u{20000} 30 ", count: 10_000)
+    #expect(scriptGrammar(lines + "A", scripts: scripts) == #"root ::= ([^\u0030-\u0039] | [\u0030\u0033])*"#)
+    #expect(scriptGrammar("", scripts: [[]]) == nil)
+}
+
 // spec: summary R28. The hardware test and the app use one request to the running program.
 @Test func theMeasuredLocalRequestUsesTheConfiguredModelAndBothMessagesForItsGrammar() throws {
     var config = try shippedConfig()

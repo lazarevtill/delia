@@ -229,11 +229,15 @@ public func scriptGrammar(_ request: String, scripts: [[ClosedRange<Unicode.Scal
     func point(_ c: Unicode.Scalar) -> String {
         c.value <= 0xFFFF ? "\\u" + String(format: "%04X", c.value) : "\\U" + String(format: "%08X", c.value)
     }
-    let letters = request.unicodeScalars.filter(\.properties.isAlphabetic)
+    // The table is ordered by script name. Check each distinct scalar that could belong to
+    // one of its ranges once, even if the whole transcript repeats the same alphabet.
+    guard let first = scripts.joined().lazy.map(\.lowerBound).min() else { return nil }
+    let present = Set(request.unicodeScalars.lazy.filter { $0 >= first })
+    let letters = present.filter(\.properties.isAlphabetic)
     let leftOut = scripts.filter { ranges in !letters.contains { within($0, ranges) } }.flatMap { $0 }
     guard !leftOut.isEmpty else { return nil }
     let notThese = leftOut.map { point($0.lowerBound) + "-" + point($0.upperBound) }.joined()
     // What the request itself writes from those blocks, a digit or a sign, it may write back.
-    let kept = Set(request.unicodeScalars.filter { within($0, leftOut) }).sorted().map(point).joined()
+    let kept = present.filter { within($0, leftOut) }.sorted().map(point).joined()
     return kept.isEmpty ? "root ::= [^\(notThese)]*" : "root ::= ([^\(notThese)] | [\(kept)])*"
 }

@@ -489,11 +489,15 @@ pub fn script_range(text: &str) -> Option<(char, char)> {
 /// of its block, as a small model otherwise slips a word of a script the call never used into its answer; none when the
 /// request has a letter of each.
 pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<String> {
+    // The table is ordered by script name. Read the transcript once, retaining only
+    // distinct scalars at or above the start of the lowest range.
+    let first = scripts.iter().flatten().map(|&(from, _)| from).min()?;
+    let present: std::collections::BTreeSet<char> =
+        request.chars().filter(|&c| c >= first).collect();
     let used = |ranges: &Vec<(char, char)>| {
-        request
-            .chars()
-            .filter(|c| c.is_alphabetic())
-            .any(|c| ranges.iter().any(|&(from, to)| (from..=to).contains(&c)))
+        ranges
+            .iter()
+            .any(|&(from, to)| from <= to && present.range(from..=to).any(|c| c.is_alphabetic()))
     };
     let point = |c: char| match u32::from(c) {
         n @ 0..=0xFFFF => format!(r"\u{n:04X}"),
@@ -513,14 +517,14 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
         .map(|&(from, to)| format!("{}-{}", point(from), point(to)))
         .collect();
     // What the request itself writes from those blocks, a digit or a sign, it may write back.
-    let kept: std::collections::BTreeSet<char> = request
-        .chars()
+    let kept: String = present
+        .into_iter()
         .filter(|c| left_out.iter().any(|&(from, to)| (from..=to).contains(c)))
+        .map(point)
         .collect();
     Some(if kept.is_empty() {
         format!("root ::= [^{class}]*")
     } else {
-        let kept: String = kept.into_iter().map(point).collect();
         format!("root ::= ([^{class}] | [{kept}])*")
     })
 }
@@ -528,6 +532,23 @@ pub fn script_grammar(request: &str, scripts: &[Vec<(char, char)>]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::{script_grammar, script_range};
+
+    // spec: summary R28. The order of script names need not match scalar order.
+    #[test]
+    fn a_late_letter_and_repeated_signs_survive_the_whole_local_request() {
+        let scripts = vec![
+            vec![],
+            vec![('\u{20000}', '\u{2fa1f}')],
+            vec![('A', 'Z')],
+            vec![('0', '9')],
+        ];
+        let lines = "\u{20000} 30 ".repeat(10_000) + "A";
+        assert_eq!(
+            script_grammar(&lines, &scripts).as_deref(),
+            Some(r"root ::= ([^\u0030-\u0039] | [\u0030\u0033])*")
+        );
+        assert_eq!(script_grammar("", &[vec![]]), None);
+    }
 
     // spec: summary R28
     #[test]

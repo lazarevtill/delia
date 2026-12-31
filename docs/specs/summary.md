@@ -133,7 +133,7 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 | `run.arguments` | `--host 127.0.0.1 --port {port} --offline --no-slots --no-ui --cache-ram 0 -m {model} -c 32768 -np 1 -n 4096 --reasoning off -ngl {gpuLayers} -t {threads}` | The closed argument list (R28, R29). |
 | `run.gpuLayers`, `run.processorArguments` | 99, `--device none` | The layers on the graphics chip, and what a start on the processor alone adds, with none (R28). |
 | `run.startSeconds`, `run.pollMs` | 180, 250 | How long a start has to answer `/health`, and how often it is looked at (R28). |
-| `run.scripts` | Arabic to Tibetan, 26 scripts, each with its ranges as `0900-097F` | The scripts the program writes a letter of only when its request has one; Latin and Cyrillic, those of the languages Delia names, are not among them (R28). |
+| `run.scripts` | Arabic to Tibetan, 26 scripts, each with its ranges as `0900-097F` | The program writes a letter from these scripts only when its request has one from that script. The table excludes Latin and Cyrillic. Delia checks the distinct Unicode scalars of both messages against the table once per request, retaining digits and signs the messages use (R28). |
 | `download.minMemoryBytes`, `download.reserveBytes`, `download.costCheckSeconds` | 16,000,000,000, 2,000,000,000, 10 | The least memory installed, the free space kept beyond the bytes still missing, and how often the connection's cost is looked at while it downloads (R30). |
 
 `shared/config/summary-mac.json`, the Mac's own ([Mac](../platforms/mac.md#apples-on-device-model)):
