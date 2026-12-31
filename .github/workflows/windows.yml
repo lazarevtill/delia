@@ -52,6 +52,12 @@ jobs:
           cd "$RUNNER_TEMP/sherpa"
           curl -fsSL -o "$name" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_ONNX_VERSION}/$name"
           echo "${SHERPA_ONNX_ARCHIVE_SHA256}  $name" | sha256sum -c -
+          # Cargo can restore the build script's output without its unpacked libraries.
+          # Always link this run's checked copy, even when the script stays cached.
+          tar -xjf "$name"
+          lib="$RUNNER_TEMP/sherpa/${name%.tar.bz2}/lib"
+          test -s "$lib/sherpa-onnx-c-api.lib"
+          echo "SHERPA_ONNX_LIB_DIR=$lib" >> "$GITHUB_ENV"
           echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/sherpa" >> "$GITHUB_ENV"
       # The zip llama.cpp's server ships from and Microsoft's redistributable its VC++ runtime comes out of; the
       # shell's build script checks each again, and each file it takes.
