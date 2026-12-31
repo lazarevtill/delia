@@ -779,10 +779,13 @@ import Testing
     asked.removeAll()
     v.viewport(v.visible, contentHeight: 1038)
     #expect(v.requestedBottom && !v.atBottom && asked == [.greatestFiniteMagnitude])
+    // While the new end is in flight another live line must still follow it. Putting Jump back now
+    // would shorten the clip and ask SwiftUI for another pass at the same geometry.
+    #expect(v.followsLive)
     v.rowFrame("last", CGRect(x: 0, y: 980, width: 300, height: 18))
     #expect(v.atBottom)
     v.viewport(CGRect(x: 0, y: 820, width: 300, height: 138), contentHeight: 1038)
-    #expect(!v.requestedBottom && !v.atBottom)
+    #expect(!v.requestedBottom && !v.atBottom && !v.followsLive)
 }
 
 // spec: recording R34: the content's height is its newest measurement, so a row frame left over from an estimated

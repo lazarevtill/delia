@@ -396,7 +396,7 @@ struct UICheckConfig: Decodable {
     /// A transcript update as the coordinator sends one: stamped for the selection, with the reader's place just before.
     private func apply(_ delta: TranscriptDelta, _ id: String) throws {
         guard let stamp = model.stamp(id) else { throw UICheckFailure.step("stamp") }
-        model.apply(delta, stamp: stamp, wasAtBottom: viewport.atBottom, anchor: viewport.anchor)
+        model.apply(delta, stamp: stamp, wasAtBottom: runtime.transcription.atBottom, anchor: runtime.transcription.anchor)
     }
     /// The view restored the reader's place: the restore is done and the window drew it.
     private func settled(_ name: String, _ also: () -> Bool = { true }) async throws {

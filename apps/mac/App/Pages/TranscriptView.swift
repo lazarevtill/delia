@@ -152,7 +152,7 @@ struct TranscriptView: View {
         .onChange(of: runtime.appSettings.value.hideFillers) {
             if let first = viewport.firstVisibleID {
                 // The offset measured for that row; a row going from view has lost its frame already, and comes back at its top.
-                held.place = (viewport.atBottom, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
+                held.place = (viewport.followsLive, first, viewport.frames[first].map { Double(viewport.visible.minY - $0.minY) } ?? 0)
             }
             guard let place = held.place else { return }
             if current { viewport.relaidOut() }
@@ -160,8 +160,11 @@ struct TranscriptView: View {
         }
         // No animation: the reader's place moves only as far as it must, which also honours Reduce Motion.
         .safeAreaInset(edge: .bottom) {
-            if !viewport.atBottom, runtime.feed.summary?.noteID == noteID {
-                Button(S.notesJumpToLive()) { viewport.restore(.bottom, lines: lines) }.padding(8)
+            if !viewport.followsLive, runtime.feed.summary?.noteID == noteID {
+                Button(S.notesJumpToLive()) {
+                    viewport.restore(.bottom, lines: lines)
+                    publishAnchor() // a new line can arrive before AppKit finishes scrolling
+                }.padding(8)
             }
         }
         // A view made again, as the transcript moving between the inspector and the page, keeps the reader's place: it shows a
@@ -299,7 +302,7 @@ struct TranscriptView: View {
     /// after it. By the line's id, not its time: these changes keep every id, and two lines can start at the same time.
     /// Only the rows in view measure again.
     private func keepingPlace(_ change: () -> Void) {
-        let atBottom = viewport.atBottom, first = viewport.firstVisibleID
+        let atBottom = viewport.followsLive, first = viewport.firstVisibleID
         let offset = first.flatMap { viewport.frames[$0] }.map { Double(viewport.visible.minY - $0.minY) }
         change(); viewport.relaidInPlace()
         restorePlace(atBottom: atBottom, first: first, offset: offset)
@@ -393,7 +396,7 @@ struct TranscriptView: View {
     /// The publisher snapshots these right before `apply` (plan 3): the bottom state and the first visible line.
     private func publishAnchor() { Self.publish(runtime) }
     private static func publish(_ runtime: AppRuntime) {
-        runtime.transcription.atBottom = runtime.viewport.atBottom
+        runtime.transcription.atBottom = runtime.viewport.followsLive
         runtime.transcription.anchor = runtime.viewport.anchor
     }
     /// The note file's colour index over the brand tokens that pass contrast in both modes (docs/brand/colours.md);

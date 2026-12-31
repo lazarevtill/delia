@@ -19,6 +19,9 @@ import Observation
     var visibleNow: CGRect { CGRect(x: visible.minX, y: scrolledTo ?? visible.minY, width: visible.width, height: visible.height) }
     private(set) var contentHeight: CGFloat = 0
     private(set) var atBottom = true
+    /// A live line or a taller measured row can move the bottom before the requested scroll reaches it.
+    /// Only the reader leaving the end should interrupt following or bring back Jump to live.
+    var followsLive: Bool { requestedBottom || atBottom }
     private(set) var firstVisibleID: String?
     private(set) var anchors: [String: ViewportAnchor] = [:]
     private var times: [String: Int64] = [:]
