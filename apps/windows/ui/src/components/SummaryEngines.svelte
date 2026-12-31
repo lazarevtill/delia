@@ -13,7 +13,7 @@
   // its key, which is saved in Credential Manager and never shown back, the check that sends the engine one fixed line,
   // and whether it writes a ready note's summary and title by itself, which choosing it or saving its address turns on,
   // with where they go named under the engine.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { openOnKey } from "../lib/appearance.ts";
@@ -34,6 +34,7 @@
   let baseUrl = $state("");
   let model = $state("");
   let key = $state("");
+  let keyField = $state<HTMLInputElement>();
   let modelField = $state<HTMLInputElement>();
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -106,6 +107,17 @@
     } finally {
       await load(refused || keepFields); // the fields stay read-only until then, so the reload replaces nothing typed
       busy = false;
+    }
+  }
+
+  async function retryKey(button: HTMLButtonElement) {
+    const focused = document.activeElement === button;
+    const field = keyField;
+    await act(null, true);
+    await tick();
+    // When Retry disappears, keep keyboard focus by the updated status unless the user moved on.
+    if (focused && !button.isConnected && document.activeElement === document.body && field?.isConnected) {
+      field.focus();
     }
   }
 
@@ -277,25 +289,26 @@
         <input
           id="summary-key"
           type="password"
+          bind:this={keyField}
           bind:value={key}
           readonly={busy}
           spellcheck="false"
           autocomplete="off"
           aria-describedby="summary-key-status"
         />
-        <div class="detail">
+        <div class="detail key-status">
           <span id="summary-key-status" role="status" class:error={keyStatus === "unavailable"}>
             {keyStatus === "unavailable" ? S.summaryKeyUnavailable() : keyStatus === "saved" ? S.summaryKeySaved() : S.summaryKeyNone()}
           </span>
           {#if keyStatus === "unavailable"}
-            <button type="button" aria-describedby="summary-key-status" onclick={() => act(null, true)} aria-disabled={busy}>
+            <button type="button" aria-describedby="summary-key-status" onclick={(e) => retryKey(e.currentTarget)} aria-disabled={busy}>
               {S.setupActionRetry()}
             </button>
           {/if}
-          {#if provider}
-            <span id="summary-key-cost">{S.summaryKeyCost()}</span>
-          {/if}
         </div>
+        {#if provider}
+          <span class="detail" id="summary-key-cost">{S.summaryKeyCost()}</span>
+        {/if}
       </div>
     {/if}
     <div class="row">
@@ -359,6 +372,14 @@
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .key-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .key-status button {
+    flex-shrink: 0;
   }
   summary bdi {
     margin-inline-start: 8px;
