@@ -198,6 +198,62 @@ private let presence = PresenceConfig(waveFps: 30, levelIntervalMs: 10, blinkMin
     island.hide()
 }
 
+// spec: recording R36 R40. Pausing needs no polling task, even after the panel reappears. Resume starts a fresh read.
+@MainActor @Test(.timeLimit(.minutes(1))) func pausingStopsLevelWakeupsUntilResume() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    defer { island.hide() }
+    var reads = 0
+    island.levels = { reads += 1; return [] }
+    let active = RecordingSummary(noteID: "r", startMs: 0)
+    let paused = RecordingSummary(noteID: "r", startMs: 0, pauseState: .paused)
+    island.showRecording(active)
+    island.visibilityChanged(true)
+    try await until { reads >= 2 }
+    island.showRecording(paused)
+    let stopped = reads
+    #expect(!island.scheduled)
+    island.visibilityChanged(false)
+    island.visibilityChanged(true)
+    #expect(!island.scheduled)
+    try await Task.sleep(for: .milliseconds(40))
+    #expect(reads == stopped)
+    island.showRecording(active)
+    try await until { reads > stopped }
+    #expect(island.scheduled)
+    island.showRecording(active, stopping: true)
+    #expect(!island.scheduled)
+}
+
+// spec: recording R36 R40. Home follows the visible island for this note, and takes over when it is covered.
+@MainActor @Test(.timeLimit(.minutes(1))) func homeAndTheIslandShareOneVisibleLevelRead() async throws {
+    _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+    let island = IslandController(presence: presence, actions: IslandActions(), makeView: { _ in AnyView(Color.clear) })
+    defer { island.hide() }
+    let active = RecordingSummary(noteID: "r", startMs: 0)
+    island.levels = { [SourceSnapshot(info: SourceInfo(.microphone), connected: true, level: 0.5)] }
+    func home(_ id: String? = "r", visible: Bool = true, state: RecordingController.State = .recording,
+              paused: Bool = false) -> HomeLevelSource {
+        HomeLevelSource(noteID: id, visible: visible, state: state, paused: paused, island: island)
+    }
+    island.showRecording(active)
+    island.visibilityChanged(true)
+    try await until { island.sources.count == 1 }
+    #expect(home() == .island)
+    #expect(home("next") == .home("next"))
+    #expect(home(nil) == .off)
+    #expect(home(visible: false) == .off)
+    #expect(home(state: .stopping) == .off)
+    #expect(home(state: .idle) == .off)
+    #expect(home(paused: true) == .off)
+    island.visibilityChanged(false)
+    #expect(home() == .home("r") && !island.scheduled)
+    island.visibilityChanged(true)
+    #expect(home() == .island && island.scheduled)
+    island.hide()
+    #expect(home() == .home("r") && !island.scheduled)
+}
+
 // spec: recording R40: on the Mac, a failed level read shows no source state or level, only that they are unavailable,
 // until a read succeeds again; a cancelled read changes nothing
 @MainActor @Test(.timeLimit(.minutes(1))) func aFailedLevelReadShowsUnavailableUntilAReadSucceeds() async throws {

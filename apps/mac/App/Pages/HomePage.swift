@@ -82,18 +82,34 @@ private struct ProblemCard: View {
     }
 }
 
+/// Home needs its own reads only while the island cannot supply them for this recording (recording R36, R40).
+enum HomeLevelSource: Equatable {
+    case off, island, home(String)
+
+    @MainActor init(noteID: String?, visible: Bool, state: RecordingController.State, paused: Bool, island: IslandController) {
+        guard visible, state == .recording, !paused, let noteID else { self = .off; return }
+        self = island.levelNoteID == noteID ? .island : .home(noteID)
+    }
+}
+
 /// The mascot, Record or Stop, and what goes with them: the shortcut, the microphone, the getting-ready line, and while
 /// recording the time, Pause and each source's level.
 private struct Recorder: View {
     let runtime: AppRuntime
     let library: NotesLibrary
     @Environment(\.colorScheme) private var scheme
-    /// The newest levels, read every `levelIntervalMs` only while recording and on screen, as the island reads them.
-    @State private var levels: [SourceSnapshot]?
+    @State private var levels: (id: String, sources: [SourceSnapshot])?
     var body: some View {
         let recording = runtime.recording, mode = runtime.mascot.colours.mode(scheme)
         let active = recording.state != .idle, visible = runtime.ui.windowOnScreen
-        let sources = (levels ?? recording.snapshots).filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }
+        let reader = HomeLevelSource(noteID: runtime.feed.summary?.noteID, visible: visible, state: recording.state,
+                                     paused: recording.pauseState == .paused, island: runtime.island)
+        let live: [SourceSnapshot]? = switch reader {
+        case .off: nil
+        case .island: runtime.island.levelsUnavailable ? nil : runtime.island.sources
+        case .home(let id): levels?.id == id ? levels?.sources : nil
+        }
+        let sources = (live ?? recording.snapshots).filter { $0.info.kind == .microphone || runtime.appSettings.value.recordCallSound }
         // The call's sound turned off has no lines; the sound system's own failure is Home's card, not a source's line.
         let kinds = CaptureSource.allCases.filter { $0 == .microphone || runtime.appSettings.value.recordCallSound }
         let permissions = runtime.permissions
@@ -102,7 +118,7 @@ private struct Recorder: View {
         }
         VStack(spacing: 0) {
             MascotView(art: runtime.mascot.art, colours: runtime.mascot.colours, presence: runtime.mascot.presence,
-                       state: !active ? .idle : recording.pauseState == .paused ? .paused : .listening(level: sources.map(\.level).max() ?? 0),
+                       state: !active ? .idle : recording.pauseState == .paused ? .paused : .listening(level: live == nil ? 0 : sources.map(\.level).max() ?? 0),
                        visible: visible, label: active ? S.islandMascotRecording() : S.appName())
                 .frame(width: 92, height: 92)
             HStack(spacing: 12) {
@@ -135,7 +151,7 @@ private struct Recorder: View {
                     ForEach(kinds, id: \.self) { kind in
                         let snapshot = sources.first { $0.info.kind == kind }
                         LevelRow(name: kind == .microphone ? S.recordSourceMicrophone() : S.recordSourceSystem(),
-                                 level: snapshot.flatMap { $0.connected ? $0.level : nil }, tint: hexColor(mode.accent))
+                                 level: snapshot.flatMap { $0.connected ? (live == nil ? 0 : $0.level) : nil }, tint: hexColor(mode.accent))
                         ForEach(sourceWarnings(kind, snapshot: snapshot, checkFailed: checkFailed(kind)), id: \.self) {
                             Text($0).font(.caption).foregroundStyle(.secondary)
                         }
@@ -158,10 +174,12 @@ private struct Recorder: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .task(id: active && visible) {
-            guard active && visible else { levels = nil; return }
+        .task(id: reader) {
+            guard case .home(let id) = reader else { levels = nil; return }
             while !Task.isCancelled {
-                do { levels = try await runtime.recording.readLevels() } catch { levels = nil }
+                let read = try? await runtime.recording.readLevels()
+                guard !Task.isCancelled else { return }
+                levels = read.map { (id, $0) }
                 do { try await Task.sleep(for: .milliseconds(runtime.mascot.presence.levelIntervalMs)) } catch { return }
             }
         }

@@ -32,7 +32,7 @@ struct IslandView: View {
     private var mascotState: MascotState {
         switch island.phase {
         case .hidden, .rest, .prompt: .idle
-        case .recording(let r): r.paused ? .paused : .listening(level: island.sources.map(\.level).max() ?? 0)
+        case .recording(let r): r.paused || recording?.stopMs != nil ? .paused : .listening(level: island.sources.map(\.level).max() ?? 0)
         case .ready: .ready(since: island.readySince)
         }
     }
@@ -179,7 +179,7 @@ struct IslandView: View {
                     let state = r.paused ? S.recordPaused() : source.connected ? S.notesStatusRecording() : S.recordSourceOff()
                     VStack(alignment: .leading, spacing: 3) {
                         Text(S.captureSourceState(name, state)).font(.system(size: 11)).foregroundStyle(secondary).lineLimit(1).minimumScaleFactor(0.8)
-                        LevelBar(level: r.paused ? 0 : Double(source.level), name: name)
+                    LevelBar(level: r.paused || stopMs != nil ? 0 : Double(source.level), name: name)
                             .frame(width: sizes.meterWidthPoints, height: sizes.meterHeightPoints)
                         ForEach(source.info.warnings, id: \.self) {
                             Text(warningText($0, source: source.info.kind)).font(.system(size: 10)).foregroundStyle(secondary).lineLimit(2)

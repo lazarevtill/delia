@@ -494,7 +494,7 @@ private struct TrayLabel: View {
                         linkHosts: { runtime.detection.linkHosts(of: $0) }) { [weak self] in self?.showWindow() }
         if !synthetic {
             runtime.install(Observed {
-                if let summary = runtime.feed.summary { runtime.island.showRecording(summary) }
+                if let summary = runtime.feed.summary { runtime.island.showRecording(summary, stopping: runtime.recording.stopAsked) }
                 else if runtime.island.recording != nil { runtime.island.hide() }
             })
             // The island rests at the notch after the welcome choice, except at a check launch (recording R42).

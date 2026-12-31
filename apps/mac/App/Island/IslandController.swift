@@ -59,6 +59,7 @@ enum IslandOffer: Equatable, Sendable {
     private(set) var hovering = false
     /// The panel's occlusion state: on screen and not covered.
     private(set) var visible = false
+    private var stopping = false
     private(set) var screen: ScreenInfo?
     /// Each source's state and level, read every `levelIntervalMs` only while the island is visible and recording.
     private(set) var sources: [SourceSnapshot] = []
@@ -105,6 +106,11 @@ enum IslandOffer: Equatable, Sendable {
     }
     var hasPanel: Bool { panel != nil }
     var recording: RecordingSummary? { if case .recording(let s) = phase { s } else { nil } }
+    /// The note whose meters Home can use without asking the audio writer for another snapshot.
+    var levelNoteID: String? {
+        guard visible, !stopping, let recording, !recording.paused else { return nil }
+        return recording.noteID
+    }
     /// The offer the prompt shows, nil while none shows.
     var prompt: IslandOffer? { if case .prompt(let offer) = phase { offer } else { nil } }
     var hoverCardVisible: Bool { hovering && visible && phase != .hidden }
@@ -124,12 +130,15 @@ enum IslandOffer: Equatable, Sendable {
 
     /// Recording wins over everything else; a pending hide is cancelled. A new recording chooses its screen again;
     /// the same recording only updates its summary.
-    func showRecording(_ summary: RecordingSummary) {
+    func showRecording(_ summary: RecordingSummary, stopping: Bool = false) {
         hideTask?.cancel(); hideTask = nil
         if prompt != nil { endPromptTime(); closings += 1 } // a recording replaces the prompt; it closes at once
         pendingReady = nil
+        let previous = levelNoteID
+        if self.stopping != stopping { self.stopping = stopping }
         if let current = recording, current.noteID == summary.noteID {
             if current != summary { phase = .recording(summary) }
+            if previous != levelNoteID { restartLevels() }
             return
         }
         sources = []; levelsUnavailable = false; hovering = false // a new appearance, maybe on another screen
@@ -369,11 +378,11 @@ enum IslandOffer: Equatable, Sendable {
     }
     private func restartLevels() {
         levelTask?.cancel(); levelTask = nil
-        guard recording != nil, visible else { return }
+        guard let id = levelNoteID else { return }
         let interval = presence.levelIntervalMs
         levelTask = Task { [weak self] in
-            while !Task.isCancelled {
-                if self?.recording?.paused == false { await self?.readLevels() }
+            while !Task.isCancelled, self?.levelNoteID == id {
+                await self?.readLevels()
                 guard (try? await Task.sleep(for: .milliseconds(interval))) != nil else { return }
             }
         }
