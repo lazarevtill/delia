@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+import re
 import struct
 import tarfile
 import tempfile
@@ -132,10 +133,23 @@ class PortableRuntime(unittest.TestCase):
             appimage.relocate_webkit(b'unknown layout', old)
 
 
+def icon_points(source):
+    # Fluent uses the BMP Private Use Area. Formatting characters such as the object replacement
+    # character used while parsing Markdown are outside it and are never displayed as icons.
+    escapes = re.finditer(r'\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]+)\}|&#[xX]([0-9a-fA-F]+);?', source)
+    points = {int(match[match.lastindex], 16) for match in escapes}
+    points.update(map(ord, re.findall(r'[\uE000-\uF8FF]', source)))
+    return {point for point in points if 0xE000 <= point <= 0xF8FF}
+
+
 class LinuxIcons(unittest.TestCase):
+    def test_private_use_icons_include_literal_glyphs_and_exclude_text_processing_characters(self):
+        # spec: setup R23
+        sample = r'\uDFFF \uE000 \u{E128} &#xf8ff; \uF900 \uFFFC &#xF0000;' + chr(0xED20)
+        self.assertEqual(icon_points(sample), {0xE000, 0xE128, 0xED20, 0xF8FF})
+
     def test_every_icon_has_an_offline_glyph_and_upstream_bytes(self):
         # spec: setup R23. The Linux UI cannot rely on a Windows-installed font or a CDN.
-        import re
         config = json.loads((ROOT / 'shared/config/fluent-icons.json').read_text(encoding='utf-8'))
         folder = ROOT / 'apps/windows/ui/src/assets/icons'
         points = set()
@@ -146,7 +160,7 @@ class LinuxIcons(unittest.TestCase):
         used = set()
         for source in (ROOT / 'apps/windows/ui/src').rglob('*'):
             if source.suffix in ('.ts', '.svelte'):
-                used.update(int(code, 16) for code in re.findall(r'(?:\\u|&#x)([EeFf][0-9a-fA-F]{3})', source.read_text(encoding='utf-8')))
+                used.update(icon_points(source.read_text(encoding='utf-8')))
         self.assertTrue(used)
         self.assertFalse(used - points, 'every icon used by the UI needs a bundled glyph')
 
