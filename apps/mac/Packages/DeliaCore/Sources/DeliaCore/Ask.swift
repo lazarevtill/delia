@@ -183,7 +183,7 @@ public struct AskRanking: Sendable {
     private enum Day: Sendable { case on(String), every(String) }
     private let words: [String], days: [Day]
     /// Per call: whether it is on a day named, and for each word 2 when it is in its head, 1 in its body, else 0.
-    private var calls: [(named: Bool, hits: [Int])] = []
+    private var calls: [(named: Bool, hits: [UInt8])] = []
 
     /// R7: a ranking for `question`, `today` being the local day (`YYYY-MM-DD`) the plan is read.
     public init(question: String, dates: AskDates, today: String) {
@@ -199,17 +199,23 @@ public struct AskRanking: Sendable {
     /// to be read to rank it.
     public var ranks: Bool { !words.isEmpty || !days.isEmpty }
 
-    /// R7: what ranking reads of a call, which a caller may keep between rankings: its title, its people and its start as read,
-    /// and its body, My notes, its summary and its transcript lines as `<speaker's name>: <text>`, folded.
+    /// R7: keep the folded head and body, and the original start. The collection may change
+    /// independently of the call and is supplied on each read.
     public struct Text: Sendable {
-        let title: String, people: [String], start: String, body: String
+        let head, start, body: String
         public init(_ call: AskCall) {
-            title = call.title; people = call.people; start = call.start
-            body = Search.fold(([call.myNotes] + [call.summary].compactMap { $0 } + call.lines.map { $0.speaker + ": " + $0.text })
-                .joined(separator: "\n"))
+            head = Search.fold(([call.title] + call.people).joined(separator: "\n"))
+            start = call.start
+            var text = call.myNotes
+            if let summary = call.summary { text += "\n"; text += summary }
+            text.reserveCapacity(call.lines.reduce(text.utf8.count) { $0 + $1.speaker.utf8.count + $1.text.utf8.count + 3 })
+            for line in call.lines {
+                text += "\n"; text += line.speaker; text += ": "; text += line.text
+            }
+            body = Search.fold(text)
         }
         /// Its size in UTF-8 bytes, for a cache's budget.
-        public var bytes: Int { title.utf8.count + start.utf8.count + body.utf8.count + people.reduce(0) { $0 + $1.utf8.count } }
+        public var bytes: Int { head.utf8.count + start.utf8.count + body.utf8.count }
     }
 
     /// R7: the next call, newest first: its head is its title, its people and its collection's name; its body My notes, its
@@ -217,9 +223,13 @@ public struct AskRanking: Sendable {
     public mutating func add(_ call: AskCall, collection: String?) { add(Text(call), collection: collection) }
     /// R7: the next call, newest first, by what ranking read of it.
     public mutating func add(_ call: Text, collection: String?) {
-        let head = Search.fold(([call.title] + call.people + [collection].compactMap { $0 }).joined(separator: "\n"))
-        let hits = words.map { Search.offset(of: $0, in: head) != nil ? 2 : Search.offset(of: $0, in: call.body) != nil ? 1 : 0 }
-        let start = Array(call.start.utf8)
+        let extra = collection.map(Search.fold)
+        let hits = words.map { word -> UInt8 in
+            if Search.offset(of: word, in: call.head) != nil { return 2 }
+            if let extra, Search.offset(of: word, in: extra) != nil { return 2 }
+            return Search.offset(of: word, in: call.body) != nil ? 1 : 0
+        }
+        let start = days.isEmpty ? [] : Array(call.start.utf8)
         let named = days.contains { day in
             switch day {
             case .on(let d): start.count >= 10 && start[0..<10].elementsEqual(d.utf8)
@@ -232,8 +242,15 @@ public struct AskRanking: Sendable {
     /// R7: the calls added, by their place in turn: those on a day named first, then by score, highest first, in the order
     /// they were added among equals. A word weighs the number of calls that do not hold it.
     public func order() -> [Int] {
-        let weights = words.indices.map { w in calls.count - calls.filter { $0.hits[w] > 0 }.count }
-        let keys = calls.map { call in (call.named, zip(call.hits, weights).map { $0 * $1 }.reduce(0, +)) }
+        var weights = Array(repeating: calls.count, count: words.count)
+        for call in calls {
+            for w in words.indices where call.hits[w] > 0 { weights[w] -= 1 }
+        }
+        let keys = calls.map { call in
+            var score = 0
+            for w in words.indices { score += Int(call.hits[w]) * weights[w] }
+            return (call.named, score)
+        }
         return calls.indices.sorted { a, b in
             keys[a].0 != keys[b].0 ? keys[a].0 : keys[a].1 != keys[b].1 ? keys[a].1 > keys[b].1 : a < b
         }

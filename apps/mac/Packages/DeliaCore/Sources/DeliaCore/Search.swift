@@ -18,10 +18,22 @@ public struct SearchFilter: Sendable, Equatable {
 /// Whole-string lowercase without locale rules, also used to compare people's names. Preserve final
 /// sigma and any text after a NUL, where String.lowercased(with: nil) can stop short on the Mac.
 func lowercasedText(_ text: String) -> String {
+    isASCII(text) ? text.lowercased() : lowercasedUnicode(text)
+}
+
+// No context-sensitive case conversion or ё replacement on ASCII transcripts.
+private func isASCII(_ text: String) -> Bool {
     var source = text
-    // An all-ASCII string needs no context-sensitive case conversion.
-    if source.withUTF8({ $0.reduce(UInt8(0), |) < 128 }) { return text.lowercased() }
-    return source.utf8.contains(0) ? (text as NSString).lowercased : text.lowercased(with: nil)
+    return source.withUTF8 { $0.reduce(UInt8(0), |) < 128 }
+}
+
+private func lowercasedUnicode(_ text: String) -> String {
+    var source = text
+    let hasNUL = source.withUTF8 { bytes in
+        guard let base = bytes.baseAddress else { return false }
+        return memchr(base, 0, bytes.count) != nil
+    }
+    return hasNUL ? (text as NSString).lowercased : text.lowercased(with: nil)
 }
 
 public enum Search {
@@ -53,7 +65,8 @@ public enum Search {
     /// as Greek's final sigma does (Foundation's lowering, not the standard library's, which ignores the place), with ё
     /// read as е.
     public static func fold(_ text: String) -> String {
-        var folded = lowercasedText(text)
+        if isASCII(text) { return text.lowercased() }
+        var folded = lowercasedUnicode(text)
         folded.makeContiguousUTF8()
         // Replace only the exact scalar. Its UTF-8 and the replacement are both two bytes.
         if let first = offset(of: "ё", in: folded) {

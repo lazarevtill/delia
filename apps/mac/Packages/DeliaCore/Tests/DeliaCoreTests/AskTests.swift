@@ -158,6 +158,23 @@ private struct ChooseFixture: Decodable {
     }
 }
 
+// spec: ask R7. Cached calls still use the collection name read for this question.
+@Test func cachedWordsStopAtFieldBoundariesAndFollowTheCurrentCollection() throws {
+    let f: ChooseFixture = try sourcesFixture("choose.json")
+    let note = AskRanking.Text(call("Café", people: ["Ёж"], myNotes: "one", summary: "two",
+                                  lines: [SummaryLine(speaker: "Ana", startMs: 0, text: "three")]))
+    func order(_ question: String, name: String? = nil) -> [Int] {
+        var ranking = AskRanking(question: question, dates: f.dates, today: "2026-11-18")
+        ranking.add(call(), collection: nil)
+        ranking.add(note, collection: name)
+        return ranking.order()
+    }
+    for word in ["CAFÉ", "еж", "ONE", "two", "ana", "three"] { #expect(order(word) == [1, 0]) }
+    for word in ["caféеж", "ежplan", "onetwo", "twoana"] { #expect(order(word, name: "Plan") == [0, 1]) }
+    #expect(order("plan", name: "Plan") == [1, 0])
+    #expect(order("plan", name: "Later") == [0, 1])
+}
+
 private struct MarksFixture: Decodable {
     struct Part: Decodable {
         let text: String?; let call: Int?; let time: String?; let ms: Int64?
