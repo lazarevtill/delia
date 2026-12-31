@@ -36,6 +36,8 @@ pub struct Asked {
     pub user: String,
     pub taken: usize,
     pub left: usize,
+    /// R6: a question about one call left its transcript out to fit.
+    pub without_transcript: bool,
 }
 
 /// What became of a call offered to a request (R2).
@@ -91,15 +93,15 @@ impl Building<'_> {
         if !has_something(call) {
             return Offer::Passed;
         }
-        let block = block(self.labels, self.taken + 1, call, self.whole);
-        let grown = self.length + 2 + block.chars().count();
-        if grown > self.max_chars {
+        let limit = self.max_chars.saturating_sub(self.length + 2);
+        let Some((block, count)) = block(self.labels, self.taken + 1, call, self.whole, limit)
+        else {
             self.full = true;
             return Offer::Full;
-        }
+        };
         self.user.push_str("\n\n");
         self.user.push_str(&block);
-        self.length = grown;
+        self.length += 2 + count;
         self.taken += 1;
         Offer::Carried
     }
@@ -110,6 +112,7 @@ impl Building<'_> {
             user: self.user,
             taken: self.taken,
             left,
+            without_transcript: false,
         }
     }
 }
@@ -132,10 +135,16 @@ pub fn ask(labels: &AskLabels, question: &str, calls: &[Call], max_chars: usize)
 pub fn ask_one(labels: &AskLabels, question: &str, call: &Call, max_chars: usize) -> Option<Asked> {
     let mut building = begin(labels, question, max_chars)?;
     building.whole = true;
-    if building.offer(call) == Offer::Carried {
+    if building.offer(call) != Offer::Full {
         return Some(building.finish(0));
     }
-    ask(labels, question, std::slice::from_ref(call), max_chars)
+    // Only a summary lets us drop a transcript. Otherwise a second try would be identical.
+    if call.lines.is_empty() || call.summary.is_none_or(|s| s.trim().is_empty()) {
+        return Some(building.finish(1));
+    }
+    let mut shorter = ask(labels, question, std::slice::from_ref(call), max_chars)?;
+    shorter.without_transcript = shorter.taken == 1;
+    Some(shorter)
 }
 
 /// R1: a call says something when it has a summary, My notes or a transcript line.
@@ -147,7 +156,13 @@ pub fn has_something(call: &Call) -> bool {
 
 /// R1: one call: its header, then its people, agenda, My notes, and its summary, or its transcript when it has none;
 /// R6: with `whole`, its summary and then its transcript.
-fn block(labels: &AskLabels, n: usize, call: &Call, whole: bool) -> String {
+fn block(
+    labels: &AskLabels,
+    n: usize,
+    call: &Call,
+    whole: bool,
+    limit: usize,
+) -> Option<(String, usize)> {
     let mut out = vec![format!(
         "{}: {} ({}, {} {})",
         labels.call.replace("{0}", &n.to_string()),
@@ -169,15 +184,30 @@ fn block(labels: &AskLabels, n: usize, call: &Call, whole: bool) -> String {
     if let Some(summary) = summary {
         out.push(format!("{}:\n{summary}", labels.summary));
     }
-    if (summary.is_none() || whole) && !call.lines.is_empty() {
-        let lines: Vec<String> = call
-            .lines
-            .iter()
-            .map(|l| format!("{} ({}): {}", l.speaker, clock(l.start_ms), l.text))
-            .collect();
-        out.push(format!("{}:\n{}", labels.transcript, lines.join("\n")));
+    let mut text = out.join("\n");
+    let mut count = text.chars().count();
+    if count > limit {
+        return None;
     }
-    out.join("\n")
+    // Stop at the first line that does not fit. Never carry a partial transcript.
+    if (summary.is_none() || whole) && !call.lines.is_empty() {
+        let heading = format!("\n{}:", labels.transcript);
+        count += heading.chars().count();
+        if count > limit {
+            return None;
+        }
+        text.push_str(&heading);
+        for line in &call.lines {
+            let prefix = format!("\n{} ({}): ", line.speaker, clock(line.start_ms));
+            count += prefix.chars().count() + line.text.chars().count();
+            if count > limit {
+                return None;
+            }
+            text.push_str(&prefix);
+            text.push_str(line.text);
+        }
+    }
+    Some((text, count))
 }
 
 /// R7: the words that name a day in a question (`dates` of `shared/config/ask.json`).

@@ -260,7 +260,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         runtime.library.noteChanged(try await runtime.recording.store.update("2000") { $0.header.status = .ready })
         await ask.send(.calls, question: "When?", named: named)
         #expect(model.requests.isEmpty && ask.problems[.calls] == .changed && ask.plans[.calls]?.ids == ["2000", "1000"])
-        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedMac())
+        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedContent())
     }
 
     // spec: ask R3: the plan of an empty field names the calls and where they go; a click on it asks nothing and says so
@@ -986,8 +986,8 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         let short = try await call(runtime, "Retro", at: 2000, summary: "Went well.")
         let cut = await ask.plan(.call(long), question: "Who?"), whole = await ask.plan(.call(short), question: "Who?")
         #expect(cut.ids == [long] && !cut.user.contains("Transcript:") && whole.user.contains("Transcript:"))
-        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsNoTranscriptMac("ai.example.com")])
-        #expect(askLine(whole, scope: .call(short)) == [S.askCallSendsMac("ai.example.com")])
+        #expect(askLine(cut, scope: .call(long)) == [S.askCallSendsNoTranscript("ai.example.com")])
+        #expect(askLine(whole, scope: .call(short)) == [S.askCallSends("ai.example.com")])
     }
 
     // spec: ask R6: wherever it goes, the line under a question about one call names the call as a whole, never a list of its
@@ -1003,7 +1003,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         for (engine, whole, shortened) in [
             ("apple", S.askCallStaysMac(), S.askCallStaysNoTranscriptMac()),
             ("ollama", S.askCallSendsThisMacMac(), S.askCallSendsThisMacNoTranscriptMac()),
-            ("custom", S.askCallSendsMac("ai.example.com"), S.askCallSendsNoTranscriptMac("ai.example.com"))
+            ("custom", S.askCallSends("ai.example.com"), S.askCallSendsNoTranscript("ai.example.com"))
         ] {
             #expect(await engines.choose(engine))
             for id in [full, bare] {
@@ -1261,7 +1261,7 @@ func appleOperations(counts: (Int?, Int?), parts: [String] = ["Friday."], overfl
         #expect(askBlockWords(.model(.off), scope: brief, engine: engine).text == S.briefAppleOffMac())
         #expect(askBlockWords(.model(.downloading), scope: brief, engine: engine).text == S.briefAppleDownloadingMac())
         // A question's own words stay its own.
-        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedMac() && askBlockWords(.unreadable, scope: .calls, engine: engine).text == S.askUnreadableMac())
+        #expect(askWords(.changed, writer: apple).text == S.askErrorChangedContent() && askBlockWords(.unreadable, scope: .calls, engine: engine).text == S.askUnreadableMac())
     }
 
     // spec: ask R5: a meeting no longer among the calendar's last read is refused, before the click and at it, with nothing sent

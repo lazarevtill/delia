@@ -71,6 +71,7 @@ static ASKING: AtomicBool = AtomicBool::new(false);
 pub struct AskPlan {
     taken: usize,
     left: usize,
+    without_transcript: bool,
     /// The calls the request would carry, in its order, whose ids a click sends back so nothing else goes (R3).
     calls: Vec<CallRef>,
 }
@@ -264,6 +265,12 @@ fn ranked(
     order
 }
 
+/// R6: a one-call preview also says whether its transcript fits.
+enum Scope {
+    Across,
+    One { without_transcript: bool },
+}
+
 /// R3: the request for `question`, only when it carries exactly the calls the page `named` before the click, and at
 /// least one; otherwise nothing is sent, so a call that finished meanwhile never goes unnamed.
 fn bound(
@@ -273,14 +280,26 @@ fn bound(
     read: impl Fn(&str) -> Option<Saved>,
     max_chars: usize,
     named: &[String],
-    one: bool,
+    scope: Scope,
 ) -> Result<(Asked, Vec<CallRef>), String> {
-    let (asked, calls) = build(question, max_question, ids, read, max_chars, one)?;
+    let (asked, calls) = build(
+        question,
+        max_question,
+        ids,
+        read,
+        max_chars,
+        matches!(scope, Scope::One { .. }),
+    )?;
     if calls.is_empty() {
         return Err(s::ask_none());
     }
     if !calls.iter().map(|c| &c.id).eq(named.iter()) {
         return Err(s::ask_error_changed());
+    }
+    if let Scope::One { without_transcript } = scope
+        && asked.without_transcript != without_transcript
+    {
+        return Err(s::ask_error_changed_content());
     }
     Ok((asked, calls))
 }
@@ -344,6 +363,7 @@ pub fn ask_plan(
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
+        without_transcript: asked.without_transcript,
         calls,
     })
 }
@@ -356,6 +376,7 @@ pub async fn ask_send(
     question: String,
     calls: Vec<String>,
     only: Option<String>,
+    without_transcript: bool,
     endpoint: Option<String>,
 ) -> Result<AskAnswer, String> {
     if ASKING.swap(true, Ordering::SeqCst) {
@@ -363,9 +384,9 @@ pub async fn ask_send(
     }
     let ids = asked_ids(&state, &question, only.as_deref());
     // R8: a question across calls asks for its sources; one about one call has no other call to tell apart.
-    let system = match only {
-        Some(_) => &CONFIG.system,
-        None => &CONFIG.sources_system,
+    let (system, scope) = match only {
+        Some(_) => (&CONFIG.system, Scope::One { without_transcript }),
+        None => (&CONFIG.sources_system, Scope::Across),
     };
     let answer = send(
         &state,
@@ -374,7 +395,7 @@ pub async fn ask_send(
         CONFIG.max_question_chars,
         &ids,
         &calls,
-        only.is_some(),
+        scope,
         endpoint.as_deref(),
     )
     .await;
@@ -440,6 +461,7 @@ pub fn brief_plan(
     Ok(AskPlan {
         taken: asked.taken,
         left: asked.left,
+        without_transcript: asked.without_transcript,
         calls,
     })
 }
@@ -466,7 +488,7 @@ pub async fn brief_send(
                 usize::MAX,
                 &ids,
                 &calls,
-                false,
+                Scope::Across,
                 endpoint.as_deref(),
             )
             .await
@@ -486,7 +508,7 @@ async fn send(
     max_question: usize,
     ids: &[String],
     named: &[String],
-    one: bool,
+    scope: Scope,
     endpoint: Option<&str>,
 ) -> Result<AskAnswer, String> {
     let (engine, max) = chosen(state)?;
@@ -498,7 +520,7 @@ async fn send(
         |id| read_call(state, id),
         max,
         named,
-        one,
+        scope,
     )?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         let began = Instant::now();
@@ -522,7 +544,7 @@ async fn send(
 
 #[cfg(test)]
 mod tests {
-    use super::{CONFIG, Saved, bound, build, ranked};
+    use super::{CONFIG, Saved, Scope, bound, build, ranked};
     use delia_core::note::Note;
     use delia_store::meeting_file::MeetingFile;
     use delia_store::note_file::parse_note;
@@ -637,13 +659,31 @@ mod tests {
         };
         let ids: Vec<String> = calls().into_iter().map(|(id, _)| id).collect();
         let named = vec!["1762070400000".to_string(), "older".to_string()];
-        assert!(bound("When?", 2000, &ids, fresh(), 10_000, &named, false).is_ok());
+        assert!(bound("When?", 2000, &ids, fresh(), 10_000, &named, Scope::Across).is_ok());
         assert!(
-            bound("When?", 2000, &ids, fresh(), 10_000, &named[..1], false).is_err(),
+            bound(
+                "When?",
+                2000,
+                &ids,
+                fresh(),
+                10_000,
+                &named[..1],
+                Scope::Across
+            )
+            .is_err(),
             "a call the page did not name"
         );
         assert!(
-            bound("When?", 2000, &ids[..2], fresh(), 10_000, &[], false).is_err(),
+            bound(
+                "When?",
+                2000,
+                &ids[..2],
+                fresh(),
+                10_000,
+                &[],
+                Scope::Across
+            )
+            .is_err(),
             "no call to send: nothing goes"
         );
         assert!(
@@ -740,6 +780,36 @@ Ship on Friday."
         assert_eq!((none.0.taken, none.1.len()), (0, 0));
     }
 
+    // spec: ask R6. Saving edits can change what fits without changing the call id.
+    #[test]
+    fn the_transcript_must_go_exactly_when_the_preview_named_it() {
+        let ids = ["1762070400000".to_string()];
+        let read = |id: &str| calls().into_iter().find(|(i, _)| i == id).unwrap().1;
+        let question = "Who said Friday?";
+        let (full, _) = build(question, 2000, &ids, read, 10_000, true).unwrap();
+        let exact = full.user.chars().count();
+        for (limit, omitted) in [(exact, false), (exact - 1, true)] {
+            let send = |without_transcript| {
+                bound(
+                    question,
+                    2000,
+                    &ids,
+                    read,
+                    limit,
+                    &ids,
+                    Scope::One { without_transcript },
+                )
+            };
+            let (asked, _) = send(omitted).unwrap();
+            assert_eq!(asked.without_transcript, omitted);
+            assert_eq!(asked.user.contains("Transcript:"), !omitted);
+            assert_eq!(
+                send(!omitted).unwrap_err(),
+                crate::strings::s::ask_error_changed_content()
+            );
+        }
+    }
+
     // spec: ask R3 R5
     #[test]
     fn a_question_goes_only_where_the_page_named() {
@@ -762,7 +832,7 @@ Ship on Friday."
             2000,
             &ids,
             &ids,
-            false,
+            Scope::Across,
             shown.as_deref(),
         ));
         assert_eq!(

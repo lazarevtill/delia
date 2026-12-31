@@ -117,7 +117,7 @@ export function whereLine(
 export function sendsLine(
   where: "here" | "host",
   host: string,
-  destination: { kind: "summary" } | { kind: "ask"; calls: number } | { kind: "askCall" } | { kind: "brief"; calls: number },
+  destination: { kind: "summary" } | { kind: "ask"; calls: number } | { kind: "askCall"; withoutTranscript: boolean } | { kind: "brief"; calls: number },
 ): string {
   const here = where === "here";
   switch (destination.kind) {
@@ -128,6 +128,9 @@ export function sendsLine(
         ? S.askOnThisPcChosen(String(destination.calls))
         : S.askSendsChosen(String(destination.calls), host);
     case "askCall":
+      if (destination.withoutTranscript) {
+        return here ? S.askCallOnThisPcNoTranscript() : S.askCallSendsNoTranscript(host);
+      }
       return here ? S.askCallOnThisPc() : S.askCallSends(host);
     case "brief":
       return here

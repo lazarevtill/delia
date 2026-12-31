@@ -18,7 +18,7 @@ import {
   templateName,
 } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
-import { S } from "../src/lib/strings.ts";
+import { each, S } from "../src/lib/strings.ts";
 
 // spec: summary R12 R13
 test("offer the provider's key page only at its own address", () => {
@@ -253,7 +253,7 @@ test("the note, Ask and Brief name On this PC as staying on this PC, never its a
   const kinds = [
     { kind: "summary" },
     { kind: "ask", calls: 3 },
-    { kind: "askCall" },
+    { kind: "askCall", withoutTranscript: false },
     { kind: "brief", calls: 3 },
   ] as const;
   const here = [S.summaryOnThisPc(), S.askOnThisPcChosen("3"), S.askCallOnThisPc(), S.briefOnThisPc("3")];
@@ -269,5 +269,18 @@ test("the note, Ask and Brief name On this PC as staying on this PC, never its a
     assert.ok(!words.includes("127.0.0.1"), words);
     assert.match(words, /nothing (about your calls )?is sent anywhere/);
     assert.equal(sendsLine("host", "llm.example.org", destination), there[i]);
+  });
+});
+
+// spec: ask R6. The call id stays the same when only its summary fits.
+test("the one-call preview says when the transcript is left out, on this PC and on the named host", () => {
+  const preview = { kind: "askCall", withoutTranscript: true } as const;
+  const here = each(() => sendsLine("here", "127.0.0.1", preview));
+  const there = each(() => sendsLine("host", "llm.example.org", preview));
+  [/without (?:its |the )?transcript/i, /без расшифровки/i, /sin la transcripción/i].forEach((expected, i) => {
+    assert.match(there[i], expected);
+    assert.match(there[i], /llm\.example\.org/);
+    assert.match(here[i], expected);
+    assert.doesNotMatch(here[i], /127\.0\.0\.1/);
   });
 });

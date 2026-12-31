@@ -4149,15 +4149,21 @@ export const S = {
     return pick(en, ru, es);
   },
   askCallSends(a0: string): string {
-    const en = "Sends your question to {0} with this call's notes, summary and transcript.";
-    const ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
-    const es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+    const en = "Sends your question and this call's text to {0}.";
+    const ru = "Отправит ваш вопрос и текст звонка на {0}.";
+    const es = "Envía tu pregunta y el texto de esta llamada a {0}.";
     return fill(pick(en, ru, es), [a0]);
   },
   askCallOnThisPc(): string {
-    const en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
-    const ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
-    const es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+    const en = "Delia answers on this PC using this call's text, and nothing is sent anywhere.";
+    const ru = "Delia ответит на этом компьютере по тексту звонка. Ничего никуда не отправится.";
+    const es = "Delia responde en este PC con el texto de esta llamada. No se envía nada a ningún sitio.";
+    return pick(en, ru, es);
+  },
+  askCallOnThisPcNoTranscript(): string {
+    const en = "Delia answers on this PC without the transcript, and nothing is sent anywhere.";
+    const ru = "Delia ответит на этом компьютере без расшифровки. Ничего никуда не отправится.";
+    const es = "Delia responde en este PC sin la transcripción. No se envía nada a ningún sitio.";
     return pick(en, ru, es);
   },
   askCallNone(): string {
@@ -4165,6 +4171,18 @@ export const S = {
     const ru = "В этом звонке пока не о чем спросить.";
     const es = "Esta llamada todavía no tiene nada sobre lo que preguntar.";
     return pick(en, ru, es);
+  },
+  askErrorChangedContent(): string {
+    const en = "What goes with your question changed meanwhile, so check the line and click Ask again.";
+    const ru = "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.";
+    const es = "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.";
+    return pick(en, ru, es);
+  },
+  askCallSendsNoTranscript(a0: string): string {
+    const en = "Sends your question and this call's text to {0}, without its transcript.";
+    const ru = "Отправит ваш вопрос и текст звонка на {0} без расшифровки.";
+    const es = "Envía tu pregunta y el texto de esta llamada a {0}, sin la transcripción.";
+    return fill(pick(en, ru, es), [a0]);
   },
   summaryTimeShow(a0: string): string {
     const en = "Show {0} in the transcript";

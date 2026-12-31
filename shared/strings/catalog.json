@@ -7897,17 +7897,26 @@
       ]
     },
     "ask.call-sends": {
-      "en": "Sends your question to {0} with this call's notes, summary and transcript.",
-      "ru": "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.",
-      "es": "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.",
+      "en": "Sends your question and this call's text to {0}.",
+      "ru": "Отправит ваш вопрос и текст звонка на {0}.",
+      "es": "Envía tu pregunta y el texto de esta llamada a {0}.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "ask.call-on-this-pc": {
+      "en": "Delia answers on this PC using this call's text, and nothing is sent anywhere.",
+      "ru": "Delia ответит на этом компьютере по тексту звонка. Ничего никуда не отправится.",
+      "es": "Delia responde en este PC con el texto de esta llamada. No se envía nada a ningún sitio.",
       "platforms": [
         "windows"
       ]
     },
-    "ask.call-on-this-pc": {
-      "en": "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.",
-      "ru": "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.",
-      "es": "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.",
+    "ask.call-on-this-pc-no-transcript": {
+      "en": "Delia answers on this PC without the transcript, and nothing is sent anywhere.",
+      "ru": "Delia ответит на этом компьютере без расшифровки. Ничего никуда не отправится.",
+      "es": "Delia responde en este PC sin la transcripción. No se envía nada a ningún sitio.",
       "platforms": [
         "windows"
       ]
@@ -8016,11 +8025,12 @@
         "mac"
       ]
     },
-    "ask.error.changed-mac": {
+    "ask.error.changed-content": {
       "en": "What goes with your question changed meanwhile, so check the line and click Ask again.",
       "ru": "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.",
       "es": "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
@@ -8104,19 +8114,12 @@
         "mac"
       ]
     },
-    "ask.call-sends-mac": {
-      "en": "Sends your question and this call to {0}.",
-      "ru": "Отправит ваш вопрос и этот звонок на {0}.",
-      "es": "Envía tu pregunta y esta llamada a {0}.",
+    "ask.call-sends-no-transcript": {
+      "en": "Sends your question and this call's text to {0}, without its transcript.",
+      "ru": "Отправит ваш вопрос и текст звонка на {0} без расшифровки.",
+      "es": "Envía tu pregunta y el texto de esta llamada a {0}, sin la transcripción.",
       "platforms": [
-        "mac"
-      ]
-    },
-    "ask.call-sends-no-transcript-mac": {
-      "en": "Sends your question and this call to {0}, without its transcript.",
-      "ru": "Отправит ваш вопрос и этот звонок на {0}, без расшифровки.",
-      "es": "Envía tu pregunta y esta llamada a {0}, sin la transcripción.",
-      "platforms": [
+        "windows",
         "mac"
       ]
     },

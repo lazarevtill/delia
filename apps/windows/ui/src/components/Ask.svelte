@@ -32,7 +32,7 @@
   } = $props();
 
   type CallRef = { id: string; title: string; start: string };
-  type AskPlan = { taken: number; left: number; calls: CallRef[] };
+  type AskPlan = { taken: number; left: number; calls: CallRef[]; withoutTranscript: boolean };
   type AskAnswer = { text: string; calls: CallRef[] };
   const named = (calls: CallRef[]) => calls.map((c) => `${c.title} (${startText(c.start, new Date())})`).join(", ");
 
@@ -163,7 +163,7 @@
     asking = true;
     sendError = null;
     // What the click names is what goes, and only there, whichever call, plan or engine there is once the saves end.
-    const asked = { question, calls: plan.calls.map((c) => c.id), only, endpoint };
+    const asked = { question, calls: plan.calls.map((c) => c.id), only, endpoint, withoutTranscript: plan.withoutTranscript };
     try {
       // R6: the call goes as saved, so its My notes typed a moment ago, its people changes still saving and its own
       // changes (note R18 to R20) go first.
@@ -291,7 +291,7 @@
     <!-- R3: once there is a question, as only then a click sends; with no call to ask about, at once. -->
     {#if plan !== null && (plan.taken === 0 || !blank)}
       <!-- The calls of the question before, muted until those of this one are found. -->
-      <div class="plan" class:stale={planning && !only}>
+      <div class="plan" class:stale={planning} aria-busy={planning}>
         {#if plan.taken === 0}
           <!-- `left` counts a call that does not fit; with none left out, there is nothing to ask about. -->
           <p class="detail">
@@ -300,7 +300,7 @@
         {:else}
           <p class="detail">
             {only
-              ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
+              ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall", withoutTranscript: plan.withoutTranscript })
               : sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })}
           </p>
           {#if !only}

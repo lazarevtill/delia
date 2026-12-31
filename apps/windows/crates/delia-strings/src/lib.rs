@@ -4844,16 +4844,23 @@ pub mod s {
     }
 
     pub fn ask_call_sends(a0: &str) -> String {
-        let en = "Sends your question to {0} with this call's notes, summary and transcript.";
-        let ru = "Отправит ваш вопрос на {0} вместе с заметками, резюме и расшифровкой этого звонка.";
-        let es = "Envía tu pregunta a {0} con las notas, el resumen y la transcripción de esta llamada.";
+        let en = "Sends your question and this call's text to {0}.";
+        let ru = "Отправит ваш вопрос и текст звонка на {0}.";
+        let es = "Envía tu pregunta y el texto de esta llamada a {0}.";
         fill(pick(en, ru, es), &[a0])
     }
 
     pub fn ask_call_on_this_pc() -> String {
-        let en = "Delia answers on this PC from this call's notes, summary and transcript, and nothing is sent anywhere.";
-        let ru = "Delia ответит на этом компьютере по заметкам, резюме и расшифровке этого звонка, и ничего никуда не отправится.";
-        let es = "Delia responde en este PC con las notas, el resumen y la transcripción de esta llamada, y no se envía nada a ningún sitio.";
+        let en = "Delia answers on this PC using this call's text, and nothing is sent anywhere.";
+        let ru = "Delia ответит на этом компьютере по тексту звонка. Ничего никуда не отправится.";
+        let es = "Delia responde en este PC con el texto de esta llamada. No se envía nada a ningún sitio.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_on_this_pc_no_transcript() -> String {
+        let en = "Delia answers on this PC without the transcript, and nothing is sent anywhere.";
+        let ru = "Delia ответит на этом компьютере без расшифровки. Ничего никуда не отправится.";
+        let es = "Delia responde en este PC sin la transcripción. No se envía nada a ningún sitio.";
         pick(en, ru, es).to_string()
     }
 
@@ -4862,6 +4869,20 @@ pub mod s {
         let ru = "В этом звонке пока не о чем спросить.";
         let es = "Esta llamada todavía no tiene nada sobre lo que preguntar.";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_error_changed_content() -> String {
+        let en = "What goes with your question changed meanwhile, so check the line and click Ask again.";
+        let ru = "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз.";
+        let es = "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn ask_call_sends_no_transcript(a0: &str) -> String {
+        let en = "Sends your question and this call's text to {0}, without its transcript.";
+        let ru = "Отправит ваш вопрос и текст звонка на {0} без расшифровки.";
+        let es = "Envía tu pregunta y el texto de esta llamada a {0}, sin la transcripción.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_time_show(a0: &str) -> String {

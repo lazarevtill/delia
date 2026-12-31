@@ -53,7 +53,11 @@ public struct AskCall: Sendable, Equatable {
 /// R2: the user's text, how many calls it carries, and how many, from the first that did not fit on, it does not.
 public struct Asked: Sendable, Equatable {
     public var user: String, taken: Int, left: Int
-    public init(user: String, taken: Int, left: Int) { self.user = user; self.taken = taken; self.left = left }
+    /// R6: a question about one call left its transcript out to fit.
+    public var withoutTranscript: Bool
+    public init(user: String, taken: Int, left: Int, withoutTranscript: Bool = false) {
+        self.user = user; self.taken = taken; self.left = left; self.withoutTranscript = withoutTranscript
+    }
 }
 
 /// What became of a call offered to a request (R2): carried, passed over for having nothing to say, or the request is full
@@ -81,9 +85,9 @@ public struct AskBuilding: Sendable {
     public mutating func offer(_ call: AskCall) -> AskOffer {
         guard !full else { return .full }
         guard call.hasSomething else { return .passed }
-        let block = askBlock(labels, taken + 1, call, whole: whole), grown = length + 2 + block.unicodeScalars.count
-        guard grown <= maxChars else { full = true; return .full }
-        user += "\n\n" + block; length = grown; taken += 1
+        guard let block = askBlock(labels, taken + 1, call, whole: whole, limit: maxChars - length - 2)
+        else { full = true; return .full }
+        user += "\n\n"; user += block.text; length += 2 + block.count; taken += 1
         return .carried
     }
 
@@ -92,7 +96,7 @@ public struct AskBuilding: Sendable {
     public func fitsAlone(_ call: AskCall, withoutTranscript: Bool = false) -> Bool {
         var call = call
         if withoutTranscript { call.lines = [] }
-        return questionLength + 2 + askBlock(labels, 1, call, whole: whole).unicodeScalars.count <= maxChars
+        return askBlock(labels, 1, call, whole: whole, limit: maxChars - questionLength - 2) != nil
     }
 
     /// The request, with `left` the calls from the first that did not fit to the last.
@@ -109,13 +113,17 @@ public func askRequest(labels: AskLabels, question: String, calls: [AskCall], ma
 /// R6: the request for `question` about `call` alone: its summary and its transcript when they fit, else as R1 and R2 build it.
 public func askOne(labels: AskLabels, question: String, call: AskCall, maxChars: Int) -> Asked? {
     guard var building = AskBuilding(labels: labels, question: question, maxChars: maxChars, whole: true) else { return nil }
-    if building.offer(call) == .carried { return building.finish(left: 0) }
-    return askRequest(labels: labels, question: question, calls: [call], maxChars: maxChars)
+    guard building.offer(call) == .full else { return building.finish(left: 0) }
+    // Only a summary lets us drop a transcript. Otherwise a second try would be identical.
+    guard !call.lines.isEmpty, call.summaryText != nil else { return building.finish(left: 1) }
+    var shorter = askRequest(labels: labels, question: question, calls: [call], maxChars: maxChars)
+    if shorter?.taken == 1 { shorter?.withoutTranscript = true }
+    return shorter
 }
 
 /// R1: one call: its header, then its people, agenda and My notes, and its summary, or its transcript when it has none; R6:
 /// with `whole`, its summary and then its transcript.
-private func askBlock(_ labels: AskLabels, _ n: Int, _ call: AskCall, whole: Bool) -> String {
+private func askBlock(_ labels: AskLabels, _ n: Int, _ call: AskCall, whole: Bool, limit: Int) -> (text: String, count: Int)? {
     var out = [labels.call.replacingOccurrences(of: "{0}", with: String(n)) + ": " + call.title + " (" + call.start + ", "
                + String(call.minutes) + " " + labels.minutes + ")"]
     if !call.people.isEmpty { out.append(labels.people + ": " + call.people.joined(separator: ", ")) }
@@ -123,10 +131,22 @@ private func askBlock(_ labels: AskLabels, _ n: Int, _ call: AskCall, whole: Boo
     if let notes = trimmedNotes(call.myNotes) { out.append(labels.myNotes + ":\n" + notes) }
     let summary = call.summaryText
     if let summary { out.append(labels.summary + ":\n" + summary) }
+    var text = out.joined(separator: "\n"), count = text.unicodeScalars.count
+    guard count <= limit else { return nil }
+    // Stop at the first line that does not fit. Never carry a partial transcript.
     if summary == nil || whole, !call.lines.isEmpty {
-        out.append(labels.transcript + ":\n" + call.lines.map { $0.speaker + " (" + clockText($0.startMs) + "): " + $0.text }.joined(separator: "\n"))
+        let heading = "\n" + labels.transcript + ":"
+        count += heading.unicodeScalars.count
+        guard count <= limit else { return nil }
+        text += heading
+        for line in call.lines {
+            let prefix = "\n" + line.speaker + " (" + clockText(line.startMs) + "): "
+            count += prefix.unicodeScalars.count + line.text.unicodeScalars.count
+            guard count <= limit else { return nil }
+            text += prefix; text += line.text
+        }
     }
-    return out.joined(separator: "\n")
+    return (text, count)
 }
 
 /// R5: the words of a brief's question: `brief.question` and `brief.meeting` in Delia's language, and the request's labels.

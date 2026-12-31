@@ -82,6 +82,7 @@ fn every_question_builds_what_the_fixture_expects() {
                     user: expected["user"].as_str().unwrap().to_string(),
                     taken: expected["taken"].as_u64().unwrap() as usize,
                     left: expected["left"].as_u64().unwrap() as usize,
+                    without_transcript: expected["withoutTranscript"].as_bool().unwrap_or(false),
                 }),
                 "{name}"
             ),

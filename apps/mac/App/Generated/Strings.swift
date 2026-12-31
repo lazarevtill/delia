@@ -4603,6 +4603,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func askCallSends(_ a0: String) -> String {
+        let en = "Sends your question and this call's text to {0}."
+        let ru = "Отправит ваш вопрос и текст звонка на {0}."
+        let es = "Envía tu pregunta y el texto de esta llamada a {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
     static func askStaysMac(_ a0: String) -> String {
         let en = "Apple Intelligence answers on this Mac from these calls ({0}):"
         let ru = "Apple Intelligence ответит на этом Mac по этим звонкам ({0}):"
@@ -4687,7 +4694,7 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func askErrorChangedMac() -> String {
+    static func askErrorChangedContent() -> String {
         let en = "What goes with your question changed meanwhile, so check the line and click Ask again."
         let ru = "То, что уйдёт с вопросом, успело измениться, поэтому проверьте строку под полем и нажмите «Спросить» ещё раз."
         let es = "Lo que va con tu pregunta cambió mientras tanto, así que revisa la línea y vuelve a hacer clic en Preguntar."
@@ -4764,17 +4771,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func askCallSendsMac(_ a0: String) -> String {
-        let en = "Sends your question and this call to {0}."
-        let ru = "Отправит ваш вопрос и этот звонок на {0}."
-        let es = "Envía tu pregunta y esta llamada a {0}."
-        return fill(pick(en, ru, es), [a0])
-    }
-
-    static func askCallSendsNoTranscriptMac(_ a0: String) -> String {
-        let en = "Sends your question and this call to {0}, without its transcript."
-        let ru = "Отправит ваш вопрос и этот звонок на {0}, без расшифровки."
-        let es = "Envía tu pregunta y esta llamada a {0}, sin la transcripción."
+    static func askCallSendsNoTranscript(_ a0: String) -> String {
+        let en = "Sends your question and this call's text to {0}, without its transcript."
+        let ru = "Отправит ваш вопрос и текст звонка на {0} без расшифровки."
+        let es = "Envía tu pregunta y el texto de esta llamada a {0}, sin la transcripción."
         return fill(pick(en, ru, es), [a0])
     }
 

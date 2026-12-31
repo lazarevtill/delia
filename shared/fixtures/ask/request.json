@@ -212,7 +212,7 @@
           ]
         }
       ],
-      "maxChars": 4000,
+      "maxChars": 164,
       "expected": {
         "user": "Question: Who said Friday?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz\nSummary:\nShip on Friday.\nTranscript:\nAna Ruiz (1:15): Friday works.",
         "taken": 1,
@@ -247,7 +247,8 @@
       "expected": {
         "user": "Question: Who said Friday?\n\nCall 1: Release planning (2026-11-17 11:00, 63 min)\nPeople: Ana Ruiz\nSummary:\nShip on Friday.",
         "taken": 1,
-        "left": 0
+        "left": 0,
+        "withoutTranscript": true
       }
     },
     {

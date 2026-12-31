@@ -18,7 +18,7 @@ private struct RequestFixture: Decodable {
             AskCall(title: title, start: start, minutes: minutes, people: people, agenda: agenda, myNotes: myNotes, summary: summary, lines: lines)
         }
     }
-    struct Expected: Decodable { let user: String?; let taken: Int?; let left: Int?; let error: String? }
+    struct Expected: Decodable { let user: String?; let taken: Int?; let left: Int?; let error: String?; let withoutTranscript: Bool? }
     struct Case: Decodable { let name, question: String; let calls: [Call]; let maxChars: Int; let one: Bool?; let expected: Expected }
     let rules: [String]; let labels: AskLabels; let cases: [Case]
 }
@@ -41,7 +41,8 @@ private func call(_ title: String = "Sync", people: [String] = [], agenda: Strin
             : askRequest(labels: f.labels, question: c.question, calls: calls, maxChars: c.maxChars)
         if c.expected.error == "tooLong" { #expect(got == nil, "\(c.name)"); continue }
         let user = try #require(c.expected.user), taken = try #require(c.expected.taken), left = try #require(c.expected.left)
-        #expect(got == Asked(user: user, taken: taken, left: left), "\(c.name)")
+        let omitted = c.expected.withoutTranscript ?? false
+        #expect(got == Asked(user: user, taken: taken, left: left, withoutTranscript: omitted), "\(c.name)")
     }
 }
 

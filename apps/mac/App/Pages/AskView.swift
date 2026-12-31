@@ -56,7 +56,7 @@ func askLine(_ plan: AskPlan, scope: AskScope) -> [String] {
     case (.call, .onThisMac): plan.withoutTranscript ? S.askCallStaysNoTranscriptMac() : S.askCallStaysMac()
     case (.call, .local): plan.withoutTranscript ? S.askCallOnThisMacNoTranscriptMac() : S.askCallOnThisMacMac()
     case (.call, .thisMacServer): plan.withoutTranscript ? S.askCallSendsThisMacNoTranscriptMac() : S.askCallSendsThisMacMac()
-    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscriptMac(name) : S.askCallSendsMac(name)
+    case (.call, .named(let name)): plan.withoutTranscript ? S.askCallSendsNoTranscript(name) : S.askCallSends(name)
     case (.brief, .onThisMac): S.briefStaysMac(count)
     case (.brief, .local): S.briefOnThisMacMac(count)
     case (.brief, .thisMacServer): S.briefSendsThisMacMac(count)

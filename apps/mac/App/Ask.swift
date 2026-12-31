@@ -282,11 +282,8 @@ extension AskProblem {
                 guard call.hasSomething else { return blocked(.none) }
                 guard let asked = askOne(labels: config.labels, question: typed, call: call, maxChars: maxChars), asked.taken == 1
                 else { return blocked(.callTooLong(title: call.title)) }
-                // As `askOne` tries it first: the call with its summary and its transcript.
-                var whole = AskBuilding(labels: config.labels, question: typed, maxChars: maxChars, whole: true)
-                let full = whole?.offer(call) == .carried
                 return (AskPlan(ids: [id], titles: [call.title], left: 0, user: asked.user, target: target, blocked: nil, engine: engine,
-                                withoutTranscript: !full && !call.lines.isEmpty), snapshot)
+                                withoutTranscript: asked.withoutTranscript), snapshot)
             }
         }
         let ready = library.callIDs
@@ -405,7 +402,7 @@ func askWords(_ problem: AskProblem, writer: RunWriter, brief: Bool = false) -> 
     case .blank: (S.askErrorBlank(), nil)
     case .planning: (S.askPlanningMac(), nil)
     case .running: (brief ? S.briefErrorRunningMac() : S.askErrorRunningMac(), nil)
-    case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedMac(), nil)
+    case .changed: (brief ? S.briefErrorChangedMac() : S.askErrorChangedContent(), nil)
     case .unsavedNotes: (S.askUnsavedNotesMac(), nil)
     case .unsavedPeople: (S.peopleUnsavedMac(), nil)
     case .appleTooMuch: (S.askAppleTooMuchMac(), .settings)
