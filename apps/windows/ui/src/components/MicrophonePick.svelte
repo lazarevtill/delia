@@ -89,8 +89,10 @@
     max-width: 100%;
     color: var(--delia-muted);
   }
-  /* A long device name never pushes the page wider than the window. */
+  /* WebKit includes the intrinsic width of long options in the page's scroll area
+     even when the closed picker fits. Keep the overflow inside the control. */
   select {
+    contain: paint;
     max-width: 100%;
     text-overflow: ellipsis;
   }
