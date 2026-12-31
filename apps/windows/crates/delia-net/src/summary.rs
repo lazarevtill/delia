@@ -179,59 +179,28 @@ pub struct RequestStop {
 enum RequestState {
     #[default]
     Idle,
-    Sending {
-        agent: ureq::Agent,
-        #[cfg(windows)]
-        thread: Option<std::os::windows::io::OwnedHandle>,
-    },
+    Sending(ureq::Agent),
     Stopped,
 }
 
-/// Keep the registration strictly inside this POST, including if the worker unwinds. A thread
-/// from the pool must never be interrupted once it is available to another command.
+/// The registration belongs to just this POST, even if the worker unwinds.
 struct Sending<'a>(&'a RequestStop);
 
 impl Drop for Sending<'_> {
     fn drop(&mut self) {
         let mut state = self.0.state.lock().unwrap();
-        if matches!(*state, RequestState::Sending { .. }) {
+        if matches!(*state, RequestState::Sending(_)) {
             *state = RequestState::Idle;
         }
     }
 }
 
-#[cfg(windows)]
-fn request_thread() -> Option<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
-    // SAFETY: the calling thread is alive here. CancelSynchronousIo requires this access right.
-    // OpenThread returns a new non-inheritable handle or null. OwnedHandle closes it exactly once.
-    unsafe {
-        let handle = OpenThread(THREAD_TERMINATE, 0, GetCurrentThreadId());
-        (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
-    }
-}
-
 impl RequestStop {
     pub fn stop(&self) {
-        let mut state = self.state.lock().unwrap();
-        if let RequestState::Sending {
-            agent,
-            #[cfg(windows)]
-            thread,
-        } = std::mem::replace(&mut *state, RequestState::Stopped)
-        {
+        let previous = std::mem::replace(&mut *self.state.lock().unwrap(), RequestState::Stopped);
+        if let RequestState::Sending(agent) = previous {
             // This client belongs to one POST. Nothing else shares it.
             agent.shutdown();
-            // Winsock can leave a synchronous read waiting after shutdown. Wake that read too.
-            #[cfg(windows)]
-            if let Some(thread) = thread {
-                use std::os::windows::io::AsRawHandle;
-                use windows_sys::Win32::System::IO::CancelSynchronousIo;
-                // SAFETY: the handle is owned here. Sending's drop takes this same lock before the
-                // worker can move on. No pending operation simply means there is nothing to wake.
-                unsafe { CancelSynchronousIo(thread.as_raw_handle()) };
-            }
         }
     }
 
@@ -257,11 +226,7 @@ impl RequestStop {
             if !matches!(*state, RequestState::Idle) {
                 return Err(SendError::Network);
             }
-            *state = RequestState::Sending {
-                agent: http.agent.clone(),
-                #[cfg(windows)]
-                thread: request_thread(),
-            };
+            *state = RequestState::Sending(http.agent.clone());
         }
         let sending = Sending(self);
         let answer = http
@@ -551,6 +516,33 @@ mod tests {
         body: Vec<u8>,
     }
 
+    fn read_post(mut reader: impl BufRead) -> Seen {
+        let mut line = String::new();
+        let _ = reader.read_line(&mut line);
+        let mut headers = Vec::new();
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = header.split_once(':') {
+                headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+            }
+        }
+        let length = headers
+            .iter()
+            .find(|(n, _)| n == "content-length")
+            .and_then(|(_, v)| v.parse().ok())
+            .unwrap_or(0);
+        let mut body = vec![0; length];
+        let _ = reader.read_exact(&mut body);
+        Seen {
+            line: line.trim().to_string(),
+            headers,
+            body,
+        }
+    }
+
     /// A fake engine that answers each request with `answer`, after `delay`, and reports what it took.
     fn engine(answer: Vec<u8>, delay: Duration) -> (String, mpsc::Receiver<Seen>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -559,31 +551,7 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                let mut headers = Vec::new();
-                loop {
-                    let mut header = String::new();
-                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
-                        break;
-                    }
-                    if let Some((name, value)) = header.split_once(':') {
-                        headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
-                    }
-                }
-                let length = headers
-                    .iter()
-                    .find(|(n, _)| n == "content-length")
-                    .and_then(|(_, v)| v.parse().ok())
-                    .unwrap_or(0);
-                let mut body = vec![0; length];
-                let _ = reader.read_exact(&mut body);
-                let _ = tx.send(Seen {
-                    line: line.trim().to_string(),
-                    headers,
-                    body,
-                });
+                let _ = tx.send(read_post(BufReader::new(&stream)));
                 std::thread::sleep(delay);
                 let _ = stream.write_all(&answer);
             }
@@ -614,6 +582,44 @@ mod tests {
         request_seconds: 10,
         max_answer_bytes: 1000,
     };
+
+    // spec: summary R8 R14, ask R3. Partial text is no answer, even without a Content-Length.
+    // The provider sees the client close while it is still waiting to send the rest.
+    #[test]
+    fn cancel_disconnects_during_a_reply_and_never_returns_the_fragment() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (finished, result) = mpsc::channel();
+        let stop = std::sync::Arc::new(super::RequestStop::default());
+        let worker = std::thread::spawn({
+            let stop = stop.clone();
+            move || finished.send(stop.send(&request(url), &LIMITS))
+        });
+        let (sent, accepted) = mpsc::channel();
+        std::thread::spawn(move || sent.send(listener.accept()).unwrap());
+        let (mut stream, _) = accepted
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        assert_eq!(read_post(BufReader::new(&stream)).line, "POST / HTTP/1.1");
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\npartial")
+            .unwrap();
+        stop.stop();
+        assert_eq!(
+            result.recv_timeout(Duration::from_secs(3)).unwrap(),
+            Err(SendError::Network)
+        );
+        worker.join().unwrap().unwrap();
+        match stream.read(&mut [0]) {
+            Ok(0) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => (),
+            other => panic!("the provider still has a client: {other:?}"),
+        }
+    }
 
     // spec: summary R8 R14, ask R3: a stop wakes even a request for which no reply bytes have arrived.
     #[test]

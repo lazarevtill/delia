@@ -1002,12 +1002,12 @@ name = "delia-net"
 version = "0.7.0"
 dependencies = [
  "delia-core",
+ "mio",
  "ring",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "ureq 3.5.1",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2659,9 +2659,9 @@ dependencies = [
 
 [[package]]
 name = "mio"
-version = "1.2.4"
+version = "1.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
+checksum = "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b"
 dependencies = [
  "libc",
  "log",

@@ -106,16 +106,31 @@ impl Http {
         } else {
             ureq::Proxy::try_from_env()
         };
-        Http::with(!local, proxy, Some(request_seconds))
+        let config = Self::config(!local, proxy, Some(request_seconds));
+        #[cfg(any(windows, test))]
+        let agent = crate::engine_socket::agent(config);
+        #[cfg(not(any(windows, test)))]
+        let agent = config.into();
+        Http { agent }
     }
 
     /// The client; with `request_seconds`, the whole request is bounded by it instead of each read.
     fn with(https_only: bool, proxy: Option<ureq::Proxy>, request_seconds: Option<u64>) -> Http {
+        Http {
+            agent: Self::config(https_only, proxy, request_seconds).into(),
+        }
+    }
+
+    fn config(
+        https_only: bool,
+        proxy: Option<ureq::Proxy>,
+        request_seconds: Option<u64>,
+    ) -> ureq::config::Config {
         let per_read = match request_seconds {
             Some(_) => None,
             None => Some(Duration::from_secs(CONFIG.read_timeout_seconds)),
         };
-        let config = ureq::Agent::config_builder()
+        ureq::Agent::config_builder()
             .https_only(https_only)
             .proxy(proxy)
             .max_redirects(0)
@@ -136,10 +151,7 @@ impl Http {
                     .root_certs(RootCerts::PlatformVerifier)
                     .build(),
             )
-            .build();
-        Http {
-            agent: config.into(),
-        }
+            .build()
     }
 }
 

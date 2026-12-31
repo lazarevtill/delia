@@ -4,6 +4,8 @@
 
 pub mod calendar;
 mod download;
+#[cfg(any(windows, test))]
+mod engine_socket;
 pub mod google;
 pub mod link;
 mod manifest;
