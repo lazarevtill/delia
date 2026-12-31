@@ -68,13 +68,18 @@ public func summaryBlocks(_ text: String, sources: Int? = nil) -> [SummaryBlock]
 /// R18: `text` with the box of its `task`-th task, counted from 0 as `summaryBlocks` numbers them, `[x]` when `checked`
 /// and `[ ]` when not, and nothing else changed; nil when it has no such task.
 public func ticked(_ text: String, task: Int, checked: Bool) -> String? {
-    let boxes = answerLines(text).compactMap { line -> String.Index? in
-        if case .item(_, _, let box) = classified(line) { return box } else { return nil }
+    guard task >= 0 else { return nil }
+    var index = 0
+    for line in answerLines(text) {
+        guard case .item(_, _, let box?) = classified(line) else { continue }
+        guard index == task else { index += 1; continue }
+        // The middle of [ ], [x] or [X] and its closing bracket are always separate characters.
+        let mark = text.unicodeScalars.index(after: box)
+        var result = text
+        result.replaceSubrange(mark..<text.unicodeScalars.index(after: mark), with: checked ? "x" : " ")
+        return result
     }
-    guard boxes.indices.contains(task) else { return nil }
-    var scalars = text.unicodeScalars
-    scalars.replaceSubrange(boxes[task]..<scalars.index(boxes[task], offsetBy: 3), with: (checked ? "[x]" : "[ ]").unicodeScalars)
-    return String(scalars)
+    return nil
 }
 
 /// R22: `text` split into its plain text and its times, `(m:ss)` or `(h:mm:ss)` as the transcript writes them, each a time
@@ -211,7 +216,8 @@ private func withoutPeriod(_ text: String) -> Substring.UnicodeScalarView {
 
 /// Whitespace as the page reads an answer, JavaScript's `\s`: Unicode White_Space with U+FEFF and without U+0085.
 func isPageSpace(_ scalar: Unicode.Scalar) -> Bool {
-    (scalar.properties.isWhitespace && scalar != "\u{85}") || scalar == "\u{FEFF}"
+    if scalar.isASCII { return scalar == " " || (9...13).contains(scalar.value) }
+    return (scalar.properties.isWhitespace && scalar != "\u{85}") || scalar == "\u{FEFF}"
 }
 
 /// One line of an answer as R16 reads it. `box` is where a task's `[ ]`, `[x]` or `[X]` starts in the answer's text.
@@ -223,18 +229,24 @@ enum AnswerLine {
 }
 
 /// The lines of `text`, each ending at `\r\n`, `\n` or `\r`, as slices of its scalars.
-func answerLines(_ text: String) -> [Substring.UnicodeScalarView] {
-    let scalars = Substring(text).unicodeScalars
-    var lines: [Substring.UnicodeScalarView] = [], start = scalars.startIndex, i = scalars.startIndex
-    while i < scalars.endIndex {
-        let scalar = scalars[i]
-        i = scalars.index(after: i)
-        guard scalar == "\n" || scalar == "\r" else { continue }
-        lines.append(scalars[start..<scalars.index(before: i)])
-        if scalar == "\r", i < scalars.endIndex, scalars[i] == "\n" { i = scalars.index(after: i) }
-        start = i
+/// A reader can stop at the requested checkbox. The UTF-8 bytes for CR and LF are always scalar boundaries.
+func answerLines(_ text: String) -> some Sequence<Substring.UnicodeScalarView> {
+    let bytes = text.utf8, scalars = Substring(text).unicodeScalars
+    return sequence(state: Optional(bytes.startIndex)) { start -> Substring.UnicodeScalarView? in
+        guard let first = start else { return nil }
+        var i = first
+        while i < bytes.endIndex {
+            let byte = bytes[i]
+            let end = i
+            bytes.formIndex(after: &i)
+            guard byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") else { continue }
+            if byte == UInt8(ascii: "\r"), i < bytes.endIndex, bytes[i] == UInt8(ascii: "\n") { bytes.formIndex(after: &i) }
+            start = i
+            return scalars[first..<end]
+        }
+        start = nil
+        return scalars[first...]
     }
-    return lines + [scalars[start...]]
 }
 
 /// R16: a heading is, after its indent, one to six `#` and whitespace; an item a `-`, `*` or `+`, or digits and `.` or
@@ -244,17 +256,25 @@ func classified(_ raw: Substring.UnicodeScalarView) -> AnswerLine {
     while let last = line.last, isPageSpace(last) { line = line.dropLast() }
     let rest = line.drop(while: isPageSpace)
     guard let first = rest.first else { return .blank }
-    let hashes = rest.prefix { $0 == "#" }.count
-    if (1...6).contains(hashes), rest.dropFirst(hashes).first.map(isPageSpace) == true {
-        return .heading(hashes, rest.dropFirst(hashes).drop(while: isPageSpace))
+    let after: Substring.UnicodeScalarView, ordered: Bool
+    switch first {
+    case "#":
+        let words = rest.drop(while: { $0 == "#" })
+        let level = rest.distance(from: rest.startIndex, to: words.startIndex)
+        guard level <= 6, words.first.map(isPageSpace) == true else { return .text(rest) }
+        return .heading(level, words.drop(while: isPageSpace))
+    case "-", "*", "+":
+        after = rest.dropFirst(); ordered = false
+    case "0"..."9":
+        let mark = rest.drop { ("0"..."9").contains($0) }
+        guard mark.first == "." || mark.first == ")" else { return .text(rest) }
+        after = mark.dropFirst(); ordered = true
+    default: return .text(rest)
     }
-    let digits = rest.prefix { ("0"..."9").contains($0) }
-    let ordered = !digits.isEmpty && rest.dropFirst(digits.count).first.map { $0 == "." || $0 == ")" } == true
-    guard ordered || "-*+".unicodeScalars.contains(first) else { return .text(rest) }
-    let after = rest.dropFirst(ordered ? digits.count + 1 : 1), body = after.drop(while: isPageSpace)
+    let body = after.drop(while: isPageSpace)
     guard body.startIndex > after.startIndex else { return .text(rest) }
-    let box = body.prefix(3)
-    if ["[ ]", "[x]", "[X]"].contains(String(Substring(box))), body.dropFirst(3).first.map(isPageSpace) == true {
+    if body.first == "[", ["[ ]", "[x]", "[X]"].contains(String(Substring(body.prefix(3)))),
+       body.dropFirst(3).first.map(isPageSpace) == true {
         return .item(ordered: ordered, body: body.dropFirst(3).drop(while: isPageSpace), box: body.startIndex)
     }
     return .item(ordered: ordered, body: body, box: nil)
@@ -296,7 +316,12 @@ private func milliseconds(_ hours: Int64??, _ minutes: Int64, _ seconds: Int64) 
 /// depth, is text as written. Where each mark's partner is comes from one pass, so no text, however many marks it holds,
 /// costs more than its length. Ask R8: with `sources`, the marks of every run but code and a link.
 private func runs(_ text: String, _ sources: Int?) -> [SummaryRun] {
-    guard text.unicodeScalars.contains(where: { "[`*_(".unicodeScalars.contains($0) }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
+    guard text.utf8.contains(where: {
+        switch $0 {
+        case UInt8(ascii: "["), UInt8(ascii: "`"), UInt8(ascii: "*"), UInt8(ascii: "_"), UInt8(ascii: "("): true
+        default: false
+        }
+    }) else { return text.isEmpty ? [] : [SummaryRun(text)] }
     let line = Array(text.unicodeScalars), count = line.count
     func part(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(line[range])) }
     // The next backtick, and the next bracket of either kind, after each place; each opening parenthesis's closing one.

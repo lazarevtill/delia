@@ -43,6 +43,19 @@ private struct TickFixture: Decodable {
     }
 }
 
+// The displayed task number and its one-byte edit agree through mixed line endings and non-ASCII text.
+// spec: summary R16 R18
+@Test func aTickChangesOnlyTheMarkInItsOriginalLine() throws {
+    let before = "🎧\r# Plan\n\u{FEFF}1) [X]\tOui\r\n- Detail\r* ["
+    let after = "]\u{A0}е\u{0308}лка\r\n+ [ ] 予定\r"
+    let text = before + " " + after
+    #expect(tasks(text).map(\.ticked) == [true, false, false])
+    let edited = try #require(ticked(text, task: 1, checked: true))
+    #expect(edited.utf8.elementsEqual((before + "x" + after).utf8))
+    #expect(ticked(text, task: -1, checked: true) == nil)
+    #expect(ticked(text, task: 3, checked: true) == nil)
+}
+
 private struct TimesFixture: Decodable {
     struct Part: Decodable { let text: String?; let time: String?; let ms: Int64?; let listed: Bool? }
     struct Case: Decodable { let name: String; let text: String; let parts: [Part] }
