@@ -1679,6 +1679,27 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn mcp_access_unverified() -> String {
+        let en = "Delia couldn’t check call access — try again when the settings file is available.";
+        let ru = "Не удалось проверить доступ к звонкам — повторите попытку, когда файл настроек станет доступен.";
+        let es = "Delia no pudo comprobar el acceso a las llamadas — vuelve a intentarlo cuando se pueda leer la configuración.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_revoke() -> String {
+        let en = "Turn off call access";
+        let ru = "Отключить доступ к звонкам";
+        let es = "Desactivar el acceso a las llamadas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_settings_restart() -> String {
+        let en = "Delia couldn’t load settings at startup — quit and reopen Delia to manage call access.";
+        let ru = "Не удалось прочитать настройки при запуске — перезапустите Delia, чтобы управлять доступом к звонкам.";
+        let es = "Delia no pudo leer la configuración al inicio — cierra y vuelve a abrir Delia para gestionar el acceso a las llamadas.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_read_only_scope() -> String {
         let en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio.";
         let ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио.";

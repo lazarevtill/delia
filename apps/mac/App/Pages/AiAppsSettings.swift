@@ -13,10 +13,14 @@ struct AiAppsSection: View {
     var body: some View {
         Section(S.mcpHeading()) {
             VStack(alignment: .leading, spacing: 5) {
-                Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
-                    .disabled(!apps.canChange || apps.switchingOff || (!apps.on && !apps.helperReady))
-                    .settingsTarget(.aiApps, focus)
-                Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff()).font(.callout).fontWeight(.medium)
+                if apps.canChange {
+                    Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
+                        .disabled(apps.switchingOff || (!apps.on && !apps.helperReady))
+                        .settingsTarget(.aiApps, focus)
+                } else {
+                    Text(S.mcpSettingsRestart()).focusable().settingsTarget(.aiApps, focus)
+                }
+                if let label = apps.accessLabel { Text(label).font(.callout).fontWeight(.medium) }
                 if apps.saveFailure == .toggle { Text(S.mcpNotSaved()) }
                 Text(S.mcpAssistantsIntro())
                 HStack(alignment: .firstTextBaseline) {
@@ -27,7 +31,7 @@ struct AiAppsSection: View {
                 Text(S.mcpReadOnlyScope())
                 Text(S.mcpProvider())
                 Text(S.mcpRevokeDetail()).foregroundStyle(.secondary)
-                if !apps.on && !apps.mustMove && apps.helperReady {
+                if apps.canChange && !apps.on && !apps.mustMove && apps.helperReady {
                     Text(S.mcpSetupEnablesAccess()).fontWeight(.medium)
                 }
             }
@@ -37,7 +41,7 @@ struct AiAppsSection: View {
                 Button(S.mcpShowInFinder()) { apps.revealApp() }
             } else if !apps.helperReady {
                 Text(S.mcpHelperMissing()).fixedSize(horizontal: false, vertical: true)
-            } else {
+            } else if apps.canChange {
                 ForEach(apps.rows, id: \.id) { client in
                     AiAppRow(apps: apps, client: client, scroller: scroller).id(client.id)
                 }

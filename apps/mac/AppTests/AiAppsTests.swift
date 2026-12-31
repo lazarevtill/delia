@@ -320,8 +320,14 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     apps.run = { _, _, _, _, _, _ in calls.value += 1; return .ended(0) }
     apps.open = { _ in calls.value += 1; return true }; apps.copy = { _ in calls.value += 1; return true }
     #expect(!settings.writable && !settings.value.mcpServer && !apps.on)
+    #expect(apps.accessLabel == nil)
     await apps.connect("claude-code").value; await apps.connect("cursor").value; await apps.copySetup("claude-desktop").value
     #expect(calls.value == 0 && apps.saveFailure == .setup("claude-desktop") && !apps.on && apps.outcomes.isEmpty)
+    // A previously saved On may become readable during this launch, but Delia still cannot save a revocation.
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    #expect(apps.on && !apps.canChange && apps.accessLabel == S.mcpAccessOn())
+    await apps.connect("cursor").value; await apps.copySetup("claude-desktop").value
+    #expect(calls.value == 0 && apps.outcomes.isEmpty)
 }
 
 // The helper's path, with a space, a quote and Cyrillic in it, is one argument. The add runs in the home folder given, also its `HOME`.

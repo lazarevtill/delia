@@ -217,6 +217,12 @@ func aiAppName(_ id: String) -> String {
     /// The switch as Settings shows it: as saved, or as the helper reads it while settings take no change (R1).
     var on: Bool { settings.writable ? settings.value.mcpServer : helperReads() }
     var canChange: Bool { settings.writable }
+    /// If settings were unreadable at launch, the helper can confirm a saved On after recovery.
+    /// A refusal alone cannot establish that the user had turned access off.
+    var accessLabel: String? {
+        if on { return S.mcpAccessOn() }
+        return canChange ? S.mcpAccessOff() : nil
+    }
     /// `Delia.app`, three folders above the helper.
     var app: URL { helper.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
 
@@ -323,6 +329,7 @@ func aiAppName(_ id: String) -> String {
     private func turnOn(_ saving: AsyncStream<Never>.Continuation, _ token: Int, for id: String) async -> Bool {
         defer { saving.finish() }
         guard token == revocation, checkHelper() else { return false }
+        guard canChange else { saveFailed(.setup(id)); return false }
         if on && helperReads() { saveFailure = nil; return true }
         do {
             try await settings.update { if token == revocation { $0.mcpServer = true } }

@@ -6,7 +6,7 @@
 
 use crate::notes::NotesState;
 use crate::strings::s;
-use delia_store::settings::{mcp_server_on, save_settings};
+use delia_store::settings::{mcp_server_on, save_mcp_access, saved_mcp_access};
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
@@ -171,8 +171,9 @@ pub struct Row {
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct McpView {
-    on: bool,
+    on: Option<bool>,
     helper_ready: bool,
+    restart_required: bool,
     rows: Vec<Row>,
 }
 
@@ -199,8 +200,17 @@ pub enum Connected {
 /// R1: the switch as the server reads it from `settings.json`, also in a launch that could not read the file and so
 /// holds the defaults, and the rows.
 #[tauri::command(async)]
-pub fn mcp_get(state: tauri::State<NotesState>) -> Result<McpView, String> {
-    view(mcp_server_on(state.data_dir.root()))
+pub fn mcp_get(state: tauri::State<NotesState>) -> McpView {
+    let restart = state.settings.lock().unwrap().unreadable;
+    let on = saved_mcp_access(state.data_dir.root());
+    // A recovered file can still authorize an existing client. Do not offer further
+    // setup until settings are writable. A missing launcher must never disable Off.
+    let helper = if restart || on.is_none() {
+        None
+    } else {
+        checked_helper().ok()
+    };
+    view(on, restart, helper.as_deref())
 }
 
 /// R1: the switch, saved first and only then taken, so a choice that cannot be saved changes nothing (recording
@@ -232,7 +242,11 @@ pub async fn mcp_connect(
     let Some(running) = Running::start(&client.id) else {
         return Ok(Connected::Cancelled);
     };
-    if !mcp_server_on(app.state::<NotesState>().data_dir.root()) {
+    let state = app.state::<NotesState>();
+    if state.settings.lock().unwrap().unreadable {
+        return Err(s::mcp_settings_restart());
+    }
+    if !mcp_server_on(state.data_dir.root()) {
         return Ok(Connected::Cancelled);
     }
     let helper = checked_helper()?;
@@ -351,14 +365,11 @@ impl Drop for Running {
 
 fn save_switch(state: &NotesState, on: bool) -> Result<(), String> {
     let mut settings = state.settings.lock().unwrap();
-    if on && settings.mcp_server && mcp_server_on(state.data_dir.root()) {
-        return Ok(());
+    if settings.unreadable {
+        return Err(s::mcp_settings_restart());
     }
-    let mut changed = settings.clone();
-    changed.mcp_server = on;
-    save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
-    *settings = changed;
-    Ok(())
+    save_mcp_access(&state.data_dir, &mut settings, on)
+        .map_err(|e| s::settings_error_save(&e.to_string()))
 }
 
 /// The bundled executable must exist even if the host uses a different launcher.
@@ -407,8 +418,15 @@ fn bundled_helper() -> Result<PathBuf, String> {
     Ok(exe.with_file_name(name))
 }
 
-fn view(on: bool) -> Result<McpView, String> {
-    let helper = helper()?;
+fn view(on: Option<bool>, restart_required: bool, helper: Option<&Path>) -> McpView {
+    let Some(helper) = helper else {
+        return McpView {
+            on,
+            helper_ready: false,
+            restart_required,
+            rows: Vec::new(),
+        };
+    };
     let folders = search_folders();
     let found = |client: &Client| match client.kind {
         Kind::Command | Kind::Terminal => client.program.as_deref().is_some_and(|program| {
@@ -423,15 +441,16 @@ fn view(on: bool) -> Result<McpView, String> {
             id: client.id.clone(),
             kind: client.kind,
             found: found(client),
-            copy: setup_text(client, &helper),
-            entry: (client.kind == Kind::Prompt).then(|| copy_text(client, &helper)),
+            copy: setup_text(client, helper),
+            entry: (client.kind == Kind::Prompt).then(|| copy_text(client, helper)),
         })
         .collect();
-    Ok(McpView {
+    McpView {
         on,
-        helper_ready: helper_ready(&helper),
+        helper_ready: true,
+        restart_required,
         rows: found_first(rows),
-    })
+    }
 }
 
 /// R1: found rows first, each group in the order of `clients`.
@@ -823,6 +842,19 @@ mod tests {
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    // spec: mcp R1. A missing helper still leaves Off available. A read-only launch must explain why it cannot save.
+    #[test]
+    fn access_is_visible_even_when_no_new_setup_is_possible() {
+        for restart in [false, true] {
+            for on in [Some(true), Some(false), None] {
+                let view = super::view(on, restart, None);
+                assert_eq!(view.on, on);
+                assert_eq!(view.restart_required, restart);
+                assert!(!view.helper_ready && view.rows.is_empty());
+            }
+        }
+    }
 
     // spec: mcp R1. A user-picked CLI may use an interpreter installed alongside it.
     #[cfg(target_os = "linux")]

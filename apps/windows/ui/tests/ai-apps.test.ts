@@ -1,7 +1,7 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupMessage, setupState, type AppRow, type Connected } from "../src/lib/ai-apps.ts";
+import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
 import { S, each } from "../src/lib/strings.ts";
 
 // spec: mcp R1. Someone using voice control can start with the text on the button.
@@ -82,7 +82,7 @@ function assistants() {
   const saved: boolean[] = [];
   const calls: string[] = [];
   const io = {
-    read: async () => ({ on, rows: [row], helperReady: true }),
+    read: async (): Promise<McpView> => ({ on, rows: [row], helperReady: true }),
     save: async (enabled: boolean) => { saved.push(enabled); on = enabled; },
     connect: async (_id: string, choose: boolean, replace: boolean): Promise<Connected> => {
       calls.push(replace ? "replace" : choose ? "choose" : "connect");
@@ -94,6 +94,49 @@ function assistants() {
   const actions = assistantSetup(state, io);
   return { state, row, calls, saved, io, actions };
 }
+
+// spec: mcp R1. A launch with unreadable settings cannot save changes even if the file later becomes readable.
+test("setup shows the saved On but cannot connect new clients until settings are writable again", async () => {
+  const { io, row, actions, state, calls, saved } = assistants();
+  io.read = async () => ({ on: true, helperReady: true, rows: [row], restartRequired: true });
+  await actions.refresh();
+  assert.equal(state.known, true);
+  assert.equal(state.on, true);
+  assert.equal(state.restartRequired, true);
+  assert.equal(state.helperReady, false);
+  await actions.connect(row);
+  await actions.copy(row);
+  assert.equal(await actions.change(false), false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(saved, []);
+  assert.equal(state.on, true);
+});
+
+// spec: mcp R1. A first visit with no readable switch must offer revocation after a good launch.
+test("unknown access allows only Off or Retry unless settings were already unreadable at launch", async () => {
+  for (const restartRequired of [false, true]) {
+    const { io, row, actions, state, calls, saved } = assistants();
+    const normal = io.read;
+    io.read = async () => ({ on: null, restartRequired, helperReady: false, rows: [] });
+    await actions.refresh();
+    assert.equal(state.known, false);
+    assert.equal(state.on, null);
+    assert.ok(state.error);
+    assert.equal(state.restartRequired, restartRequired);
+    await actions.connect(row);
+    await actions.copy(row);
+    assert.equal(await actions.change(true), false);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(saved, []);
+    io.read = normal;
+    assert.equal(await actions.change(false), !restartRequired);
+    assert.deepEqual(saved, restartRequired ? [] : [false]);
+    if (!restartRequired) {
+      assert.equal(state.known, true);
+      assert.equal(state.on, false);
+    }
+  }
+});
 
 // spec: mcp R1. A generic entry needs no installed app, picker, terminal or deep link.
 test("Other apps only copies JSON on a click and explains where it goes", async () => {

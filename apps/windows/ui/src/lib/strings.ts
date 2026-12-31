@@ -1424,6 +1424,24 @@ export const S = {
     const es = "Acceso a llamadas desactivado";
     return pick(en, ru, es);
   },
+  mcpAccessUnverified(): string {
+    const en = "Delia couldn’t check call access — try again when the settings file is available.";
+    const ru = "Не удалось проверить доступ к звонкам — повторите попытку, когда файл настроек станет доступен.";
+    const es = "Delia no pudo comprobar el acceso a las llamadas — vuelve a intentarlo cuando se pueda leer la configuración.";
+    return pick(en, ru, es);
+  },
+  mcpRevoke(): string {
+    const en = "Turn off call access";
+    const ru = "Отключить доступ к звонкам";
+    const es = "Desactivar el acceso a las llamadas";
+    return pick(en, ru, es);
+  },
+  mcpSettingsRestart(): string {
+    const en = "Delia couldn’t load settings at startup — quit and reopen Delia to manage call access.";
+    const ru = "Не удалось прочитать настройки при запуске — перезапустите Delia, чтобы управлять доступом к звонкам.";
+    const es = "Delia no pudo leer la configuración al inicio — cierra y vuelve a abrir Delia para gestionar el acceso a las llamadas.";
+    return pick(en, ru, es);
+  },
   mcpReadOnlyScope(): string {
     const en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio.";
     const ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио.";

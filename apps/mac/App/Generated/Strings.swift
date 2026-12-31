@@ -1180,6 +1180,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func mcpSettingsRestart() -> String {
+        let en = "Delia couldn’t load settings at startup — quit and reopen Delia to manage call access."
+        let ru = "Не удалось прочитать настройки при запуске — перезапустите Delia, чтобы управлять доступом к звонкам."
+        let es = "Delia no pudo leer la configuración al inicio — cierra y vuelve a abrir Delia para gestionar el acceso a las llamadas."
+        return pick(en, ru, es)
+    }
+
     static func mcpReadOnlyScope() -> String {
         let en = "Apps can search and read all past and future calls once ready, but can’t edit notes or read audio."
         let ru = "Приложения смогут искать и читать все прошлые и будущие звонки после обработки, но не смогут менять заметки или получать аудио."

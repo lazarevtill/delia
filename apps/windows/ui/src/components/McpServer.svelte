@@ -21,6 +21,11 @@
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
+  const switchDetails = $derived([
+    "mcp-detail", "mcp-provider", "mcp-revoke",
+    state.error && "mcp-error",
+    state.known && state.restartRequired && "mcp-restart",
+  ].filter(Boolean).join(" "));
 
   // A message can appear just below the window. Reveal it without stealing focus or
   // pulling someone who scrolled away or moved to another action back to this row.
@@ -42,24 +47,26 @@
   }
 </script>
 
-<label>
-  <input
-    type="checkbox"
-    role="switch"
-    aria-describedby="mcp-detail mcp-provider mcp-revoke"
-    checked={state.on === true}
-    disabled={state.on === null || (!state.on && !state.helperReady)}
-    onchange={(event) => actions.change(event.currentTarget.checked)}
-  />
-  <span>
-    {S.mcpSwitch()}
-    <span role="status">
-      {#if state.known && state.saving === 0}
-        <span class="access-status">{state.on ? S.mcpAccessOn() : S.mcpAccessOff()}</span>
-      {/if}
+{#if state.known || state.on === true || !state.error}
+  <label>
+    <input
+      type="checkbox"
+      role="switch"
+      aria-describedby={switchDetails}
+      checked={state.on === true}
+      disabled={state.restartRequired || state.on === null || (!state.on && !state.helperReady)}
+      onchange={(event) => actions.change(event.currentTarget.checked)}
+    />
+    <span>
+      {S.mcpSwitch()}
+      <span role="status">
+        {#if state.known && state.saving === 0}
+          <span class="access-status">{state.on ? S.mcpAccessOn() : S.mcpAccessOff()}</span>
+        {/if}
+      </span>
     </span>
-  </span>
-</label>
+  </label>
+{/if}
 <p id="mcp-detail">{S.mcpReadOnlyScope()}</p>
 <p id="mcp-provider">{S.mcpProvider()}</p>
 <p id="mcp-revoke">{S.mcpRevokeDetail()}</p>
@@ -67,9 +74,14 @@
   <p class="error" role="alert" id="mcp-error">{state.error}</p>
   {#if !state.known}
     <button type="button" onclick={() => actions.refresh()}>{S.setupActionRetry()}</button>
+    {#if !state.restartRequired && state.on !== true}
+      <button type="button" id="mcp-revoke-access" onclick={() => actions.change(false)}>{S.mcpRevoke()}</button>
+    {/if}
   {/if}
 {/if}
-{#if state.known && !state.helperReady}
+{#if state.known && state.restartRequired}
+  <p class="error" role="alert" id="mcp-restart">{S.mcpSettingsRestart()}</p>
+{:else if state.known && !state.helperReady}
   <p class="error" role="alert">{S.mcpHelperMissing()}</p>
 {:else if state.helperReady}
   <div class="heading">

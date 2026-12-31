@@ -17,8 +17,9 @@ export interface AppRow {
 }
 
 export interface McpView {
-  on: boolean;
+  on: boolean | null;
   helperReady: boolean;
+  restartRequired?: boolean;
   rows: AppRow[];
 }
 
@@ -83,6 +84,7 @@ interface SetupState {
   on: boolean | null;
   known: boolean;
   helperReady: boolean;
+  restartRequired: boolean;
   rows: AppRow[];
   saving: number;
   running: Record<string, Action | undefined>;
@@ -99,7 +101,7 @@ interface SetupIO {
 }
 
 export function setupState(): SetupState {
-  return { on: null, known: false, helperReady: false, rows: [], saving: 0, running: {}, outcomes: {}, error: null };
+  return { on: null, known: false, helperReady: false, restartRequired: false, rows: [], saving: 0, running: {}, outcomes: {}, error: null };
 }
 
 /** Keep one queue per window across page and language changes. A new Off invalidates requests
@@ -119,10 +121,12 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
         throw error;
       });
       if (mine === reading) {
-        confirmed = view.on;
         state.rows = view.rows;
-        state.helperReady = view.helperReady;
+        state.restartRequired = view.restartRequired === true;
+        state.helperReady = view.on !== null && view.helperReady && !state.restartRequired;
+        if (view.on !== null) confirmed = view.on;
       }
+      if (view.on === null) throw view.restartRequired ? S.mcpSettingsRestart() : S.mcpAccessUnverified();
       return view.on;
     },
     async (on) => {
@@ -142,7 +146,7 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
   );
 
   async function change(on: boolean) {
-    if (on && !state.helperReady) return false;
+    if (state.restartRequired || (on && !state.helperReady)) return false;
     if (!on) revocation++;
     state.error = null;
     const changing = !state.known || state.on !== on || state.saving > 0;

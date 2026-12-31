@@ -549,20 +549,46 @@ pub fn saved_language(data_root: &std::path::Path) -> Option<String> {
 /// logging: a file that is not there, cannot be read, is not version 1 or lacks `mcpServer` is off, so only a `true`
 /// Delia saved turns it on (R1).
 pub fn mcp_server_on(data_root: &std::path::Path) -> bool {
-    std::fs::read(data_root.join(FILE)).is_ok_and(|bytes| reads_on(&bytes))
+    saved_mcp_access(data_root) == Some(true)
 }
 
-/// Mcp R2: whether a settings file's `bytes` hold the switch on.
-fn reads_on(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<File>(bytes)
-        .is_ok_and(|file| file.version == 1 && file.mcp_server == Some(true))
+/// Mcp R1, R2: a missing file or a version 1 file without the switch means Off. A read
+/// failure is different for the setup page: it cannot confirm that access was revoked.
+pub fn saved_mcp_access(data_root: &std::path::Path) -> Option<bool> {
+    let path = data_root.join(FILE);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && absent(&path) => {
+            return Some(false);
+        }
+        Err(_) => return None,
+    };
+    let file: File = serde_json::from_slice(&bytes).ok()?;
+    (file.version == 1).then_some(file.mcp_server.unwrap_or(false))
+}
+
+/// Mcp R1: commit a change before reporting success, preserving the launch's other settings.
+pub fn save_mcp_access(dir: &DataDir, settings: &mut Settings, on: bool) -> std::io::Result<()> {
+    // A stale setup page must not turn access on over an unreadable file.
+    // Off must try the save even if a fresh read fails.
+    if on {
+        let saved = saved_mcp_access(dir.root()).ok_or(std::io::ErrorKind::InvalidData)?;
+        if saved && settings.mcp_server && !settings.unreadable {
+            return Ok(());
+        }
+    }
+    let mut changed = settings.clone();
+    changed.mcp_server = on;
+    save_settings(dir, &changed)?;
+    *settings = changed;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         AutoChoice, ChosenMicrophone, PillMode, Settings, default_record_shortcut, load_settings,
-        mcp_server_on, save_settings, saved_language,
+        mcp_server_on, save_mcp_access, save_settings, saved_language, saved_mcp_access,
     };
     use crate::DataDir;
     use delia_core::shortcut::Shortcut;
@@ -637,6 +663,75 @@ mod tests {
         assert!(dir.root().join("settings.json.bad").is_file());
         assert!(!dir.root().join("settings.json").exists());
         let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
+    }
+
+    // spec: mcp R1 R2. Setup distinguishes a confirmed Off from a read failure. The helper refuses both.
+    #[test]
+    fn setup_never_reports_off_for_an_unreadable_switch() {
+        let dir = dir("mcp-read-status");
+        let file = dir.root().join("settings.json");
+        assert_eq!(saved_mcp_access(dir.root()), Some(false));
+        std::fs::write(&file, r#"{"version":1}"#).unwrap();
+        assert_eq!(saved_mcp_access(dir.root()), Some(false));
+        for bad in [
+            "{",
+            r#"{"version":2,"mcpServer":true}"#,
+            r#"{"version":1,"mcpServer":"true"}"#,
+        ] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(saved_mcp_access(dir.root()), None);
+            assert!(!mcp_server_on(dir.root()));
+        }
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(saved_mcp_access(dir.root()), None);
+        assert!(!mcp_server_on(dir.root()));
+        std::fs::remove_dir(&file).unwrap();
+        for on in [true, false] {
+            save_settings(
+                &dir,
+                &Settings {
+                    mcp_server: on,
+                    ..Settings::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(saved_mcp_access(dir.root()), Some(on));
+            assert_eq!(mcp_server_on(dir.root()), on);
+        }
+        std::fs::remove_dir_all(dir.root()).unwrap();
+    }
+
+    // spec: mcp R1 R2. An explicit Off can replace a damaged settings file after a successful load.
+    #[test]
+    fn revocation_attempts_the_save_even_when_the_old_switch_cannot_be_read() {
+        let dir = dir("mcp-revoke");
+        let file = dir.root().join("settings.json");
+        save_settings(
+            &dir,
+            &Settings {
+                mcp_server: true,
+                hide_fillers: false,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        let mut loaded = load_settings(&dir);
+        assert!(loaded.mcp_server && !loaded.hide_fillers);
+        std::fs::write(&file, "{").unwrap();
+        assert_eq!(saved_mcp_access(dir.root()), None);
+        // An old Connect or Copy button cannot replace unreadable settings with On.
+        assert!(save_mcp_access(&dir, &mut loaded, true).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
+        save_mcp_access(&dir, &mut loaded, false).unwrap();
+        assert!(!loaded.mcp_server);
+        assert_eq!(saved_mcp_access(dir.root()), Some(false));
+        assert!(!load_settings(&dir).hide_fillers);
+        // A launch that could not read settings cannot replace a file it never loaded.
+        loaded.unreadable = true;
+        assert!(save_mcp_access(&dir, &mut loaded, true).is_err());
+        assert_eq!(saved_mcp_access(dir.root()), Some(false));
+        std::fs::remove_dir_all(dir.root()).unwrap();
     }
 
     // spec: mcp R2
