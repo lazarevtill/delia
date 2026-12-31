@@ -19,6 +19,8 @@
   ],
   "people": [
     {"name": "a name in common, ignoring case and outer whitespace", "event": ["Ana Ruiz", "Bob"], "call": ["  ana ruiz ", "Cy"], "shared": true},
+    {"name": "the full name after a zero byte still matters", "event": ["Sam\u0000A"], "call": ["SAM\u0000B"], "shared": false},
+    {"name": "case is ignored even after a zero byte", "event": ["Sam\u0000ЁЛКА"], "call": ["SAM\u0000ёлка"], "shared": true},
     {"name": "no name in common", "event": ["Ana Ruiz"], "call": ["Bob"], "shared": false},
     {"name": "a call with no people", "event": ["Ana Ruiz"], "call": [], "shared": false},
     {"name": "a meeting with no people", "event": [], "call": ["Ana Ruiz"], "shared": false},

@@ -140,7 +140,7 @@ public struct MeetingFile: Sendable, Equatable {
 /// Two names the same ignoring case, as Rust's `to_lowercase` and `==` compare them: Foundation's lowering with no locale,
 /// then scalar by scalar, so a composed and a decomposed letter stay two names.
 func sameName(_ a: String, _ b: String) -> Bool {
-    a.lowercased(with: nil).unicodeScalars.elementsEqual(b.lowercased(with: nil).unicodeScalars)
+    lowercasedText(a).unicodeScalars.elementsEqual(lowercasedText(b).unicodeScalars)
 }
 
 /// A JSON whole number, as serde reads an `i64`: a number that is neither a boolean nor written with a fraction or an

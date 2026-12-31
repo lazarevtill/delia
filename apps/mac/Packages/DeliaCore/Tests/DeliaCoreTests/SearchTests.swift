@@ -52,6 +52,15 @@ private func load() throws -> Fixture { try JSONDecoder().decode(Fixture.self, f
     #expect(Search.fields(note, summary: "Ship")[4] == SearchLine("summary", "Ship"), "after My notes, before the transcript")
 }
 
+// spec: search R1. Match Rust str::lines in both text fields, including interior blank lines.
+@Test func notesAndSummarySeparateLinesOnlyAtLFOrCRLF() {
+    var note = StoredNote(header: NoteHeader(id: "1", title: "Plan", startMs: 0, startLocal: "2026-11-17 09:00"))
+    note.body.myNotes = "alpha\u{2028}beta\n\ngamma\r\ndelta\r"
+    let pieces = ["alpha\u{2028}beta", "", "gamma", "delta\r"]
+    let expected = [SearchLine("title", "Plan")] + pieces.map { SearchLine("myNotes", $0) } + pieces.map { SearchLine("summary", $0) }
+    #expect(Search.fields(note, summary: note.body.myNotes) == expected)
+}
+
 // spec: search R1: characters are Unicode scalars, as Rust's `char`, so a combining accent and each part of a joined emoji
 // count on their own; the expected cuts are those of `search.rs`.
 @Test func aSnippetCountsUnicodeScalarsAsTheRustRuleDoes() {

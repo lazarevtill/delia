@@ -15,6 +15,15 @@ public struct SearchFilter: Sendable, Equatable {
     public init(person: String? = nil, from: String? = nil, to: String? = nil) { self.person = person; self.from = from; self.to = to }
 }
 
+/// Whole-string lowercase without locale rules, also used to compare people's names. Preserve final
+/// sigma and any text after a NUL, where String.lowercased(with: nil) can stop short on the Mac.
+func lowercasedText(_ text: String) -> String {
+    var source = text
+    // An all-ASCII string needs no context-sensitive case conversion.
+    if source.withUTF8({ $0.reduce(UInt8(0), |) < 128 }) { return text.lowercased() }
+    return source.utf8.contains(0) ? (text as NSString).lowercased : text.lowercased(with: nil)
+}
+
 public enum Search {
     /// A note's lines as written, in one string joined by line breaks, with each run of lines' field: one copy, far smaller
     /// than a string per line, folded again at each search. A line break inside a line is read as a space.
@@ -22,40 +31,61 @@ public enum Search {
         let joined: String
         let runs: [(field: String, count: Int)]
         public init(_ lines: [SearchLine]) {
-            joined = lines.map { $0.text.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n")
+            var text = ""
+            text.reserveCapacity(lines.reduce(0) { $0 + $1.text.utf8.count + 1 })
             var runs: [(field: String, count: Int)] = []
             for line in lines {
+                if !runs.isEmpty { text.append("\n") }
+                // One LF separates fields. Even next to a combining mark an embedded LF is just a space.
+                if line.text.utf8.contains(10) {
+                    text += String(decoding: line.text.utf8.map { $0 == 10 ? 32 : $0 }, as: UTF8.self)
+                } else { text += line.text }
                 if runs.last?.field == line.field { runs[runs.count - 1].count += 1 } else { runs.append((line.field, 1)) }
             }
+            joined = text
             self.runs = runs
         }
         /// The text's size in UTF-8 bytes, for a cache's budget.
         public var bytes: Int { joined.utf8.count }
-        /// The lines again, each with its field.
-        var lines: [SearchLine] {
-            let texts = joined.utf8.split(separator: 10, omittingEmptySubsequences: false).map { String(Substring($0)) }
-            return zip(runs.flatMap { Array(repeating: $0.field, count: $0.count) }, texts).map { SearchLine($0, $1) }
-        }
     }
 
     /// R1: text as a search compares it: in lower case, the whole text at once so a letter's case can follow its place,
     /// as Greek's final sigma does (Foundation's lowering, not the standard library's, which ignores the place), with ё
     /// read as е.
     public static func fold(_ text: String) -> String {
-        var folded = text.lowercased(with: nil).replacingOccurrences(of: "ё", with: "е", options: .literal)
+        var folded = lowercasedText(text)
         folded.makeContiguousUTF8()
+        // Replace only the exact scalar. Its UTF-8 and the replacement are both two bytes.
+        if let first = offset(of: "ё", in: folded) {
+            var bytes = Array(folded.utf8)
+            for i in first..<(bytes.count - 1) where bytes[i] == 0xd1 && bytes[i + 1] == 0x91 {
+                bytes[i] = 0xd0
+                bytes[i + 1] = 0xb5
+            }
+            folded = String(decoding: bytes, as: UTF8.self)
+        }
         return folded
     }
 
     /// R1: the query's words, split at white space, as `fold` gives them.
-    public static func words(_ query: String) -> [String] { query.split(whereSeparator: \.isWhitespace).map { fold(String($0)) } }
+    public static func words(_ query: String) -> [String] {
+        query.unicodeScalars.split { $0.properties.isWhitespace }.map { fold(String($0)) }
+    }
 
     /// R1: the lines a search reads: the title, the lines of My notes, of the note's saved `summary`, and the transcript lines
     /// read as `<speaker's name>: <text>`.
     public static func fields(_ note: StoredNote, summary: String?) -> [SearchLine] {
         var lines = [SearchLine("title", note.header.title)]
-        lines += note.body.myNotes.split(whereSeparator: \.isNewline).map { SearchLine("myNotes", String($0)) }
-        lines += (summary ?? "").split(whereSeparator: \.isNewline).map { SearchLine("summary", String($0)) }
+        // Rust str::lines separates at LF or CRLF. Keep interior empty lines and a final lone CR.
+        func append(_ field: String, _ value: String) {
+            let bytes = value.utf8
+            for line in bytes.split(separator: 10, omittingEmptySubsequences: false) where line.startIndex != bytes.endIndex {
+                let content = line.endIndex != bytes.endIndex && line.last == 13 ? line.dropLast() : line
+                lines.append(SearchLine(field, String(decoding: content, as: UTF8.self)))
+            }
+        }
+        append("myNotes", note.body.myNotes)
+        if let summary { append("summary", summary) }
         let names = Dictionary(note.body.speakers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         lines += note.body.lines.map { SearchLine("transcript", "\(names[$0.speaker] ?? $0.speaker): \($0.text)") }
         return lines
@@ -65,13 +95,42 @@ public enum Search {
     /// the order of its lines, each trimmed and cut to `maxChars` characters around its first word. The text is folded
     /// whole, which is each line folded and joined, since a line break ends a letter's place as a line's end does.
     public static func found(_ text: Text, words: [String], maxChars: Int, perCall: Int) -> [SearchLine]? {
-        let folded = fold(text.joined)
-        guard words.allSatisfy({ offset(of: $0, in: folded) != nil }) else { return nil }
-        var snippets: [SearchLine] = []
-        for line in text.lines where snippets.count < perCall {
-            if let cut = snippet(line.text, words: words, max: maxChars) { snippets.append(SearchLine(line.field, cut)) }
+        guard !words.isEmpty else { return [] }
+        var folded = fold(text.joined), original = text.joined
+        var hits: [Int] = []
+        for word in words {
+            guard let hit = offset(of: word, in: folded) else { return nil }
+            hits.append(hit)
         }
-        return snippets
+        guard perCall > 0, var first = hits.min() else { return [] }
+        // Only make strings for lines with a hit. Folding can change a scalar's UTF-8 length, so walk
+        // the two sets of line breaks together. The field runs still count the original, empty lines too.
+        var snippets: [SearchLine] = []
+        return original.withUTF8 { source in
+            folded.withUTF8 { lower in
+                var start = 0, from = 0
+                for (field, count) in text.runs {
+                    for _ in 0..<count {
+                        let end = lower[from...].firstIndex(of: 10) ?? lower.endIndex
+                        let stop = source[start...].firstIndex(of: 10) ?? source.endIndex
+                        if first < end {
+                            let line = String(decoding: source[start..<stop], as: UTF8.self)
+                            if let cut = snippet(line, words: words, max: maxChars) { snippets.append(SearchLine(field, cut)) }
+                            guard snippets.count < perCall, end < lower.endIndex else { return snippets }
+                            // Only advance the words on this line. Never rescan for a word that ran out.
+                            for i in hits.indices where hits[i] < end {
+                                hits[i] = offset(of: words[i], in: lower, from: end + 1) ?? lower.endIndex
+                            }
+                            guard let next = hits.min(), next < lower.endIndex else { return snippets }
+                            first = next
+                        }
+                        from = end + 1
+                        start = stop + 1
+                    }
+                }
+                return snippets
+            }
+        }
     }
 
     /// R2: whether a call that started at `startLocal` (`YYYY-MM-DD HH:MM`) with `people` passes the filter: its day is
@@ -89,7 +148,7 @@ public enum Search {
     /// R1: the line, trimmed, when it holds a word, cut to `max` characters around its first word that matches. A
     /// character is a Unicode scalar, as Rust's `char`, so the cut is the one Windows makes.
     private static func snippet(_ line: String, words: [String], max: Int) -> String? {
-        let line = line.trimmingCharacters(in: .whitespacesAndNewlines), folded = fold(line)
+        let line = whiteSpaceTrimmed(line), folded = fold(line)
         guard let at = words.compactMap({ offset(of: $0, in: folded) }).min() else { return nil }
         let chars = Array(line.unicodeScalars)
         guard chars.count > max else { return line }
@@ -97,7 +156,8 @@ public enum Search {
         // the same length, and ё and е have the same length too.
         var end = 0
         let first = chars.firstIndex { c in
-            let start = end; end += fold(String(c)).utf8.count
+            let start = end
+            end += c.isASCII ? 1 : c.properties.lowercaseMapping.utf8.count
             return start <= at && at < end
         } ?? 0
         let start = min(Swift.max(first - max / 2, 0), chars.count - max), stop = start + max
@@ -108,14 +168,16 @@ public enum Search {
     /// The UTF-8 offset of `word` in `text`, compared byte for byte as Rust's `str::find`. memmem, as the standard
     /// library's generic search is about a hundred times slower over a library's text.
     static func offset(of word: String, in text: String) -> Int? {
-        var text = text, word = word
-        text.makeContiguousUTF8(); word.makeContiguousUTF8()
-        return text.utf8.withContiguousStorageIfAvailable { hay in
-            word.utf8.withContiguousStorageIfAvailable { needle -> Int? in
-                guard let base = hay.baseAddress, let key = needle.baseAddress,
-                      let hit = memmem(base, hay.count, key, needle.count) else { return nil }
-                return base.distance(to: hit.assumingMemoryBound(to: UInt8.self))
-            } ?? nil
-        } ?? nil
+        var text = text
+        return text.withUTF8 { offset(of: word, in: $0, from: 0) }
+    }
+
+    private static func offset(of word: String, in hay: UnsafeBufferPointer<UInt8>, from: Int) -> Int? {
+        var word = word
+        return word.withUTF8 { needle -> Int? in
+            guard let base = hay.baseAddress, let key = needle.baseAddress,
+                  let hit = memmem(base + from, hay.count - from, key, needle.count) else { return nil }
+            return base.distance(to: hit.assumingMemoryBound(to: UInt8.self))
+        }
     }
 }

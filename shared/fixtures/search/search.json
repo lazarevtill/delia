@@ -227,6 +227,190 @@
       "maxChars": 80,
       "perCall": 3,
       "expected": []
+    },
+    {
+      "name": "folding changes byte lengths and a repeated word still gives one snippet per line",
+      "fields": [
+        [
+          "title",
+          "İİİ and KK"
+        ],
+        [
+          "myNotes",
+          ""
+        ],
+        [
+          "summary",
+          "  Ёжик у сосны  "
+        ],
+        [
+          "transcript",
+          "Ира: İİİİ"
+        ],
+        [
+          "transcript",
+          "Оля: Same needle twice, needle"
+        ],
+        [
+          "transcript",
+          "Марк: needle"
+        ]
+      ],
+      "query": "needle ежик",
+      "maxChars": 56,
+      "perCall": 3,
+      "expected": [
+        [
+          "summary",
+          "Ёжик у сосны"
+        ],
+        [
+          "transcript",
+          "Оля: Same needle twice, needle"
+        ],
+        [
+          "transcript",
+          "Марк: needle"
+        ]
+      ]
+    },
+    {
+      "name": "a later missing word still rules out a good first snippet",
+      "fields": [
+        [
+          "title",
+          "İİİ and KK"
+        ],
+        [
+          "myNotes",
+          ""
+        ],
+        [
+          "summary",
+          "  Ёжик у сосны  "
+        ],
+        [
+          "transcript",
+          "Ира: İİİİ"
+        ],
+        [
+          "transcript",
+          "Оля: Same needle twice, needle"
+        ],
+        [
+          "transcript",
+          "Марк: needle"
+        ]
+      ],
+      "query": "ежик missing",
+      "maxChars": 56,
+      "perCall": 1,
+      "expected": null
+    },
+    {
+      "name": "a match after a growing and a shrinking scalar uses the original line and column",
+      "fields": [
+        [
+          "myNotes",
+          "ЖİKéeKabcdefXYZ01234567"
+        ]
+      ],
+      "query": "xyz",
+      "maxChars": 8,
+      "perCall": 1,
+      "expected": [
+        [
+          "myNotes",
+          "…cdefXYZ0…"
+        ]
+      ]
+    },
+    {
+      "name": "a zero byte is not the end of a call or its line",
+      "fields": [
+        [
+          "title",
+          "First"
+        ],
+        [
+          "myNotes",
+          "  Plan\u0000Жёлтый  "
+        ],
+        [
+          "transcript",
+          "Ёжик: Пятница"
+        ]
+      ],
+      "query": "ЖЕЛТЫЙ пятница",
+      "maxChars": 80,
+      "perCall": 2,
+      "expected": [
+        [
+          "myNotes",
+          "Plan\u0000Жёлтый"
+        ],
+        [
+          "transcript",
+          "Ёжик: Пятница"
+        ]
+      ]
+    },
+    {
+      "name": "a leading zero-width space is a character in the snippet",
+      "fields": [
+        [
+          "title",
+          "​abcdef"
+        ]
+      ],
+      "query": "abc",
+      "maxChars": 6,
+      "perCall": 1,
+      "expected": [
+        [
+          "title",
+          "​abcde…"
+        ]
+      ]
+    },
+    {
+      "name": "a combining mark after a space begins the next word",
+      "fields": [
+        [
+          "title",
+          "a b"
+        ]
+      ],
+      "query": "a ́b",
+      "maxChars": 80,
+      "perCall": 1,
+      "expected": null
+    },
+    {
+      "name": "a CRLF inside one field does not change the field of a later match",
+      "fields": [
+        [
+          "title",
+          "a\r\nb"
+        ],
+        [
+          "summary",
+          "\ńa"
+        ],
+        [
+          "transcript",
+          "Me: budget"
+        ]
+      ],
+      "query": "budget",
+      "maxChars": 80,
+      "perCall": 1,
+      "expected": [
+        [
+          "transcript",
+          "Me: budget"
+        ]
+      ]
     }
   ],
   "filters": [
