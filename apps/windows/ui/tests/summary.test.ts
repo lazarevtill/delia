@@ -5,6 +5,7 @@ import {
   type EngineView,
   type EnginesView,
   autoDestination,
+  displayedKey,
   offersKeyPage,
   saveEngineFields,
   keepsFields,
@@ -19,6 +20,17 @@ import {
 } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 import { each, S } from "../src/lib/strings.ts";
+
+// spec: summary R9 R12. An unavailable store must not suggest the user has no saved key.
+test("the key status distinguishes unavailable, saved for this host and missing", () => {
+  const remote = engine("custom", "https://service.example/v1", false);
+  assert.equal(displayedKey({ ...remote, keySaved: null }, remote.baseUrl), "unavailable");
+  assert.equal(displayedKey(remote, remote.baseUrl), "none");
+  remote.keySaved = true;
+  assert.equal(displayedKey(remote, "https://service.example/another"), "saved");
+  assert.equal(displayedKey(remote, "https://elsewhere.example/v1"), "none");
+  assert.equal(displayedKey(remote, ""), "none");
+});
 
 // spec: summary R12 R13
 test("offer the provider's key page only at its own address", () => {

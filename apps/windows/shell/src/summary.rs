@@ -197,6 +197,19 @@ impl Engine {
         self.preset.program
     }
 
+    /// R9, R28: the bundled program uses its own per-start key. Every external engine,
+    /// including one with an optional key, must stop if the system store cannot be read.
+    pub(crate) fn key_using(
+        &self,
+        read: impl FnOnce(&str) -> std::io::Result<Option<credentials::Saved>>,
+    ) -> std::io::Result<Option<credentials::Saved>> {
+        if self.on_this_pc() {
+            Ok(None)
+        } else {
+            read(self.preset_id())
+        }
+    }
+
     /// R8, R29: how long one request may take.
     pub(crate) fn request_seconds(&self) -> u64 {
         self.preset
@@ -233,7 +246,8 @@ pub struct EngineView {
     base_url: String,
     model: String,
     key_needed: bool,
-    key_saved: bool,
+    /// Only Settings asks about the chosen engine. None means unknown, never "no key".
+    key_saved: Option<bool>,
     key_page_host: Option<String>,
     suggested_model: Option<&'static str>,
     endpoint: Option<String>,
@@ -251,17 +265,28 @@ pub struct EnginesView {
     auto_paused: Option<String>,
 }
 
-/// R12: every engine, with the one chosen; whether a key is saved, never the key.
-#[tauri::command(async)]
-pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> {
-    let settings = state.settings.lock().unwrap().clone();
-    let engines = presets()
+pub(crate) fn read_key(preset: &str) -> std::io::Result<Option<credentials::Saved>> {
+    credentials::read(&credentials::target(preset))
+}
+
+/// R12: a locked store must not hide the picker or prevent choosing a different engine.
+fn engine_views(
+    settings: &Settings,
+    with_key_status: bool,
+    mut read: impl FnMut(&str) -> std::io::Result<Option<credentials::Saved>>,
+) -> Result<Vec<EngineView>, String> {
+    presets()
         .map(|p| {
-            let engine = engine(&settings, &p.id)?;
+            let engine = engine(settings, &p.id)?;
             // A key saved for another host is no key for this engine (R12).
-            let key_saved = credentials::read(&credentials::target(&p.id))
-                .map_err(|e| s::summary_error_key(&e.to_string()))?
-                .is_some_and(|saved| Some(saved.host) == host(&engine.base));
+            let key_saved = if with_key_status && settings.summary_engine.as_ref() == Some(&p.id) {
+                engine
+                    .key_using(&mut read)
+                    .ok()
+                    .map(|key| key.is_some_and(|saved| Some(saved.host) == host(&engine.base)))
+            } else {
+                None
+            };
             let chosen = settings
                 .summary_auto
                 .get(&p.id)
@@ -283,7 +308,17 @@ pub fn summary_engines(state: State<NotesState>) -> Result<EnginesView, String> 
                 on_this_pc: p.program,
             })
         })
-        .collect::<Result<_, String>>()?;
+        .collect()
+}
+
+/// R12: every engine, with the one chosen. Only Settings requests a saved key status, never the key.
+#[tauri::command(async)]
+pub fn summary_engines(
+    state: State<NotesState>,
+    with_key_status: Option<bool>,
+) -> Result<EnginesView, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let engines = engine_views(&settings, with_key_status.unwrap_or(false), read_key)?;
     Ok(EnginesView {
         chosen: settings.summary_engine,
         engines,
@@ -759,8 +794,9 @@ pub async fn summary_check(
     let engine = engine(&state.settings.lock().unwrap(), &id)?;
     engine.require_fields(&base_url, &model)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let key = credentials::read(&credentials::target(&engine.preset.id))
-            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+        let key = engine
+            .key_using(read_key)
+            .map_err(|_| s::summary_key_unavailable())?;
         ask(
             &engine,
             key.as_ref(),
@@ -867,6 +903,59 @@ mod tests {
     use delia_store::settings::{EngineChoice, Settings};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+
+    // spec: summary R9 R12 R29. Listing engines without Settings, or choosing the bundled program, needs no keyring.
+    #[test]
+    fn a_missing_keyring_does_not_hide_the_engine_picker() {
+        let mut settings = Settings::default();
+        let unused =
+            |_: &str| -> std::io::Result<Option<Saved>> { panic!("no key lookup expected") };
+        let views = super::engine_views(&settings, true, unused).unwrap();
+        assert!(views.first().unwrap().on_this_pc);
+        assert_eq!(views.len(), CONFIG.presets.len() + 1);
+        settings.summary_engine = Some("delia".into());
+        super::engine_views(&settings, true, unused).unwrap();
+        assert!(
+            engine(&settings, "delia")
+                .unwrap()
+                .key_using(unused)
+                .unwrap()
+                .is_none()
+        );
+
+        settings.summary_engine = Some("openai".into());
+        super::engine_views(&settings, false, unused).unwrap();
+        let mut reads = Vec::new();
+        let views = super::engine_views(&settings, true, |id| {
+            reads.push(id.to_owned());
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+        .unwrap();
+        assert_eq!(reads, ["openai"]);
+        assert_eq!(views.len(), CONFIG.presets.len() + 1);
+        assert_eq!(
+            views.iter().find(|v| v.id == "openai").unwrap().key_saved,
+            None
+        );
+        let views = super::engine_views(&settings, true, |_| Ok(None)).unwrap();
+        assert_eq!(
+            views.iter().find(|v| v.id == "openai").unwrap().key_saved,
+            Some(false)
+        );
+    }
+
+    // spec: summary R8 R9. No request to an external engine may treat a failed key lookup as an empty store.
+    #[test]
+    fn key_lookup_errors_still_stop_required_and_optional_key_requests() {
+        for id in ["openai", "custom", "ollama"] {
+            let remote = engine(&Settings::default(), id).unwrap();
+            assert!(
+                remote
+                    .key_using(|_| Err(std::io::ErrorKind::PermissionDenied.into()))
+                    .is_err()
+            );
+        }
+    }
 
     // spec: summary R9 R12
     #[test]

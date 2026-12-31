@@ -5003,6 +5003,19 @@
         "windows"
       ]
     },
+    "summary.key.unavailable": {
+      "en": "Delia couldn’t check for a saved key in Windows Credential Manager.",
+      "ru": "Delia не удалось проверить, сохранён ли ключ в Диспетчере учётных данных Windows.",
+      "es": "Delia no pudo comprobar si hay una clave guardada en el Administrador de credenciales de Windows.",
+      "platforms": [
+        "windows"
+      ],
+      "linux": {
+        "en": "Delia couldn’t check for a saved key. Make sure your desktop keyring is unlocked.",
+        "ru": "Delia не удалось проверить, сохранён ли ключ. Убедитесь, что хранилище секретов разблокировано.",
+        "es": "Delia no pudo comprobar si hay una clave guardada. Comprueba que el llavero del escritorio esté desbloqueado."
+      }
+    },
     "summary.key.save": {
       "en": "Save key",
       "ru": "Сохранить ключ",

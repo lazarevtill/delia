@@ -279,7 +279,7 @@ impl Host for AppHandle {
     }
 
     fn key(&self, preset: &str) -> std::io::Result<Option<credentials::Saved>> {
-        credentials::read(&credentials::target(preset))
+        summary::read_key(preset)
     }
 
     fn changed(&self, id: &str) {
@@ -502,9 +502,9 @@ pub(crate) fn start_title<H: Host>(host: &H, id: String) -> Result<(), String> {
                 crate::local_engine::as_run(mark, move || {
                     // R28: the program on this PC runs for the request.
                     let _held = engine.on_this_pc().then(crate::local_engine::lease);
-                    let named = worker
-                        .key(engine.preset_id())
-                        .map_err(|e| ("keyRead", s::summary_error_key(&e.to_string())))
+                    let named = engine
+                        .key_using(|preset| worker.key(preset))
+                        .map_err(|_| ("keyRead", s::summary_key_unavailable()))
                         .and_then(|key| {
                             crate::summary_auto::name_note(
                                 &worker,
@@ -698,7 +698,7 @@ fn start<H: Host>(
                     // R28: the program on this PC runs from the first request through the title (R27).
                     let _held = engine.on_this_pc().then(crate::local_engine::lease);
                     let began = Instant::now();
-                    let key = worker.key(engine.preset_id());
+                    let key = engine.key_using(|preset| worker.key(preset));
                     let outcome = match &key {
                         Ok(key) => run(
                             &engine,
@@ -710,7 +710,7 @@ fn start<H: Host>(
                             language,
                             &cancel,
                         ),
-                        Err(e) => Err(("keyRead", s::summary_error_key(&e.to_string()))),
+                        Err(_) => Err(("keyRead", s::summary_key_unavailable())),
                     };
                     let asked = Asked { note, meeting };
                     let ended = finish(&worker, &id, &kind, &engine, &asked, outcome, began, auto);

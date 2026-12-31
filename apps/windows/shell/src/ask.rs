@@ -4,7 +4,6 @@
 //! click and asked to be cited by their numbers (R8); and the brief before a calendar meeting (R5), a question about the
 //! earlier calls with its people.
 
-use crate::credentials;
 use crate::notes::NotesState;
 use crate::strings::s;
 use crate::summary::{self, Engine};
@@ -535,8 +534,9 @@ async fn send(
     )?;
     let text = tauri::async_runtime::spawn_blocking(move || {
         let began = Instant::now();
-        let key = credentials::read(&credentials::target(engine.preset_id()))
-            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+        let key = engine
+            .key_using(summary::read_key)
+            .map_err(|_| s::summary_key_unavailable())?;
         match summary::ask(&engine, key.as_ref(), system, &asked.user) {
             Ok(text) => {
                 log("a question was answered", &[("duration", &began.elapsed())]);

@@ -10,13 +10,23 @@ export interface EngineView {
   baseUrl: string;
   model: string;
   keyNeeded: boolean;
-  keySaved: boolean;
+  /** Only Settings requests the chosen engine's status. A failed lookup also leaves it unknown. */
+  keySaved: boolean | null;
   keyPageHost?: string | null;
   suggestedModel?: string | null;
   endpoint: string | null;
   auto: boolean;
   /** R29: the engine on this PC, which has no address, AI or key to change. */
   onThisPc: boolean;
+}
+
+/** R9 R12. A saved key is shown only beside the address it was saved for. */
+export function displayedKey(engine: EngineView, address: string): "saved" | "none" | "unavailable" {
+  if (engine.keySaved === null) {
+    return "unavailable";
+  }
+  const host = hostOf(address);
+  return engine.keySaved && host !== null && host === hostOf(engine.baseUrl) ? "saved" : "none";
 }
 
 /** R12: a key made at the provider's site belongs to that provider, never a custom gateway. */

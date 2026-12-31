@@ -2590,6 +2590,13 @@ export const S = {
     const es = "No hay ninguna clave guardada.";
     return pick(en, ru, es);
   },
+  summaryKeyUnavailable(): string {
+    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+    const en = linux ? "Delia couldn’t check for a saved key. Make sure your desktop keyring is unlocked." : "Delia couldn’t check for a saved key in Windows Credential Manager.";
+    const ru = linux ? "Delia не удалось проверить, сохранён ли ключ. Убедитесь, что хранилище секретов разблокировано." : "Delia не удалось проверить, сохранён ли ключ в Диспетчере учётных данных Windows.";
+    const es = linux ? "Delia no pudo comprobar si hay una clave guardada. Comprueba que el llavero del escritorio esté desbloqueado." : "Delia no pudo comprobar si hay una clave guardada en el Administrador de credenciales de Windows.";
+    return pick(en, ru, es);
+  },
   summaryKeySave(): string {
     const en = "Save key";
     const ru = "Сохранить ключ";

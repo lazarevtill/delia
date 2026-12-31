@@ -22,8 +22,8 @@
     type EngineView,
     type EnginesView,
     autoDestination,
+    displayedKey,
     engineName,
-    hostOf,
     keepsFields,
     latestRead,
     offersKeyPage,
@@ -61,7 +61,7 @@
   });
 
   // The first read and each action's read can overlap; only the latest one is shown.
-  const read = latestRead(() => invoke<EnginesView>("summary_engines"));
+  const read = latestRead(() => invoke<EnginesView>("summary_engines", { withKeyStatus: true }));
 
   // `keepFields` after a refused action: the address and model typed stay, so they can be corrected.
   async function load(keepFields = false) {
@@ -89,7 +89,7 @@
   }
 
   // One action at a time; each shows its own result and reads the engines again, so the page shows what is saved.
-  async function act(action: () => Promise<void>, keepFields = false) {
+  async function act(action: (() => Promise<void>) | null, keepFields = false) {
     if (busy) {
       return;
     }
@@ -99,7 +99,7 @@
     check.error = null;
     let refused = false;
     try {
-      await action();
+      await action?.(); // Retry a key status with just the read below, never a save or an engine request.
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       refused = true;
@@ -237,7 +237,7 @@
     {/if}
     {@const provider = offersKeyPage(engine, baseUrl)}
     {@const canSave = !busy && (hasKeyDraft || baseUrl !== engine.baseUrl || model !== engine.model)}
-    {@const savedHere = engine.keySaved && hostOf(baseUrl) !== null && hostOf(baseUrl) === hostOf(engine.baseUrl)}
+    {@const keyStatus = displayedKey(engine, baseUrl)}
     {#if !engine.onThisPc}
       <details bind:open={fields}>
         <summary>
@@ -274,9 +274,24 @@
             </button>
           {/if}
         </div>
-        <input id="summary-key" type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
+        <input
+          id="summary-key"
+          type="password"
+          bind:value={key}
+          readonly={busy}
+          spellcheck="false"
+          autocomplete="off"
+          aria-describedby="summary-key-status"
+        />
         <div class="detail">
-          {savedHere ? S.summaryKeySaved() : S.summaryKeyNone()}
+          <span id="summary-key-status" role="status" class:error={keyStatus === "unavailable"}>
+            {keyStatus === "unavailable" ? S.summaryKeyUnavailable() : keyStatus === "saved" ? S.summaryKeySaved() : S.summaryKeyNone()}
+          </span>
+          {#if keyStatus === "unavailable"}
+            <button type="button" aria-describedby="summary-key-status" onclick={() => act(null, true)} aria-disabled={busy}>
+              {S.setupActionRetry()}
+            </button>
+          {/if}
           {#if provider}
             <span id="summary-key-cost">{S.summaryKeyCost()}</span>
           {/if}
@@ -296,7 +311,7 @@
         <button type="button" onclick={() => canSave && act(() => saveShown(engine))} aria-disabled={!canSave}>
           {hasKeyDraft ? S.summaryKeySave() : S.summarySave()}
         </button>
-        {#if savedHere}
+        {#if keyStatus === "saved"}
           <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
         {/if}
       {/if}
