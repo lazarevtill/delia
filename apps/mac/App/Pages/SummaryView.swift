@@ -64,6 +64,7 @@ struct SummaryView: View {
             if roomy {
                 let mode = runtime.mascot.colours.mode(scheme)
                 ScrollViewReader { proxy in
+                    let target = revealTarget
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             if let file { answers(file, running: run != nil) }
@@ -78,12 +79,14 @@ struct SummaryView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         // A follow-up asked for comes into view once the answer its run saved is read, with no animation, also
                         // when its note shows again after the save; one whose run saves nothing scrolls nowhere.
-                        .onChange(of: revealStep, initial: true) { _, step in
-                            let id = note.header.id
-                            guard let step, step != .wait, let kind = runtime.noteSummary.revealing[id]?.kind else { return }
-                            // On the next turn, as the scroll may be new, shown with its note again, and not laid out yet.
-                            if step == .reveal { Task { proxy.scrollTo(kind, anchor: .top) } }
-                            runtime.noteSummary.revealing[id] = nil
+                        .task(id: target) {
+                            guard let target else { return }
+                            // Let the scroll finish layout. A change of page or request cancels this work, and a
+                            // replacement request must never be cleared by a previous answer.
+                            await Task.yield()
+                            guard !Task.isCancelled, revealTarget == target else { return }
+                            if target.step == .reveal { proxy.scrollTo(target.request.kind, anchor: .top) }
+                            runtime.noteSummary.revealing[target.note] = nil
                         }
                 }
                 .frame(maxHeight: .infinity)
@@ -290,9 +293,9 @@ struct SummaryView: View {
 
     /// R15: where the follow-up asked for on this page is: see `PendingReveal.step`. It reads the run and the file itself, as
     /// the scroll's content is worked out again on its own when `revealing` changes, with what the page drew last.
-    private var revealStep: PendingReveal.Step? {
+    private var revealTarget: PendingReveal.Target? {
         let id = note.header.id, file: SummaryFile? = if case .file(let file)? = runtime.noteSummary.file(id) { file } else { nil }
-        return runtime.noteSummary.revealing[id]?.step(file: file, running: runtime.summaries.running[id] != nil, written: runtime.summaries.written[id])
+        return runtime.noteSummary.revealing[id]?.target(note: id, file: file, running: runtime.summaries.running[id] != nil, written: runtime.summaries.written[id])
     }
     /// R2: the languages the row offers, and the one it shows and its runs take: the user's choice while the engine chosen
     /// offers it, else none, the call's own.
@@ -379,6 +382,13 @@ struct PickedTemplate: Equatable { let id: String; let at: Int64? }
 struct PendingReveal: Equatable {
     enum Step: Equatable { case wait, reveal, drop }
     let kind: String, run: UUID
+    struct Target: Equatable {
+        let note: String, request: PendingReveal, step: Step
+    }
+    func target(note: String, file: SummaryFile?, running: Bool, written: WrittenAnswer?) -> Target? {
+        let next = step(file: file, running: running, written: written)
+        return next == .wait ? nil : Target(note: note, request: self, step: next)
+    }
     /// `reveal` once the file read holds the answer that run saved (`written`, the note's last run's); `drop` once the run
     /// ended and saved none, as after a failure or a Cancel; else `wait`, also while an earlier run's save or a tick's is read.
     func step(file: SummaryFile?, running: Bool, written: WrittenAnswer?) -> Step {

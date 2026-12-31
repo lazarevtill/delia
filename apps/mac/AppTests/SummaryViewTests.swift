@@ -784,6 +784,13 @@ extension FocusedPageTests {
         #expect(asked.step(file: file(200), running: false, written: own) == .wait, "saved, and the file not read again yet")
         #expect(asked.step(file: file(200), running: false, written: before) == .drop, "failed or cancelled")
         #expect(asked.step(file: nil, running: false, written: nil) == .drop)
+        // A scroll deferred to layout belongs to this note and run. An identical kind or outcome is not enough.
+        let target = asked.target(note: "1", file: file(300), running: false, written: own)
+        #expect(target?.step == .reveal)
+        #expect(asked.target(note: "1", file: file(200), running: false, written: own) == nil)
+        #expect(asked.target(note: "2", file: file(300), running: false, written: own) != target)
+        let other = PendingReveal(kind: "email", run: earlier)
+        #expect(other.target(note: "1", file: file(200), running: false, written: before) != target)
     }
 
     // spec: summary R15: the email asked for again, while the read of the one asked for before it is held across the click,
