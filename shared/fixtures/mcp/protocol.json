@@ -338,6 +338,48 @@
                   },
                   "additionalProperties": false
                 },
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "string"
+                          },
+                          "minutes": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "summary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "start",
+                          "minutes",
+                          "summary"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "calls"
+                  ],
+                  "additionalProperties": false
+                },
                 "annotations": {
                   "readOnlyHint": true,
                   "openWorldHint": false
@@ -363,6 +405,66 @@
                   },
                   "required": [
                     "query"
+                  ],
+                  "additionalProperties": false
+                },
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "string"
+                          },
+                          "snippets": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "in": {
+                                  "type": "string",
+                                  "enum": [
+                                    "title",
+                                    "myNotes",
+                                    "summary",
+                                    "transcript"
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "in",
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "start",
+                          "snippets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 50
+                    }
+                  },
+                  "required": [
+                    "calls"
                   ],
                   "additionalProperties": false
                 },
@@ -458,6 +560,138 @@
           "jsonrpc": "2.0",
           "id": "legacy",
           "result": {}
+        }
+      ]
+    },
+    {
+      "name": "a handshake before structured results keeps the older tool list",
+      "rules": [
+        "R5",
+        "R6"
+      ],
+      "switch": false,
+      "messages": [
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "initialize",
+          "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {
+              "name": "test",
+              "version": "1"
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "method": "notifications/initialized"
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/list"
+        }
+      ],
+      "replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {
+              "tools": {}
+            },
+            "serverInfo": {
+              "name": "delia",
+              "title": "Delia",
+              "version": "9.9.9-test"
+            },
+            "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript."
+          }
+        },
+        null,
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "result": {
+            "tools": [
+              {
+                "name": "list_calls",
+                "title": "List calls",
+                "description": "The newest ready calls recorded with Delia, newest first: each call's id, title, local start, length in minutes and whether it has a summary.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true,
+                  "openWorldHint": false
+                }
+              },
+              {
+                "name": "search_calls",
+                "title": "Search calls",
+                "description": "Ready calls whose title, the user's notes, summary or transcript hold every word of the query, ignoring case, newest first, each with the lines that hold a word.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true,
+                  "openWorldHint": false
+                }
+              },
+              {
+                "name": "read_call",
+                "title": "Read a call",
+                "description": "One ready call, by the id list_calls or search_calls gave, as Markdown: its title, start, length and speakers, the user's notes, its summary and its transcript. A long call comes in parts; each part says which part to read next.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "part": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "annotations": {
+                  "readOnlyHint": true,
+                  "openWorldHint": false
+                }
+              }
+            ]
+          }
         }
       ]
     },
@@ -616,6 +850,48 @@
                   },
                   "additionalProperties": false
                 },
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "string"
+                          },
+                          "minutes": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "summary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "start",
+                          "minutes",
+                          "summary"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "calls"
+                  ],
+                  "additionalProperties": false
+                },
                 "annotations": {
                   "readOnlyHint": true,
                   "openWorldHint": false
@@ -641,6 +917,66 @@
                   },
                   "required": [
                     "query"
+                  ],
+                  "additionalProperties": false
+                },
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "calls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "string"
+                          },
+                          "snippets": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "in": {
+                                  "type": "string",
+                                  "enum": [
+                                    "title",
+                                    "myNotes",
+                                    "summary",
+                                    "transcript"
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "in",
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 3
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "start",
+                          "snippets"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 50
+                    }
+                  },
+                  "required": [
+                    "calls"
                   ],
                   "additionalProperties": false
                 },

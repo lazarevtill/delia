@@ -60,6 +60,34 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
     }
 }
 
+// spec: mcp R4 R5 R6 R8 R9
+@Test func outputSchemasFollowTheNegotiatedVersionAndDescribeShortCalls() throws {
+    struct Handshake: Decodable { let request, reply: String, schemas: Bool }
+    struct Duration: Decodable { let start: Int64, end: Int64?, expected: Int }
+    struct Fixture: Decodable { let schemaTools: [String], handshakes: [Handshake], minutes: [Duration] }
+    let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: shared.appending(path: "fixtures/mcp/versions.json")))
+    var server = McpServer(config: try config(), library: Memory(on: false), version: "1", labels: english)
+    func schemaTools(_ metadata: String) throws -> [String] {
+        let reply = try object(server.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{\#(metadata)}}"#))
+        let result = try #require(reply["result"] as? [String: Any])
+        let tools = try #require(result["tools"] as? [[String: Any]])
+        #expect(tools.count == 3)
+        return tools.filter { $0["outputSchema"] != nil }.compactMap { $0["name"] as? String }
+    }
+    for row in fixture.handshakes {
+        let line = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"\#(row.request)"}}"#
+        let result = try #require(try object(server.handle(line))["result"] as? [String: Any])
+        #expect(result["protocolVersion"] as? String == row.reply)
+        let expected = row.schemas ? fixture.schemaTools : []
+        #expect(try schemaTools("") == expected)
+        #expect(try schemaTools(modern) == fixture.schemaTools)
+        #expect(try schemaTools("") == expected)
+    }
+    for row in fixture.minutes {
+        #expect(callMinutes(startMs: row.start, endMs: row.end) == row.expected)
+    }
+}
+
 // spec: mcp R5
 @Test func aLegacyRequestBeforeInitializeIsRefused() throws {
     let config = try config()

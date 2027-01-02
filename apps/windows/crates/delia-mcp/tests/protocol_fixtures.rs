@@ -100,6 +100,64 @@ fn matches(reply: &Value, expected: &Value) -> bool {
 }
 
 // spec: mcp R1
+// spec: mcp R4 R5 R6 R8 R9
+#[test]
+fn output_schemas_follow_the_negotiated_version_and_describe_short_calls() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../shared/fixtures/mcp/versions.json"
+    ))
+    .unwrap();
+    let mut server = Server::new(
+        Library::none(),
+        "1",
+        Labels {
+            transcript: String::new(),
+            minutes: String::new(),
+            my_notes: String::new(),
+            summary: String::new(),
+        },
+    );
+    let mut request = |method: &str, params: Value| {
+        let line =
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let reply = server.handle(&line.to_string()).unwrap();
+        serde_json::from_str::<Value>(&reply).unwrap()["result"].take()
+    };
+    for row in data["handshakes"].as_array().unwrap() {
+        let reply = request(
+            "initialize",
+            serde_json::json!({"protocolVersion": row["request"]}),
+        );
+        assert_eq!(reply["protocolVersion"], row["reply"]);
+        for modern in [false, true, false] {
+            let params = if modern {
+                serde_json::json!({"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                                               "io.modelcontextprotocol/clientCapabilities": {}}})
+            } else {
+                serde_json::json!({})
+            };
+            let result = request("tools/list", params);
+            let tools = result["tools"].as_array().unwrap();
+            assert_eq!(tools.len(), 3);
+            let names: Vec<_> = tools
+                .iter()
+                .filter(|t| t.get("outputSchema").is_some())
+                .map(|t| &t["name"])
+                .collect();
+            if modern || row["schemas"] == true {
+                assert_eq!(serde_json::json!(names), data["schemaTools"]);
+            } else {
+                assert!(names.is_empty());
+            }
+        }
+    }
+    for row in data["minutes"].as_array().unwrap() {
+        let minutes =
+            delia_core::markdown::minutes(row["start"].as_i64().unwrap(), row["end"].as_i64());
+        assert_eq!(minutes, row["expected"].as_i64().unwrap() as i128);
+    }
+}
+
 // spec: mcp R2
 // spec: mcp R3
 // spec: mcp R4

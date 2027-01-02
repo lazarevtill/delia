@@ -7,7 +7,10 @@ import Foundation
 /// `shared/config/mcp.json`, without the setup texts Windows shows.
 public struct McpConfig: Decodable, Sendable {
     public struct Server: Decodable, Sendable { public let name, title: String }
-    public struct Versions: Decodable, Sendable { public let modern, legacy: [String] }
+    public struct Versions: Decodable, Sendable {
+        public let modern, legacy: [String]
+        public let outputSchemaSince: String
+    }
     /// R4: how long a client may keep `server/discover`'s and `tools/list`'s answers, and for whom.
     public struct Cache: Decodable, Sendable { public let ttlMs: Int, scope: String }
     public struct Limits: Decodable, Sendable {
@@ -122,14 +125,14 @@ public struct McpServer {
             .success(["supportedVersions": config.versions.modern, "capabilities": ["tools": [:] as [String: Any]],
                       "instructions": config.instructions])
         case "ping" where !modern: .success([:])
-        case "tools/list": .success(["tools": toolsList()])
+        case "tools/list": .success(["tools": toolsList(outputSchemas: modern || (legacy ?? "") >= config.versions.outputSchemaSince)])
         case "tools/call": toolsCall(params)
         default: .failure(Failure(code: -32601, message: config.errors.methodNotFound))
         }
     }
 
     /// R6: the tools in the config's order, with their schemas and limits.
-    private func toolsList() -> [[String: Any]] {
+    private func toolsList(outputSchemas: Bool) -> [[String: Any]] {
         let limits = config.limits
         return config.tools.map { tool in
             let schema: [String: Any] = switch tool.name {
@@ -141,9 +144,38 @@ public struct McpServer {
             default: ["type": "object", "properties": ["id": ["type": "string"], "part": ["type": "integer", "minimum": 1]],
                       "required": ["id"], "additionalProperties": false]
             }
-            return ["name": tool.name, "title": tool.title, "description": tool.description, "inputSchema": schema,
-                    "annotations": ["readOnlyHint": true, "openWorldHint": false]]
+            var entry: [String: Any] = ["name": tool.name, "title": tool.title, "description": tool.description, "inputSchema": schema,
+                                        "annotations": ["readOnlyHint": true, "openWorldHint": false]]
+            if outputSchemas { entry["outputSchema"] = outputSchema(tool.name) }
+            return entry
         }
+    }
+
+    /// R6, R8, R9: the two structured results have the same envelope. read_call returns Markdown only.
+    private func outputSchema(_ name: String) -> [String: Any]? {
+        func object(_ properties: [String: Any], _ required: [String]) -> [String: Any] {
+            ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
+        }
+        let text = ["type": "string"], limits = config.limits
+        var fields: [String: Any] = ["id": text, "title": text, "start": text]
+        var required = ["id", "title", "start"]
+        let maximum: Int
+        switch name {
+        case "list_calls":
+            maximum = limits.listMax
+            fields["minutes"] = ["type": "integer", "minimum": 1] as [String: Any]
+            fields["summary"] = ["type": "boolean"]
+            required += ["minutes", "summary"]
+        case "search_calls":
+            maximum = limits.searchMax
+            let field: [String: Any] = ["type": "string", "enum": ["title", "myNotes", "summary", "transcript"]]
+            let snippet = object(["in": field, "text": text], ["in", "text"])
+            fields["snippets"] = ["type": "array", "items": snippet, "maxItems": limits.snippetsPerCall] as [String: Any]
+            required.append("snippets")
+        default: return nil
+        }
+        let calls: [String: Any] = ["type": "array", "items": object(fields, required), "maxItems": maximum]
+        return object(["calls": calls], ["calls"])
     }
 
     /// R6: a tool call; a protocol error as a failure, every other outcome as a result.

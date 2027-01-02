@@ -33,9 +33,11 @@ struct ServerName {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Versions {
     modern: Vec<String>,
     legacy: Vec<String>,
+    output_schema_since: String,
 }
 
 /// R4: the caching hints of the modern revision's server/discover and tools/list results.
@@ -233,12 +235,12 @@ impl Server {
         if method == "initialize" {
             return Some(self.initialize(id, params));
         }
-        if self.legacy.is_none() {
+        let Some(version) = &self.legacy else {
             return Some(error(id, -32602, &CONFIG.errors.missing_meta, None));
-        }
+        };
         let result = match method {
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(tools_list()),
+            "tools/list" => Ok(tools_list(version >= &CONFIG.versions.output_schema_since)),
             "tools/call" => self.tools_call(params),
             _ => Err((-32601, CONFIG.errors.method_not_found.clone())),
         };
@@ -276,7 +278,7 @@ impl Server {
                 "capabilities": {"tools": {}},
                 "instructions": CONFIG.instructions,
             })),
-            "tools/list" => Ok(tools_list()),
+            "tools/list" => Ok(tools_list(true)),
             "tools/call" => self.tools_call(params),
             _ => Err((-32601, CONFIG.errors.method_not_found.clone())),
         };
@@ -463,7 +465,7 @@ impl Server {
 }
 
 /// R6: the tools in the config's order, with their schemas and limits.
-fn tools_list() -> Value {
+fn tools_list(output_schemas: bool) -> Value {
     let limits = &CONFIG.limits;
     let tools: Vec<Value> = CONFIG
         .tools
@@ -491,16 +493,62 @@ fn tools_list() -> Value {
                     "additionalProperties": false,
                 }),
             };
-            json!({
+            let mut entry = json!({
                 "name": tool.name,
                 "title": tool.title,
                 "description": tool.description,
                 "inputSchema": schema,
                 "annotations": {"readOnlyHint": true, "openWorldHint": false},
-            })
+            });
+            if output_schemas && let Some(schema) = output_schema(&tool.name) {
+                entry["outputSchema"] = schema;
+            }
+            entry
         })
         .collect();
     json!({ "tools": tools })
+}
+
+/// R6, R8, R9: list and search describe their structured results. read_call returns Markdown only.
+fn output_schema(name: &str) -> Option<Value> {
+    let limits = &CONFIG.limits;
+    let mut fields =
+        json!({"id": {"type":"string"}, "title": {"type":"string"}, "start": {"type":"string"}});
+    let mut required = vec!["id", "title", "start"];
+    let maximum = match name {
+        "list_calls" => {
+            fields["minutes"] = json!({"type":"integer", "minimum": 1});
+            fields["summary"] = json!({"type":"boolean"});
+            required.extend(["minutes", "summary"]);
+            limits.list_max
+        }
+        "search_calls" => {
+            fields["snippets"] = json!({
+                "type": "array", "maxItems": limits.snippets_per_call,
+                "items": {
+                    "type": "object", "additionalProperties": false,
+                    "properties": {
+                        "in": {"type": "string", "enum": ["title", "myNotes", "summary", "transcript"]},
+                        "text": {"type": "string"}
+                    },
+                    "required": ["in", "text"]
+                }
+            });
+            required.push("snippets");
+            limits.search_max
+        }
+        _ => return None,
+    };
+    Some(json!({
+        "type": "object", "required": ["calls"], "additionalProperties": false,
+        "properties": {"calls": {
+            "type": "array", "maxItems": maximum,
+            "items": {
+                "type": "object", "properties": fields, "required": required,
+                "additionalProperties": false
+            }
+        }}
+    }))
 }
 
 /// `limit` from 1 to `max`, `default` when absent; none when it is not, or when a key outside `keys` is there.

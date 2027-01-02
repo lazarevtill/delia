@@ -1,0 +1,17 @@
+{
+  "rules": ["R4", "R5", "R6", "R8", "R9"],
+  "schemaTools": ["list_calls", "search_calls"],
+  "handshakes": [
+    {"request": "2024-11-05", "reply": "2024-11-05", "schemas": false},
+    {"request": "2025-06-18", "reply": "2025-06-18", "schemas": true},
+    {"request": "2025-11-25", "reply": "2025-11-25", "schemas": true},
+    {"request": "2099-12-31", "reply": "2025-11-25", "schemas": true},
+    {"request": "2025-03-26", "reply": "2025-03-26", "schemas": false}
+  ],
+  "minutes": [
+    {"start": 5, "end": 5, "expected": 1},
+    {"start": 180000, "end": 5, "expected": 1},
+    {"start": 180000, "end": null, "expected": 1},
+    {"start": 5, "end": 90005, "expected": 2}
+  ]
+}
