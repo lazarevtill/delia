@@ -10,10 +10,9 @@ export PULSE_SERVER="unix:$runtime/delia-test-pulse/socket"
 export DELIA_LINUX_AUDIO_TESTS=1
 cat > "$runtime/server.pa" <<EOF
 load-module module-native-protocol-unix socket=$runtime/delia-test-pulse/socket auth-anonymous=1
-load-module module-null-sink sink_name=delia_test_output
-load-module module-null-sink sink_name=delia_test_input
+load-module module-null-sink sink_name=delia_test_output channels=2 channel_map=front-left,front-right
 load-module module-null-sink sink_name=delia_test_surround channels=8 channel_map=front-left,front-right,rear-left,rear-right,front-center,lfe,side-left,side-right
-load-module module-remap-source master=delia_test_input.monitor source_name=delia_test_microphone
+load-module module-remap-source master=delia_test_output.monitor source_name=delia_test_microphone channels=1 master_channel_map=front-left channel_map=mono remix=no
 set-default-sink delia_test_output
 set-default-source delia_test_microphone
 EOF
@@ -38,4 +37,8 @@ fi
 cd "$repo/apps/windows"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/_prive/linux/target}"
 cargo test --locked -p delia-audio --test linux_server -- --ignored --test-threads=1
+# Ask libpulse to batch the microphone input longer than the last 50 ms
+# checked here. Stop must still drain audio the source has not delivered.
+PULSE_LATENCY_MSEC=150 cargo test --locked -p delia-audio --test linux_server \
+    stopping_during_a_tone_keeps_the_last_words_up_to_the_cutoff -- --ignored --exact
 cargo test --locked -p delia-audio --lib a_stalled_reader_keeps_the_backlog_on_the_timeline -- --ignored --test-threads=1

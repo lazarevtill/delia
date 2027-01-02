@@ -80,7 +80,7 @@ fn tone_start(samples: &[f32], hz: f32) -> Option<usize> {
 }
 
 fn distinct_sources(mic: &[f32], call: &[f32]) -> bool {
-    // Two separate paplay processes start in succession. Allow one 100 ms window between them.
+    // Both paths must receive the same onset within one 100 ms window.
     let input = tone_start(mic, 330.0);
     let output = tone_start(call, 660.0);
     input.zip(output).is_some_and(|(a, b)| a.abs_diff(b) <= 10)
@@ -124,20 +124,48 @@ fn source_check_rejects_swapped_duplicated_or_truncated_tracks() {
     assert!(!distinct_sources(&mic, &mixed));
 }
 
-fn play(device: &str, hz: f32, path: &std::path::Path) -> std::process::Child {
+fn prepare_tone(device: &str, hz: f32, path: &std::path::Path) -> std::process::Command {
     let samples = tone(hz);
     let mut wav = delia_audio::WavWriter::create(path).unwrap();
     wav.write(&samples).unwrap();
     wav.finish().unwrap();
-    std::process::Command::new("paplay")
+    let mut player = std::process::Command::new("paplay");
+    player
+        // The extra latency run varies the reader alone.
+        .env_remove("PULSE_LATENCY_MSEC")
         .arg("--device")
         .arg(device)
         .arg(path)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    player
+}
+
+// One playback clock gives the two independent recorders a known onset.
+// The remapped microphone hears the left channel alone. On the mono monitor
+// (left + right) / 2 cancels the microphone tone and leaves the system tone.
+fn play_pair() {
+    use std::io::Write as _;
+    let mut stereo = Vec::new();
+    for (mic, system) in tone(330.0).into_iter().zip(tone(660.0)) {
+        stereo.extend(mic.to_le_bytes());
+        stereo.extend((2.0 * system - mic).to_le_bytes());
+    }
+    let mut player = std::process::Command::new("pacat")
+        .args([
+            "--playback",
+            "--raw",
+            "--device=delia_test_output",
+            "--channels=2",
+            "--format=float32le",
+        ])
+        .arg(format!("--rate={}", delia_audio::SAMPLE_RATE))
+        .stdin(std::process::Stdio::piped())
         .spawn()
-        .unwrap()
+        .unwrap();
+    player.stdin.take().unwrap().write_all(&stereo).unwrap();
+    assert!(player.wait().unwrap().success());
 }
 
 // spec: recording R13 R15 R41
@@ -157,24 +185,20 @@ fn separate_microphone_and_sink_monitor_reach_the_shared_timeline() {
         Track::start(Source::Microphone, origin, &root.join("microphone.wav")).unwrap();
     let mut system = Track::start(Source::System, origin, &root.join("system.wav")).unwrap();
     assert!(microphone.status().connected && system.status().connected);
-    // A newly connected null sink can still be waiting for its first clock tick.
-    // Start the tones once both clocks are running, keeping the original capture origin.
+    // Give each stream time to start without resetting the capture origin.
+    let both_open = Instant::now();
     while !microphone.status().received || !system.status().received {
         assert!(
-            origin.elapsed() < Duration::from_secs(6),
-            "both sinks must deliver silence"
+            both_open.elapsed() < Duration::from_secs(6),
+            "both streams must deliver silence"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    let mut mic_tone = play("delia_test_input", 330.0, &root.join("mic-tone.wav"));
-    let mut system_tone = play("delia_test_output", 660.0, &root.join("system-tone.wav"));
-    assert!(mic_tone.wait().unwrap().success());
-    assert!(system_tone.wait().unwrap().success());
+    play_pair();
     std::thread::sleep(Duration::from_millis(1200));
     let end = origin.elapsed();
     let mic = microphone.stop_at(end);
     let call = system.stop_at(end);
-    drop((mic_tone, system_tone));
     assert!(mic.received && call.received);
     assert!(mic.peak_seen > 0.1 && call.peak_seen > 0.1);
     let mic = delia_audio::read_wav(&root.join("microphone.wav")).unwrap();
@@ -198,7 +222,9 @@ fn stopping_during_a_tone_keeps_the_last_words_up_to_the_cutoff() {
     let path = root.join("mic.wav");
     let origin = Instant::now();
     let mut mic = Track::start(Source::Microphone, origin, &path).unwrap();
-    let mut sound = play("delia_test_input", 330.0, &root.join("sound.wav"));
+    let mut sound = prepare_tone("delia_test_output", 330.0, &root.join("sound.wav"))
+        .spawn()
+        .unwrap();
     while mic.status().peak_seen < 0.1 && origin.elapsed() < Duration::from_secs(6) {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -223,6 +249,39 @@ fn stopping_during_a_tone_keeps_the_last_words_up_to_the_cutoff() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// spec: recording R13 R36. A suspended source may never send another packet.
+#[test]
+#[ignore = "private synthetic server: run apps/linux/scripts/check-audio.sh"]
+fn a_suspended_monitor_can_pause_at_the_shared_cutoff() {
+    let _host = isolated_host();
+    let root = std::env::temp_dir().join(format!("delia-virtual-pause-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("system.wav");
+    let origin = Instant::now();
+    let mut track = Track::start(Source::System, origin, &path).unwrap();
+    assert!(track.status().connected);
+    let suspend = |state: &str| {
+        assert!(
+            std::process::Command::new("pactl")
+                .args(["suspend-sink", "delia_test_output", state])
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    suspend("1");
+    let at = origin.elapsed();
+    let paused = track.pause_at(at);
+    let took = origin.elapsed().saturating_sub(at);
+    suspend("0");
+    assert!(paused);
+    assert!(took < Duration::from_millis(delia_audio::config().device_answer_ms));
+    track.stop_at(at);
+    let frames = (at.as_secs_f64() * f64::from(delia_audio::SAMPLE_RATE)).round() as usize;
+    assert_eq!(delia_audio::read_wav(&path).unwrap().len(), frames);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 // spec: recording R13 R15. The default AIFF channel layout cannot describe a 7.1 monitor.
 #[test]
 #[ignore = "private synthetic server: run apps/linux/scripts/check-audio.sh"]
@@ -241,7 +300,9 @@ fn a_surround_monitor_keeps_its_sound_in_the_mono_track() {
     let origin = Instant::now();
     let mut track = Track::start_on(Source::System, origin, &path, Some(device)).unwrap();
     assert!(track.status().connected);
-    let mut sound = play("delia_test_surround", 660.0, &root.join("sound.wav"));
+    let mut sound = prepare_tone("delia_test_surround", 660.0, &root.join("sound.wav"))
+        .spawn()
+        .unwrap();
     assert!(sound.wait().unwrap().success());
     std::thread::sleep(Duration::from_millis(150));
     track.stop_at(origin.elapsed());

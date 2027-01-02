@@ -437,11 +437,15 @@ impl Track {
     }
 
     /// Note R29: closes the device at a Pause or at Stop; one that failed and was not reopened yet lost sound until then.
-    fn close(&mut self) {
+    fn close(&mut self, _at: Duration) {
         if self.capture.is_some() && self.failed() {
             self.away = Some(self.last_heard());
         }
         self.failed_at = None;
+        #[cfg(target_os = "linux")]
+        if let Some(input) = &self.capture {
+            input.set_cutoff(_at);
+        }
         self.capture = None;
         self.connected = false;
     }
@@ -635,7 +639,7 @@ impl Track {
         }
         self.paused = true;
         self.pauses.push((at, Duration::MAX));
-        self.close();
+        self.close(at);
         if let Some(writer) = &self.writer {
             // Queued after everything the closed capture delivered, as Stop's marker is; then the writer parks.
             queue(&self.ring, writer, |ring| ring.end(at));
@@ -690,7 +694,7 @@ impl Track {
     /// Closes the device, waits for the queue to drain, pads the WAV to `at` on the recording's timeline and finishes
     /// it. Calling it again only reports.
     pub fn stop_at(&mut self, at: Duration) -> TrackStatus {
-        self.close();
+        self.close(at);
         self.back(at);
         if let Some(writer) = self.writer.take() {
             // R13: the end marker ends the WAV exactly at the stop time (`Channel::end_at`). Queued after everything

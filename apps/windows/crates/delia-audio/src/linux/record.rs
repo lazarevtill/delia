@@ -19,6 +19,7 @@ use std::cell::Cell;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 fn cause(error: pulse::error::PAErr) -> OpenError {
@@ -46,7 +47,7 @@ pub(crate) fn run(
     source: Source,
     device: cpal::Device,
     origin: Instant,
-    stop: UnixStream,
+    (stop, cutoff): (UnixStream, Arc<OnceLock<Duration>>),
     mut opened: impl FnMut() -> bool,
     sink: impl FnMut(&[f32], Duration),
     interrupted: impl Fn(),
@@ -90,6 +91,7 @@ pub(crate) fn run(
         source,
         bytes_per_second: spec.bytes_per_second() as f64,
         next: None,
+        delay: DeviceDelay::default(),
     };
     while !stopped.get() {
         match context.get_state() {
@@ -131,7 +133,7 @@ pub(crate) fn run(
                         timeline.drain(
                             &mut mainloop,
                             input,
-                            Some(&stopped),
+                            Wake::Data(&stopped),
                             &mut packets,
                             &interrupted,
                         )?;
@@ -149,10 +151,16 @@ pub(crate) fn run(
     }
     drop(wake);
     if let Some(mut stream) = stream {
-        // The stop socket and the server may have woken us together. Drain the unread
-        // samples once. The writer trims everything beyond the caller's earlier cutoff.
+        // The socket can wake before the server sends the last pre-stop samples.
+        // The writer trims the final packet at the shared cutoff.
         if ready && stream.get_state() == State::Ready {
-            timeline.drain(&mut mainloop, &mut stream, None, &mut packets, &interrupted)?;
+            timeline.drain(
+                &mut mainloop,
+                &mut stream,
+                Wake::End(cutoff.get().copied()),
+                &mut packets,
+                &interrupted,
+            )?;
         }
         let _ = stream.disconnect();
     }
@@ -160,47 +168,321 @@ pub(crate) fn run(
     Ok(())
 }
 
+enum Wake<'a> {
+    Data(&'a Cell<bool>),
+    End(Option<Duration>),
+}
+
 struct Timeline {
     origin: Instant,
     source: Source,
     bytes_per_second: f64,
     next: Option<Duration>,
+    delay: DeviceDelay,
+}
+
+#[derive(Default)]
+struct DeviceDelay {
+    before: Duration,
+    monitor: Duration,
+}
+
+impl DeviceDelay {
+    fn start(&self, received: Duration, queued: Duration) -> Duration {
+        // A monitor may deliver sound before the device plays it. Apply
+        // its offset even when the local queue is shorter than that delay.
+        received
+            .saturating_add(self.monitor)
+            .saturating_sub(queued.saturating_add(self.before))
+    }
+}
+
+/// PulseAudio's input latency includes samples still at the source. A sink monitor
+/// sees the signal before playback, so its sink latency counts in the other direction.
+/// Reject invalid component readings without capping a real queue after a long stall.
+fn device_delay(
+    source: Duration,
+    sink: Duration,
+    transport: Duration,
+    limit: Duration,
+) -> Option<DeviceDelay> {
+    if source > limit || sink > limit || transport > limit {
+        return None;
+    }
+    Some(DeviceDelay {
+        before: source.checked_add(transport)?,
+        monitor: sink,
+    })
+}
+
+// spec: recording R13 R15. The source can still hold several fragments when the
+// local stream and the server's byte indices show just one.
+#[test]
+fn snapshot_includes_source_transport_and_monitor_delay() {
+    let snapshot_start = |received, queued, source, sink, transport, limit| {
+        device_delay(source, sink, transport, limit).map(|d| d.start(received, queued))
+    };
+    let us = Duration::from_micros;
+    let limit = Duration::from_millis(config().max_capture_latency_ms);
+    let zero = Duration::ZERO;
+    assert_eq!(
+        snapshot_start(us(2_200_000), us(10_000), us(68_000), zero, us(50), limit),
+        Some(us(2_121_950)),
+    );
+    // A sink delay on a monitor can make input latency negative.
+    assert_eq!(
+        snapshot_start(
+            us(80_000),
+            us(30_000),
+            us(8_000),
+            us(12_000),
+            us(500),
+            limit
+        ),
+        Some(us(53_500))
+    );
+    assert_eq!(
+        snapshot_start(us(80_000), us(10_000), zero, us(11_000), zero, limit),
+        Some(us(81_000))
+    );
+    assert_eq!(
+        snapshot_start(us(10), us(10_000), zero, zero, zero, limit),
+        Some(zero)
+    );
+    // An invalid device measurement is distinct from a real backlog after a long stall.
+    for (source, sink, transport) in [
+        (us(u64::MAX), zero, zero),
+        (zero, limit + us(1), zero),
+        (zero, zero, limit + us(1)),
+    ] {
+        assert_eq!(
+            snapshot_start(us(90_000), us(10_000), source, sink, transport, limit),
+            None
+        );
+    }
+    assert_eq!(
+        snapshot_start(limit * 3, limit * 2, zero, zero, zero, limit),
+        Some(limit)
+    );
+}
+
+// spec: recording R13 R15. The device's own latency applies even when a
+// fragment arrives on time. The clock at the end of a timeout is not its arrival.
+#[test]
+fn snapshot_survives_a_partial_drain_and_the_next_fragment() {
+    let ms = Duration::from_millis;
+    let mut time = Timeline {
+        origin: Instant::now(),
+        source: Source::Microphone,
+        bytes_per_second: 1000.0,
+        next: None,
+        delay: DeviceDelay::default(),
+    };
+    for (source, sink) in [(0, 0), (68, 0), (150, 0), (68, 46), (4, 8)] {
+        time.next = None;
+        let received = ms(2000 + source - sink);
+        assert!(time.needs_snapshot(received, ms(10)));
+        time.delay = device_delay(ms(source), ms(sink), Duration::ZERO, ms(1000)).unwrap();
+        // A reply valid for 10 bytes, only 5 delivered when the timer fires.
+        let first = time.delay.start(received, ms(10));
+        let partial = ready_at_stop((10, first), 5, true);
+        assert!(ready_at_stop((10, first), 5, false).is_none());
+        assert_eq!(
+            time.batch_start(partial, received + ms(100), ms(5)),
+            ms(1990)
+        );
+        time.next = Some(ms(2000));
+        let wake = received + ms(10);
+        assert!(!time.needs_snapshot(wake, ms(10)));
+        assert_eq!(time.batch_start(None, wake, ms(10)), ms(2000));
+        assert!(time.needs_snapshot(wake + ms(200), ms(10)));
+        assert!(time.needs_snapshot(wake - ms(150), ms(10)));
+    }
+}
+
+// spec: recording R13 R15. A late source can catch up in small deliveries.
+// Re-anchoring to every wake loses several fragments without any single jump.
+#[test]
+fn snapshot_followed_by_a_burst_keeps_the_sample_clock() {
+    let ms = Duration::from_millis;
+    let mut time = Timeline {
+        origin: Instant::now(),
+        source: Source::Microphone,
+        bytes_per_second: 1000.0,
+        next: Some(ms(735)),
+        delay: device_delay(ms(48), ms(0), ms(0), ms(1000)).unwrap(),
+    };
+    let mut probes = 0;
+    for (i, now) in [787, 788, 789, 792, 793].into_iter().enumerate() {
+        let expected = ms(735 + 10 * i as u64);
+        let snapshot = if time.needs_snapshot(ms(now), ms(10)) {
+            probes += 1;
+            time.delay = device_delay(ms(now) - expected - ms(10), ms(0), ms(0), ms(1000)).unwrap();
+            Some(expected)
+        } else {
+            None
+        };
+        let start = time.batch_start(snapshot, ms(now), ms(10));
+        time.next = Some(start + ms(10));
+    }
+    assert_eq!(time.next, Some(ms(785)));
+    assert!(probes > 0 && probes < 5);
+    // A real input interruption still advances the timeline.
+    assert_eq!(time.batch_start(Some(ms(950)), ms(960), ms(10)), ms(950));
+}
+
+// spec: recording R13 R15. A monitor can deliver samples ahead of playback.
+// They must remain contiguous when the queue grows beyond the sink latency.
+#[test]
+fn snapshot_survives_a_queue_longer_than_the_output_delay() {
+    let ms = Duration::from_millis;
+    let delay = device_delay(ms(0), ms(100), ms(0), ms(1000)).unwrap();
+    let end = delay.start(ms(2000), ms(10)) + ms(10);
+    assert_eq!(delay.start(ms(2200), ms(200)), end);
+    assert_eq!(delay.start(ms(2210), ms(10)), end + ms(200));
+}
+
+// spec: recording R13. Without a valid reply the small part of a delayed
+// batch already on the socket cannot tell us how much is still behind it.
+#[test]
+fn snapshot_timeout_cannot_move_the_last_samples_past_stop() {
+    let ms = Duration::from_millis;
+    let mut time = Timeline {
+        origin: Instant::now(),
+        source: Source::Microphone,
+        bytes_per_second: 1000.0,
+        next: Some(ms(735)),
+        delay: DeviceDelay::default(),
+    };
+    assert_eq!(time.batch_start(None, ms(1000), ms(10)), ms(735));
+    assert_eq!(time.batch_start(None, ms(1000), ms(0)), ms(735));
+    time.next = None;
+    assert_eq!(time.batch_start(None, ms(1000), ms(10)), ms(990));
+}
+
+// spec: recording R13 R15. Two timings taken without discarding a single
+// byte must describe the same first sample, even if the queue has grown.
+#[test]
+fn snapshot_confirms_discontinuities_before_dropping_audio() {
+    let ms = Duration::from_millis;
+    let mut time = Timeline {
+        origin: Instant::now(),
+        source: Source::System,
+        bytes_per_second: 1000.0,
+        next: Some(ms(3809)),
+        delay: DeviceDelay::default(),
+    };
+    let mut check = |first: u64, second: Option<u64>| {
+        let mut samples = [Some(ms(first)), second.map(ms)].into_iter();
+        let snapshot = time
+            .confirmed_snapshot(|_| Ok(samples.next().unwrap()))
+            .unwrap();
+        (time.batch_start(snapshot, ms(3991), ms(10)), samples.len())
+    };
+    assert_eq!(check(3893, Some(3809)), (ms(3809), 0));
+    assert_eq!(check(3725, Some(3809)), (ms(3809), 0));
+    assert_eq!(check(3808, None), (ms(3809), 1));
+    assert_eq!(check(3893, None), (ms(3809), 0));
+    assert_eq!(check(3893, Some(3892)), (ms(3892), 0));
+    assert_eq!(check(3725, Some(3724)), (ms(3724), 0));
+}
+
+// Stop waits for the bytes described by the reply. If the timer also fired,
+// the first byte in the available prefix is still the first byte in that reply.
+fn ready_at_stop(
+    (bytes, first): (usize, Duration),
+    readable: usize,
+    expired: bool,
+) -> Option<Duration> {
+    (expired || readable >= bytes).then_some(first)
 }
 
 impl Timeline {
+    fn needs_snapshot(&self, now: Duration, queued: Duration) -> bool {
+        let tolerance = Duration::from_millis(config().align_tolerance_ms);
+        queued > tolerance
+            || self
+                .next
+                .is_none_or(|end| self.delay.start(now, queued).abs_diff(end) > tolerance)
+    }
+
+    fn batch_start(
+        &self,
+        snapshot: Option<Duration>,
+        wake: Duration,
+        queued: Duration,
+    ) -> Duration {
+        let Some(observed) = snapshot else {
+            // A timeout cannot tell us about a gap. If delivery is late,
+            // the local queue alone can omit most of the server's backlog.
+            return self.next.unwrap_or_else(|| self.delay.start(wake, queued));
+        };
+        // Let the sample count carry the clock through jitter, as the writer
+        // does. A series of short wakes can otherwise hide a large change in
+        // source latency: each arrival differs little from the one before.
+        let tolerance = Duration::from_millis(config().align_tolerance_ms);
+        self.next
+            .filter(|end| end.abs_diff(observed) <= tolerance)
+            .unwrap_or(observed)
+    }
+
     fn duration(&self, bytes: usize) -> Duration {
         Duration::from_secs_f64(bytes as f64 / self.bytes_per_second)
+    }
+
+    fn confirmed_snapshot(
+        &mut self,
+        mut sample: impl FnMut(&mut Self) -> Result<Option<Duration>, OpenError>,
+    ) -> Result<Option<Duration>, OpenError> {
+        let first = sample(self)?;
+        let tolerance = Duration::from_millis(config().align_tolerance_ms);
+        // The server can be preempted between reading its indices and
+        // stamping its reply. Only a discontinuity warrants another query,
+        // with the read index unchanged and the original deadline still set.
+        if let (Some(at), Some(next)) = (first, self.next)
+            && at.abs_diff(next) > tolerance
+        {
+            return Ok(sample(self)?.filter(|other| other.abs_diff(at) <= tolerance));
+        }
+        Ok(first)
     }
 
     /// Most deliveries fit in a fragment. After a stall the server can still hold
     /// several batches behind the socket. The difference between its write index and
     /// our read index counts all of them, unlike the bytes currently readable here.
     fn backlog(
-        &self,
+        &mut self,
         mainloop: &mut Mainloop,
         input: &mut Stream,
         stop: Option<&Cell<bool>>,
+        expired: &Cell<bool>,
     ) -> Result<Option<Duration>, OpenError> {
-        let expired = Rc::new(Cell::new(false));
-        let alarm = expired.clone();
         let limit = Duration::from_millis(config().max_capture_latency_ms);
-        let _timer = mainloop
-            .new_timer_event_rt(
-                MonotonicTs::now() + limit,
-                Box::new(move |_| alarm.set(true)),
-            )
-            .ok_or(OpenError::Server)?;
         let start = self.origin.elapsed();
-        let mut op = input.update_timing_info(None);
+        // Timestamp inside the callback. The main loop can be preempted between
+        // processing the reply and returning control to the device thread.
+        let received = Rc::new(Cell::new(None));
+        let stamp = received.clone();
+        let origin = self.origin;
+        let mut op = input.update_timing_info(Some(Box::new(move |valid| {
+            if valid {
+                stamp.set(Some(origin.elapsed()));
+            }
+        })));
         let mut pending = None;
         loop {
-            if expired.get() || stop.is_some_and(Cell::get) {
+            if stop.is_some_and(Cell::get)
+                || (expired.get() && op.get_state() == OperationState::Running)
+            {
                 if op.get_state() == OperationState::Running {
                     op.cancel();
                 }
                 return Ok(None);
             }
             if op.get_state() != OperationState::Running && pending.is_none() {
+                let Some(at) = received.get() else {
+                    return Ok(None);
+                };
                 let Some(info) = input.get_timing_info().filter(|i| {
                     op.get_state() == OperationState::Done
                         && i.write_index_corrupt == 0
@@ -218,14 +500,32 @@ impl Timeline {
                 if self.duration(bytes) > start + limit {
                     return Ok(None);
                 }
-                pending = Some(bytes);
+                let queued = self.duration(bytes);
+                // The timing reply describes this snapshot. Do not charge the time spent
+                // waiting for local delivery of the rest of the snapshot at Stop.
+                if let Some(delay) = device_delay(
+                    Duration::from_micros(info.source_usec.0),
+                    Duration::from_micros(info.sink_usec.0),
+                    Duration::from_micros(info.transport_usec.0),
+                    limit,
+                ) {
+                    self.delay = delay;
+                }
+                let first = self.delay.start(at, queued);
+                pending = Some((bytes, first));
             }
-            // During normal capture the next wake delivers the rest. At stop no more
-            // wakes will be handled, so wait for this snapshot, bounded by the same timer.
-            if let Some(bytes) = pending
-                && (stop.is_some() || input.readable_size().ok_or(OpenError::Server)? >= bytes)
-            {
-                return Ok(Some(start.saturating_sub(self.duration(bytes))));
+            if let Some(batch) = pending {
+                // During capture the next wake will deliver the rest.
+                if stop.is_some() {
+                    return Ok(Some(batch.1));
+                }
+                if let Some(first) = ready_at_stop(
+                    batch,
+                    input.readable_size().ok_or(OpenError::Server)?,
+                    expired.get(),
+                ) {
+                    return Ok(Some(first));
+                }
             }
             if !matches!(mainloop.iterate(true), IterateResult::Success(_))
                 || input.get_state() != State::Ready
@@ -239,30 +539,93 @@ impl Timeline {
         &mut self,
         mainloop: &mut Mainloop,
         input: &mut Stream,
-        stop: Option<&Cell<bool>>,
+        wake: Wake<'_>,
         packets: &mut Packets<impl FnMut(&[f32], Duration)>,
         interrupted: &impl Fn(),
     ) -> Result<(), OpenError> {
-        let tolerance = Duration::from_millis(config().align_tolerance_ms);
         let queued = self.duration(input.readable_size().ok_or(OpenError::Server)?);
         let now = self.origin.elapsed();
-        let late = self
-            .next
-            .is_some_and(|end| now.saturating_sub(queued) > end + tolerance);
-        let snapshot = if stop.is_none() || late || queued > tolerance {
-            self.backlog(mainloop, input, stop)?
-        } else {
-            None
+        let (stop, cutoff) = match wake {
+            Wake::Data(flag) => (Some(flag), None),
+            Wake::End(at) => (None, at.map(|end| end.min(now))),
         };
+        // One timer covers the timing request, its pending bytes, and any
+        // samples still at the source. Ordinary fragments need no timer.
+        let mut timer = None;
+        let mut snapshot = None;
+        if stop.is_none() || self.needs_snapshot(now, queued) {
+            let expired = Rc::new(Cell::new(false));
+            let alarm = expired.clone();
+            let limit = Duration::from_millis(config().max_capture_latency_ms);
+            let event = mainloop
+                .new_timer_event_rt(
+                    MonotonicTs::now() + limit,
+                    Box::new(move |_| alarm.set(true)),
+                )
+                .ok_or(OpenError::Server)?;
+            snapshot = self.confirmed_snapshot(|this| {
+                if expired.get() || stop.is_some_and(Cell::get) {
+                    return Ok(None);
+                }
+                this.backlog(mainloop, input, stop, &expired)
+            })?;
+            timer = Some((event, expired));
+        }
         if stop.is_some_and(Cell::get) {
             return Ok(());
         }
         let size = input.readable_size().ok_or(OpenError::Server)?;
-        if size == 0 {
-            return Ok(());
+        // Stop can be the first wake. Never charge the timing wait to a
+        // batch that was already readable when the request started.
+        let start = self.batch_start(
+            snapshot,
+            now,
+            if queued.is_zero() {
+                self.duration(size)
+            } else {
+                queued
+            },
+        );
+        if size != 0 {
+            self.consume(input, size, start, packets, interrupted)?;
         }
-        let start =
-            snapshot.unwrap_or_else(|| self.origin.elapsed().saturating_sub(self.duration(size)));
+        if let (Some(cutoff), Some((_timer, expired))) = (cutoff, timer) {
+            // A source with high latency can have a partial fragment that
+            // its write index has not counted yet. Sleep until it arrives,
+            // never waiting past the same deadline or on a suspended device.
+            while self.next.unwrap_or(start) < cutoff
+                && !expired.get()
+                && !input.is_suspended().map_err(|_| OpenError::Server)?
+            {
+                if !matches!(mainloop.iterate(true), IterateResult::Success(_))
+                    || input.get_state() != State::Ready
+                {
+                    return Err(OpenError::Server);
+                }
+                let size = input.readable_size().ok_or(OpenError::Server)?;
+                if size > 0 {
+                    self.consume(
+                        input,
+                        size,
+                        self.next.unwrap_or(start),
+                        packets,
+                        interrupted,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn consume(
+        &mut self,
+        input: &mut Stream,
+        size: usize,
+        start: Duration,
+        packets: &mut Packets<impl FnMut(&[f32], Duration)>,
+        interrupted: &impl Fn(),
+    ) -> Result<(), OpenError> {
+        let tolerance = Duration::from_millis(config().align_tolerance_ms);
         if self.source == Source::Microphone && self.next.is_some_and(|end| start > end + tolerance)
         {
             interrupted();

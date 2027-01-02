@@ -92,6 +92,8 @@ pub(crate) struct Capture {
     stop: Option<mpsc::Sender<()>>,
     #[cfg(target_os = "linux")]
     stop: Option<std::os::unix::net::UnixStream>,
+    #[cfg(target_os = "linux")]
+    cutoff: Arc<std::sync::OnceLock<Duration>>,
     thread: Option<JoinHandle<()>>,
     /// The error that ended the stream.
     error: Arc<Mutex<Option<OpenError>>>,
@@ -122,6 +124,10 @@ impl Capture {
         #[cfg(target_os = "linux")]
         let (stop_tx, stop_rx) =
             std::os::unix::net::UnixStream::pair().map_err(|e| OpenError::Device(e.to_string()))?;
+        #[cfg(target_os = "linux")]
+        let cutoff = Arc::new(std::sync::OnceLock::new());
+        #[cfg(target_os = "linux")]
+        let end = cutoff.clone();
         let thread = std::thread::Builder::new()
             .name("delia-audio".into())
             .spawn(move || {
@@ -133,7 +139,7 @@ impl Capture {
                         source,
                         device,
                         origin,
-                        stop_rx,
+                        (stop_rx, end),
                         opened,
                         sink,
                         interrupted,
@@ -181,6 +187,8 @@ impl Capture {
         match ready_rx.recv_timeout(Duration::from_millis(answer)) {
             Ok(Ok(())) => Ok(Capture {
                 stop: Some(stop_tx),
+                #[cfg(target_os = "linux")]
+                cutoff,
                 thread: Some(thread),
                 error,
                 id,
@@ -200,11 +208,20 @@ impl Capture {
     pub(crate) fn recording(id: &str) -> Capture {
         Capture {
             stop: None,
+            #[cfg(target_os = "linux")]
+            cutoff: Arc::default(),
             thread: None,
             error: Arc::default(),
             id: Some(id.into()),
             name: id.into(),
         }
+    }
+
+    /// A pause or stop has a shared cutoff taken before either track closes.
+    /// A device change or a probe ending has no such cutoff.
+    #[cfg(target_os = "linux")]
+    pub fn set_cutoff(&self, at: Duration) {
+        let _ = self.cutoff.set(at);
     }
 
     pub fn stop(&mut self) {
