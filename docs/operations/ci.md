@@ -27,6 +27,8 @@ The native x86_64/ARM64 jobs install desktop development libraries and the pinne
 
 ### Windows
 
+Run the Windows workflow with its default settings for the desktop checks below. Select **Check the public speech corpus decoder only** when validating a change to the [meeting recipe](../development/hardware-tests.md#meeting-corpus-and-reference-comparison). That separate run checks the FFmpeg archive before extracting its executable, fetches the five pinned public audio sources and compares 55 WAV hashes. It does not run the app or upload audio. A decoder check alone does not validate the desktop build.
+
 Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, with rustfmt and clippy, from `apps/windows/rust-toolchain.toml` through rustup, which the runner has. Python is the one the `windows-latest` image has; the workflow does not install or pin it. Then, in `apps/windows`:
 
 1. Restore this month's Rust build cache (below).

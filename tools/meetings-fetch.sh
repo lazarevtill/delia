@@ -49,7 +49,9 @@ p = argparse.ArgumentParser(description='Rebuild the pinned Delia meeting speech
 p.add_argument('--output', type=Path, default=ROOT / RECIPE["defaultOutput"])
 p.add_argument('--cache', type=Path, default=ROOT / RECIPE['defaultCache'])
 p.add_argument('--refresh', action='store_true', help='Download sources again even if the cache matches.')
-p.add_argument('--verify-only', action='store_true', help='Verify all WAVs, references and manifest without downloading.')
+mode = p.add_mutually_exclusive_group()
+mode.add_argument('--check-decoder', action='store_true', help='Check only the compressed public audio against this platform’s WAV hashes without writing the set.')
+mode.add_argument('--verify-only', action='store_true', help='Verify all WAVs, references and manifest without downloading.')
 args = p.parse_args(sys.argv[2:])
 out, cache = args.output.resolve(), args.cache.resolve()
 items = RECIPE['items']
@@ -120,8 +122,11 @@ if not shutil.which('ffmpeg'):
     sys.exit(f"ffmpeg is required (reference build on {PLATFORM}: {DECODE['ffmpegBuild']}). Install: {DECODE['install']}")
 version = subprocess.check_output(['ffmpeg', '-version'], text=True).splitlines()[0]
 print(version, flush=True)
+if not re.match(r"^ffmpeg version " + re.escape(RECIPE["ffmpegVersion"]) + r"(?:-essentials_build-www\.gyan\.dev)?(?: |$)", version):
+    sys.exit(f"This recipe requires FFmpeg {RECIPE['ffmpegVersion']} ({DECODE['ffmpegBuild']})")
 print(f"Reference conversion on {PLATFORM}: {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}; exact output checksums are mandatory.", flush=True)
-out.mkdir(parents=True, exist_ok=True)
+if not args.check_decoder:
+    out.mkdir(parents=True, exist_ok=True)
 cache.mkdir(parents=True, exist_ok=True)
 
 
@@ -164,8 +169,54 @@ def fetch(s):
             time.sleep(attempt + 1)
     raise AssertionError('unreachable')
 
+audio_ids = list(dict.fromkeys(x['audioSource'] for x in items if x['kind'] != 'ami'))
+sources = [s for s in RECIPE['sources'] if not args.check_decoder or s['id'] in audio_ids]
 with concurrent.futures.ThreadPoolExecutor(max_workers=RECIPE['download']['workers']) as pool:
-    paths = dict(pool.map(fetch, RECIPE['sources']))
+    paths = dict(pool.map(fetch, sources))
+
+# Decode each original recording once; preserve every sample between its cut points.
+decoded = {}
+for source_id in audio_ids:
+    relevant = [x for x in items if x['audioSource'] == source_id]
+    limit = math.ceil(max(x['manifest']['endSeconds'] for x in relevant) + RECIPE['decodePaddingSeconds'])
+    target = paths[source_id].parent / 'rebuild-decoded.pcm'
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', *DECODE['ffmpegArgs'], '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
+    decoded[source_id] = target
+    print('Decoded: ' + source_id, flush=True)
+
+
+def wav_data(spec):
+    m = spec['manifest']
+    nframes = round(m['endSeconds'] * 16000) - round(m['startSeconds'] * 16000)
+    pcm_path = paths[spec['audioSource']] if spec['kind'] == 'ami' else decoded[spec['audioSource']]
+    offset = 0 if spec['kind'] == 'ami' else round(m['startSeconds'] * 16000) * 2
+    with pcm_path.open('rb') as f:
+        f.seek(offset)
+        pcm = f.read(nframes * 2)
+    assert len(pcm) == nframes * 2, m['id']
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as w:
+        w.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        w.writeframes(pcm)
+    return buffer.getvalue()
+
+
+if args.check_decoder:
+    checked = 0
+    changed = 0
+    for spec in items:
+        if spec['kind'] == 'ami':
+            continue
+        actual = hashlib.sha256(wav_data(spec)).hexdigest()
+        checked += 1
+        if actual != wav_sha256(spec):
+            print(spec['manifest']['id'], actual, flush=True)
+            changed += 1
+    if changed or not checked:
+        sys.exit(f"Decoder verification failed: {changed} different, {checked} checked")
+    print(f"Verified {checked} decoded WAV hashes.")
+    sys.exit(0)
+
 
 # Load only the selected source records. Source content is data, never executed.
 ru_ids = {x['recordId'] for x in items if x['kind'] == 'kremlin'}
@@ -231,17 +282,6 @@ def text_for(spec):
     assert word_count(text) == m['words'], m['id']
     return (text + '\n').encode('utf-8')
 
-# Decode each original recording once; preserve every sample between its cut points.
-decoded = {}
-for source_id in dict.fromkeys(x['audioSource'] for x in items if x['kind'] != 'ami'):
-    relevant = [x for x in items if x['audioSource'] == source_id]
-    limit = math.ceil(max(x['manifest']['endSeconds'] for x in relevant) + RECIPE['decodePaddingSeconds'])
-    target = paths[source_id].parent / 'rebuild-decoded.pcm'
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', *DECODE['ffmpegArgs'], '-i', str(paths[source_id]), '-t', str(limit), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 's16le', '-y', str(target)], check=True)
-    decoded[source_id] = target
-    print('Decoded: ' + source_id, flush=True)
-
-
 def put_checked(path, data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
         raise RuntimeError(f"Output hash differs: {path.name}; the reference on {PLATFORM} is {DECODE['ffmpegBuild']}, arguments {DECODE['ffmpegArgs']}")
@@ -251,18 +291,7 @@ def put_checked(path, data, expected):
 
 for spec in items:
     m = spec['manifest']
-    nframes = round(m['endSeconds'] * 16000) - round(m['startSeconds'] * 16000)
-    pcm_path = paths[spec['audioSource']] if spec['kind'] == 'ami' else decoded[spec['audioSource']]
-    offset = 0 if spec['kind'] == 'ami' else round(m['startSeconds'] * 16000) * 2
-    with pcm_path.open('rb') as f:
-        f.seek(offset)
-        pcm = f.read(nframes * 2)
-    assert len(pcm) == nframes * 2, m['id']
-    buffer = io.BytesIO()
-    with wave.open(buffer, 'wb') as w:
-        w.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
-        w.writeframes(pcm)
-    put_checked(out / (m['id'] + '.wav'), buffer.getvalue(), wav_sha256(spec))
+    put_checked(out / (m['id'] + '.wav'), wav_data(spec), wav_sha256(spec))
     put_checked(out / (m['id'] + '.txt'), text_for(spec), spec['textSha256'])
 annotations.close()
 

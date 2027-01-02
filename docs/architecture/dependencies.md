@@ -131,7 +131,7 @@ The complete dependency closure is locked with wheel SHA-256 values in `shared/c
 
 | Name | Recipe version | Why | Checked |
 |---|---|---|---|
-| FFmpeg | 9.0.2 | Decodes the pinned public corpus inputs to mono 16 kHz PCM16 for `tools/meetings-fetch.sh`. The version and each platform's build and arguments are recorded in `shared/config/meetings.json`; every rebuilt WAV must match its platform's exact SHA-256. [Upstream](https://ffmpeg.org/download.html) lists 9.0.2, released 2026-09-18, as the latest stable release; it meets the 14-day rule, and `n9.0.2` was still the newest release tag on 2026-11-06. On the Mac it comes from Homebrew. On Windows it is gyan.dev's `ffmpeg-9.0.2-essentials_build.zip` from the GyanD/codexffmpeg GitHub release 9.0.2, published 2026-09-20: 114,768,076 bytes, SHA-256 `60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba`, the digest GitHub publishes. The tool reports the local converter version and rejects differing output bytes. | 2026-11-06 |
+| FFmpeg | 9.1 | Decodes the public corpus for `tools/meetings-fetch.sh`. [Upstream](https://ffmpeg.org/download.html) and [GyanD](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) released 9.1 on 2026-11-20. Checked the [Homebrew](https://formulae.brew.sh/formula/ffmpeg) Apple Silicon build and the Windows x86-64 essentials ZIP (119,467,219 bytes, SHA-256 `b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd`). `shared/config/meetings.json` pins the arguments and each platform's decoded WAV hashes. This converter is a research tool. Linux audio import uses the distribution package. | 2027-01-02 |
 
 ## Local model trials
 

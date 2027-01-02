@@ -4,6 +4,12 @@ name: Windows
 # (docs/operations/ci.md).
 on:
   workflow_dispatch:
+    inputs:
+      check_meeting_decoder:
+        description: Check the public speech corpus decoder only
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +24,36 @@ env:
   SHERPA_ONNX_ARCHIVE_SHA256: e20324f24f74efd6977b7b17bd21f0304e019c49f57f03fc81b40302c29a2be3
 
 jobs:
+  meeting-decoder:
+    if: inputs.check_meeting_decoder
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the pinned FFmpeg build and all compressed public meeting excerpts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$(mktemp -d)"
+          python -I - "$bin" <<'PY'
+          import hashlib, json, pathlib, shutil, sys, urllib.request, zipfile
+          recipe = json.loads(pathlib.Path("shared/config/meetings.json").read_text(encoding="utf-8"))
+          pin = recipe["platformDecodes"]["windows-x86_64"]["archive"]
+          folder = pathlib.Path(sys.argv[1])
+          archive = folder / "decoder.zip"
+          with urllib.request.urlopen(pin["url"], timeout=120) as src, archive.open("xb") as dest:
+              shutil.copyfileobj(src, dest)
+          if archive.stat().st_size != pin["bytes"] or hashlib.sha256(archive.read_bytes()).hexdigest() != pin["sha256"]:
+              raise SystemExit("FFmpeg archive differs from the pinned release")
+          with zipfile.ZipFile(archive) as package, package.open(pin["program"]) as src, (folder / "ffmpeg.exe").open("xb") as dest:
+              shutil.copyfileobj(src, dest)
+          PY
+          PATH="$bin:$PATH" bash tools/meetings-fetch.sh --check-decoder
+
   windows:
+    if: ${{ !inputs.check_meeting_decoder }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

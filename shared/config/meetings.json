@@ -1,20 +1,26 @@
 {
   "formatVersion": 1,
   "created": "2026-11-04",
-  "ffmpegVersion": "9.0.2",
+  "ffmpegVersion": "9.1",
   "platformDecodes": {
     "macos-arm64": {
-      "ffmpegBuild": "FFmpeg 9.0.2 for Apple Silicon (Homebrew)",
+      "ffmpegBuild": "FFmpeg 9.1 for Apple Silicon (Homebrew)",
       "ffmpegArgs": [],
       "install": "brew install ffmpeg"
     },
     "windows-x86_64": {
-      "ffmpegBuild": "ffmpeg version 9.0.2-essentials_build-www.gyan.dev",
+      "ffmpegBuild": "ffmpeg version 9.1-essentials_build-www.gyan.dev",
       "ffmpegArgs": [
         "-cpuflags",
         "0"
       ],
-      "install": "download https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip (114768076 bytes, SHA-256 60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba), check it, unpack it and put its bin folder first on PATH",
+      "install": "use the checked archive below and put its bin folder first on PATH",
+      "archive": {
+        "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+        "bytes": 119467219,
+        "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+        "program": "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"
+      },
       "wavSha256": {
         "es-ep-20100209-01": "5c429fb110b5375faacf7195a423433a51c05e75d322c5cccf4b132affb2d734",
         "es-ep-20100209-02": "b016c8d87b87ee7d51e09fdcba3956fcc1f9deb57ffd19889c7c4d24f5ce45d9",
@@ -247,7 +253,7 @@
       "speakerIds": [
         "28362"
       ],
-      "wavSha256": "91da168367a3bb90b92404bd8f525d26ff7bc173e44b4b96ed297b41428beaa7",
+      "wavSha256": "3dff7f4ffb4fe65020554d92342d4f55294fbdcdd6c1b312229e03ff7a6080e6",
       "textSha256": "83547d6a064538790fb1a6864e284ba4c632d64807faca2bf8d3bec36e4368a9"
     },
     {
@@ -275,7 +281,7 @@
       "speakerIds": [
         "28362"
       ],
-      "wavSha256": "6d02f3c6d601157c79557d65de2ad7ac82eb446cb9742e978aaf3105e96277b8",
+      "wavSha256": "6c1e4e36a9773659dfeeacca67925ce4f13fb55bc2b8b302c964d6314139ff3d",
       "textSha256": "305c8e0a238272e37e2dde8876261fcd45e4c7d8f29adee3a4a6180ec688b3ba"
     },
     {
@@ -304,7 +310,7 @@
       "speakerIds": [
         "28362"
       ],
-      "wavSha256": "87ee8adbd2644d8562b401735ab645a6fe4a118237c7e88f06de64dbecb75f2a",
+      "wavSha256": "24f648a45c4fef7e1ba9eba065b5d252c8a11927c06d4a2a94a2da7b6149d3fc",
       "textSha256": "62f8fa6434966f05d002c54d52f9476b47bc9c2fb785f8f8adf9b9440a071497"
     },
     {
@@ -333,7 +339,7 @@
       "speakerIds": [
         "28362"
       ],
-      "wavSha256": "cfcdc5213a688d625a5f9e18cf669972a29f65a418d86b08f99fd30029578722",
+      "wavSha256": "c7073d439e08b28cfde2d04c7a0d1f39752a6f6399f0df295cbb6c430c6af4ac",
       "textSha256": "4e8715e3985461d032c10b075f18bdb91577efefa08f5e914afba842e9a1170b"
     },
     {
@@ -361,7 +367,7 @@
       "speakerIds": [
         "4337"
       ],
-      "wavSha256": "b5a5a562bc0a2d683ee076177c3d90dbed0cca5a948272bf9c4488693c182f5d",
+      "wavSha256": "36d0a8cb98b4c115f208ba31e5b1beaf21e7d6e47d95064481d4757c3c4eb296",
       "textSha256": "13c07c6fa9e4fae99f3f281f01bb99b3a6f56b3541ad45772f6ee58959291410"
     },
     {
@@ -393,7 +399,7 @@
       "speakerIds": [
         "4337"
       ],
-      "wavSha256": "1bfedc162f136763dc11b8992655435d87145a9aef4e57f28ef210e7c43a1a4e",
+      "wavSha256": "d22555257f851d5683568e5905074a6732e0da5bbb42b2a3ca7d9569c7a67426",
       "textSha256": "22614d6fca5a5c6354ae9692b00bbe51febd648850c034de108b90b2f36110bd"
     },
     {
@@ -421,7 +427,7 @@
       "speakerIds": [
         "96812"
       ],
-      "wavSha256": "8742af5b2747ac54f7e5135ecb76d7dfc0c38d6914fbf2dfdf18a4492fb3134b",
+      "wavSha256": "6a8b3746c6994d1cd5bf9b3f42f89dfdbb341ccab4fd91d48f99b754093aa781",
       "textSha256": "34f485bef16f1013b1ff4b529244f66b42208775d7699bee4e5758d3b40322ea"
     },
     {
@@ -451,7 +457,7 @@
       "speakerIds": [
         "96812"
       ],
-      "wavSha256": "999e8b957102da70e6b44d86c4340530c3ab6b6668117b51768772995b6506ac",
+      "wavSha256": "733ccc92122b3a589a5ad5fe2724576b41cfbd5d883c918d1a822f27d0da96ef",
       "textSha256": "3064d99cfe22ea264f466ad5280ce892c9c1ee28139a76d79bd5084d96613cdd"
     },
     {
@@ -481,7 +487,7 @@
       "speakerIds": [
         "96812"
       ],
-      "wavSha256": "addd9292679428465d36196c7d4c1f41fb7f3a99eb3d440f9277766c5267af95",
+      "wavSha256": "6fc3a1cc40ffb1d6386c1c25a73a247eceaf71a8f93ea5cd3a84466a9a6053a0",
       "textSha256": "8aae7253464f3ff1f3c7cde1f5faeb58a8c98a62596508d2a99fa50a3cfa797d"
     },
     {
@@ -510,7 +516,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "dc335bf92a77944d5ed234af21563892cbb0036ae4e1fcf17bb513af00d1a07b",
+      "wavSha256": "9fe8539f3a66aff8685e1044dbf366fbb8b19f733dafa9f7d9397cfc0da7c50f",
       "textSha256": "9c6836986b779a3a04ac475f1b95f673704d2d7dce6aaecf59e914741fbaa3c5"
     },
     {
@@ -539,7 +545,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "868a3ba8459d34d44df3df6bd3d480b1faf8587d2f50cd9d90ed405284404963",
+      "wavSha256": "180da02b9e12e7fb606efafb8d9dbeebbe1d6fca2c37739626bc6b895ba2ebe5",
       "textSha256": "aa48e87b2cc4e58f46e14cda4269037c5d67412676a1ae6cdb2cc57bb18a653c"
     },
     {
@@ -567,7 +573,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "a98f667a98c98204b941db9ffb62f7804bf5b0ba58a2ef2e83c2386fbbf7ef7c",
+      "wavSha256": "eaed01ab6455802403012fc383563dcfe5040409e414c19185935d1cb6cf10f2",
       "textSha256": "d521b2bd5c40f57b93dc17eef0b97ed1e9c732434d6187cd367eab907c69c145"
     },
     {
@@ -595,7 +601,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "9ade9e7500d66b2f324468e74e42b1ba917712d04ba274bf811dbbbb13bff780",
+      "wavSha256": "2d9ca33ca2f8d8ce147b6244697b60c5f0a9dc1287363a0d3da7563cb3dd28ec",
       "textSha256": "f57cdc2903f849f33be40d62d5ebebabb6679fa8ce915930d0a6e2b379cbdbbb"
     },
     {
@@ -623,7 +629,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "9045a92ced18d42cc18d2b8e84367d43332fe849f625f0ca1fc45b3a8fc8c996",
+      "wavSha256": "36c8c5fdcdf8901a0233203606148797235028c1bae33b27311c9b2b25a667fe",
       "textSha256": "5a3a2271f3b5985728bef0ff8edc713d4a598f3173449ea620d9bd0923d989be"
     },
     {
@@ -651,7 +657,7 @@
       "speakerIds": [
         "96812"
       ],
-      "wavSha256": "aede0f02eefdb6b651c1b4f0ad60932025e0e607c50c89ed740d7aca1278afc6",
+      "wavSha256": "45c16f5785d16bc297500ec4737d30dca503b3cf78dc24db45e8d39594245b79",
       "textSha256": "2a74f3a974c55179a065b90afb297675d54e28fc150dce678a712db049a2c429"
     },
     {
@@ -682,7 +688,7 @@
       "speakerIds": [
         "96812"
       ],
-      "wavSha256": "9a3702fcf2c45be474215d3665797737cf2ec6b239f7ac7126b260cdc84db1fe",
+      "wavSha256": "af8a6bc2df593a0df9ce876bfdd52b2098ea4ce3377682651eb1db3bfb269213",
       "textSha256": "0e1b7429012663953f1c62b2d5ca8773f79c3678589569c08c13863bf1ab00cb"
     },
     {
@@ -712,7 +718,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "498706e544a0aa74e2ac357ca157874935aa0d76ad22fde2b0fc56a33f7b7d69",
+      "wavSha256": "3950476a5581408966b8dbae8fece79f29dee4ec5c715719ac46f6b12da882c1",
       "textSha256": "815750f4e346f1926dcc88f8f8cbd39885a1cc4515ce96ac6b226c654346c681"
     },
     {
@@ -740,7 +746,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "9c976488115f9299d48ea14ec74d69c4a6c695a327f16a9c1a89e5e81935775f",
+      "wavSha256": "67fdef3e8e3aa110aab19b791aad3146dafc9f73f4da50673753a1194cc7ec01",
       "textSha256": "85bc02b9e09836434da3188286d230c57757c3379c4d1b8360b13ee1bd99b1ce"
     },
     {
@@ -768,7 +774,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "761e35497f32e837dd43a329babfff6c410e6e2566b38e3e687b952bf673680c",
+      "wavSha256": "cd120299007c9ef5813638af5cc77cb1ab78d51dd71df673b8bba6aaeb955276",
       "textSha256": "6f4bae6d5b3a526702e60ab0867ba7ef8fbc400f088fa8cfb6873a9061e7575d"
     },
     {
@@ -796,7 +802,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "655ea04348189cde8e9be9c31fb6c8ca43864b9307405b5348426f5cee40f512",
+      "wavSha256": "327b8a2bbe35658cd40e9945b24c767935dfd8164350623b1ec25fd9a3cb3abc",
       "textSha256": "66b06360b276bb7d1eb4dcfa9f0ec3f4b40e560dd83bfbd637c12956288af6a9"
     },
     {
@@ -824,7 +830,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "8b1a31abeae00585006f45ed1a3a11b6fdbd4c03bdd6a5d987881d4965a7ac69",
+      "wavSha256": "11a74257ec4e9f2366b898ddabbc259a7c31796a446226c5719082e7b4e36ac7",
       "textSha256": "9632e54873fcab13374ab653c034ad49733a29fa7be2c1b6785b32400ce65277"
     },
     {
@@ -852,7 +858,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "fecbce208fb5ceeeb438b4d41615ac04dd6713ccb02419c48e9c5cc51e66c8be",
+      "wavSha256": "d4c383eb84d029c59f78fa6fab9f11cf34660707571cf92c0ffbfa7381e2b503",
       "textSha256": "75f3bf5de8bbee6f5fee3e3d015fc98ef4013c69a460839a7d3e5246ddd5645a"
     },
     {
@@ -881,7 +887,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "43f64df1b6023f93ad334e71b8ed34a66d30b742564c9827b8ed3e8c87a2dcfa",
+      "wavSha256": "f50170477ca08572b16dd4a468e0b11d5b8c187d5e9bdfd1a6ee3cb1f19047f6",
       "textSha256": "3df4c4700188a6e76fab2e80153583ee5ed0414e2100c7b170115d799c39f95b"
     },
     {
@@ -909,7 +915,7 @@
       "speakerIds": [
         "101125"
       ],
-      "wavSha256": "c961f07db557da653d7bf36f00790ec96c3bc0ced7d9909a0766a47eb28a0501",
+      "wavSha256": "18fb74b85a710576a317e5f075876399e28e29e04f82f04d78ad986981ab366f",
       "textSha256": "37f12019298b5a1781387af4b0521c1186f0b2a84bb8ef5a5214a2a3d4ed117d"
     },
     {
@@ -938,7 +944,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "b8a6f3117d2438ff6aec0c946914fa92e57a5acf554d1f9d40a949672bdabdfc",
+      "wavSha256": "f1c1cf6c534e020b4b57c9991e89232facee67389569caec88efd21aca7e3740",
       "textSha256": "fb74ca5cf31caf217fe63d19e1490c971f8b811320a5007f368a34253ad8a9ce"
     },
     {
@@ -966,7 +972,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "4149032daa64ac4b58c03ab94195e578850e7eb96e33564bb24c6e26113773f0",
+      "wavSha256": "e0ac402eac639ba30262848f717cd2ebdf0caa8cc0298d09ef52822ec9fbcd2d",
       "textSha256": "19bc6b0ee9a829596377ac73fe9e62a3c902d7812c6bead7e8862b6347b0359f"
     },
     {
@@ -996,7 +1002,7 @@
       "speakerIds": [
         "97078"
       ],
-      "wavSha256": "3fa18c806cca97f8349e197febc1604f0aca307bbac2f555845425f87d3ade3b",
+      "wavSha256": "14a55bc20f59acafa998cdf3cdc3eba938d0fb1d4088170a303de023c12ca534",
       "textSha256": "666c492faa832bab85bdb7dbf97b1e9c21377e8674d0f2187d14b04f59e87726"
     },
     {
@@ -1025,7 +1031,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "dc02c79aa4d11a52f81bf5a4f647298c1c9d60c9ff6b4e34c11fb39bb8db3791",
+      "wavSha256": "ebbd5998ea6a8fa84216d383365bf2e812cb912bb3bea2f56d5fd4b657a5d3d1",
       "textSha256": "766a6dd5b965f7e617efe6c76bdf493ce186ce287dd2f299724f469e1a350cbb"
     },
     {
@@ -1062,7 +1068,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "ed8f97319bfdceade1b06a1c79a0633e3b308b4a74c3cef15c4a407a1ae333c3",
+      "wavSha256": "01deca7673fd8dc6a81b848ebdfbab55f6cea5971d25940b1891d8a7e000644f",
       "textSha256": "07c22b9c59c8569819a5f3e29ef105aeb666233ea1ddcbb375bf1919e0c916a5"
     },
     {
@@ -1093,7 +1099,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "41a4db399a2a11772ffe1f231ed9a0f37f20fe4909da6e42a724a0d1b342bcd2",
+      "wavSha256": "fd40cea5c04431de65f6953cc066dd76008d691aab2e85d796450b9317aac6ea",
       "textSha256": "f8c61d6ec251795de205ccdebc698a784ffe5ce3b02827289a23668e1ec0117e"
     },
     {
@@ -1122,7 +1128,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "8e7a9d27346d92d4e7649a2c7a0ee96539078519570fd7e209c381c6a0ae4ddd",
+      "wavSha256": "c6c6208d3000e209d63a80b82219147daf8ddde49d41298bc5cadd8132234348",
       "textSha256": "b2dc82beb41765c8ce4bc6b67bfefa0f4fd8bbc2ef0da6a312d0ef08669e1681"
     },
     {
@@ -1151,7 +1157,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "512b4998ba56e5d7645563ede924710b87e24fb617c236446bce384b39bc3f78",
+      "wavSha256": "472d43c2f38ebdbab57290dbf7f09ec0c20fea100e10cc519c5d1bf3060ce156",
       "textSha256": "d89249137c41ba93b7b83e8462dc3e06dab41c85b219aecb9039c853e07de541"
     },
     {
@@ -1179,7 +1185,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "46816e3bcac1c913319f1dc27ba8afee431b38007beea0bc2230bddd02f90204",
+      "wavSha256": "1a3d842d91d7e163275f5019c2abafe1cbea72e61968c86e7f5de2712c1f6369",
       "textSha256": "8028ef05166726937b2cea525ca1f925473372c4c0638c04dac9c3659004b8dd"
     },
     {
@@ -1207,7 +1213,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "1c47f4b0f0f56db578b35a188845b7e367f3ba4132019e9c40e0a98e66e7e21b",
+      "wavSha256": "aea07ba56e55634cb383e9eaab6dfb964ca56ae77d50fd37b70212cc8c6714c5",
       "textSha256": "fbc95213aeaf6af2fd34c70588c8052030644c5c98233dd4af50d57f23fb2bc7"
     },
     {
@@ -1242,7 +1248,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "ebf0532de93e8f4264495201c2eb5ed01cab539fe181ca39dd548ff875da6a6e",
+      "wavSha256": "d8893b83b4e4ea3251391f5b03f8419bef47b749a917417fb9affbe64cecae51",
       "textSha256": "600bf55c6774cdf15804fe79c187203a48901eddb7c420aa78f44d5e93038d40"
     },
     {
@@ -1272,7 +1278,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "7689835af87dbb2ebc6166b9e022acaa14536917ea42d847736f387fb9870e53",
+      "wavSha256": "86e9e25695e7368a1305ff93aa48b61850dfbbd719179e32efe3d193edb9d143",
       "textSha256": "5afa9eee4de13beff382a98406a2983494f55f19e2dcba71dccba9444f51b782"
     },
     {
@@ -1301,7 +1307,7 @@
       "speakerIds": [
         "1993"
       ],
-      "wavSha256": "c7cb6f18598a0ec43391ef6262c8d6d51824d0094d09ee9601be068230876ced",
+      "wavSha256": "a45953e852b86bf767cc324b4b409d726542e89ddcbb5897d5a697e080648ac8",
       "textSha256": "82d0db6f837e2896e303b09db6e50ea895f809a5a7a110f85438703db575ec6d"
     },
     {
@@ -1329,7 +1335,7 @@
       "speakerIds": [
         "1993"
       ],
-      "wavSha256": "d649b65c6f8ac05347908d6ccc048e24f03d7e487e824623d011b7dac7b4bb2f",
+      "wavSha256": "497bc626548e77f8bf7b5b7c8dba88a7f16c6a0dc018d210e7fa1fb5d74c51c9",
       "textSha256": "5830d078ad586ca69cdcff717b0314101cb041088e070bf7f94a2595e71f32dd"
     },
     {
@@ -1357,7 +1363,7 @@
       "speakerIds": [
         "1993"
       ],
-      "wavSha256": "cb9d8b098ce372b0572af296d203b010091de05bab2ef65a4cd1870d712ac3a1",
+      "wavSha256": "c735d6e4e37dbb2aefab262ad13ce5d2687b53069ebf000d50a8d3188fa13c7c",
       "textSha256": "4d4eff50319f8f746c444824320dc96d14934275fb8a9a664ed821236dd71830"
     },
     {
@@ -1385,7 +1391,7 @@
       "speakerIds": [
         "96986"
       ],
-      "wavSha256": "a9ca6aac10527c05b56be391a3c364365d52737c77421db085405908b5773684",
+      "wavSha256": "8450717c85526d232ab4b0176d98c3447f91365784869252168352eeccc9e889",
       "textSha256": "3a1d7555aec2e68aba7f589e0a5404f210fccbb796d41876a233029be51229f4"
     },
     {
@@ -1413,7 +1419,7 @@
       "speakerIds": [
         "96986"
       ],
-      "wavSha256": "ca34c2aeae712654a2c361bc1dd49cede5994d8845fcef4b6ab8859b9172d9f7",
+      "wavSha256": "b659308cfca2cce1e0193b14d7b756ace95a4999f0025514e49cd7625917f0df",
       "textSha256": "61605e8b73a5438d9bb1683330e0a8df57f751bc0d9e4b1f627b30824cec1f89"
     },
     {
@@ -1441,7 +1447,7 @@
       "speakerIds": [
         "28409"
       ],
-      "wavSha256": "d25117281c881a2c1af2617e3463b9d34c27a9240beaaa191dd801a9ec61ac22",
+      "wavSha256": "b816464da60fbb34e7a548a621d74161b5e03844ccc0e9d4b4cffc55531adbda",
       "textSha256": "476dffc88e2bb8fdf127ab042ff2cb33bbe40d6f6065af8fddf30e87fe984fdd"
     },
     {
@@ -1469,7 +1475,7 @@
       "speakerIds": [
         "28409"
       ],
-      "wavSha256": "f1fe8ebaf1204e80c844bbfa171c86324a1e3766b0b9cd7d44dd7dac0942daad",
+      "wavSha256": "bccabb7d3d34883235ef996e4a943a90542c923b41b658273fe800e2e4162112",
       "textSha256": "c86c902ce25e997f7d7188a498b337bbb3bf4eb1ba4b37959cf6733a36c95c4f"
     },
     {
@@ -1499,7 +1505,7 @@
       "speakerIds": [
         "96936"
       ],
-      "wavSha256": "7cbcb219a05913bb1fedc5411067339b133c957946f2d49cacf3c53a48b89f99",
+      "wavSha256": "1f4d756f9e65989811751970ef12080931118598b8f8c86b838aa84b1dc4d2f7",
       "textSha256": "bd9e0d008498b78d3febfb7e0ef3332f7f45f34ae316aff53bbb886067265f97"
     },
     {
@@ -1531,7 +1537,7 @@
       "speakerIds": [
         "96936"
       ],
-      "wavSha256": "af7766bfe205fa7d3aea4fb138cc02073ba505bf30253aa62b6ff67a96ea59c7",
+      "wavSha256": "bcb44cf76b209839173507160565219ff712c9edf5099a118e9a6e624a02715b",
       "textSha256": "a8027a0b0a75c91bf5dffc4ebb7d48f7786e02fd11e50bb98da494c23e2ef31a"
     },
     {
@@ -1559,7 +1565,7 @@
       "speakerIds": [
         "28295"
       ],
-      "wavSha256": "0dc4f3ed6cd0ced493df44e5e367830a8f450df693c22680a227c7b1174ab458",
+      "wavSha256": "edc9887db33762d2a6fee4cb1885020b932daa7ec13372d1aae8a5a56a8e8e9f",
       "textSha256": "9ba8bee4918fa3cc2e7b6fa3fd619b1ac1417d9e679e27e06d7a31e5d3ed05aa"
     },
     {
@@ -1590,7 +1596,7 @@
       "speakerIds": [
         "28295"
       ],
-      "wavSha256": "f0380008eb814fedcdf86919c0a8fa375516599a1a7402bd0544c1b671743cc6",
+      "wavSha256": "9dc8746ba437ca80cf6d298c8e5a57eae8a97b5d7efffd4443317e3edddc44a4",
       "textSha256": "3c4c5b87d81ffd1b94053d469085b22d5fc95da6ebc993852093f82feeae01af"
     },
     {
@@ -1618,7 +1624,7 @@
       "speakerIds": [
         "96987"
       ],
-      "wavSha256": "1f0f3c06445948aa814c32a487f6f379e96334785ebd379d291674a729522b16",
+      "wavSha256": "f7b983567a7e8912b63dad730aacc792d5f8872e55329faa07eb8a7373135379",
       "textSha256": "1404dab701353d2a2303bbde9c03b271642a286057ff618d46aa37872e198445"
     },
     {
@@ -1646,7 +1652,7 @@
       "speakerIds": [
         "96987"
       ],
-      "wavSha256": "a0024d994cb4ce306f5e1e92dc7bb52c0c2b261ea39ed4524dfcfafcda9ce294",
+      "wavSha256": "cf286f468815453b4a267e774d9e385fd682d269cd9f0f19fdf4af144ef32594",
       "textSha256": "70b8f9d689c1bb9474f79753a111befe089a8685d89dde6d9438bd9cc8daece8"
     },
     {
@@ -1674,7 +1680,7 @@
       "speakerIds": [
         "96987"
       ],
-      "wavSha256": "e7f35ae901b0266abe83b5df8640866e4c9fe67b6f798f9d834bdf37ce42ce9e",
+      "wavSha256": "ec20ac06bba4a1fca45ba55391debde86d40b4bcfc8e1d2f48803f0420764a4c",
       "textSha256": "9fc1ff4700cfd9f54bde8f3d1cffacedc031a2341b74f5eb984fa0922b6334fc"
     },
     {
@@ -1702,7 +1708,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "8095e4a7fce6932ec16d2e0d75775ee8b77a6072d9e96b4ab9b258b775df3a1c",
+      "wavSha256": "684091019922a89c7cbbc516af342f50e47fa22cfcea3c686a66cc53bdb4ad1b",
       "textSha256": "cdf1b604c75f24b5f88f849ad4dfbf62e0bd3fafb579550af2d49b157c734db8"
     },
     {
@@ -1730,7 +1736,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "54830f6d809d6e51cbe348f5d210a17085ae94164ddbf6dad594c0e2b9211e77",
+      "wavSha256": "c7d1ce499c1c238323a09cda3c3bdf6440ee1eb6c0d84ad0fbcc0df26dc557c7",
       "textSha256": "f4c46cbcc262609954bfa0a70b89ac8fe495a83cdc2dcde8175c17bb9d1b5bb0"
     },
     {
@@ -1759,7 +1765,7 @@
       "speakerIds": [
         "96922"
       ],
-      "wavSha256": "23b8a51ed88cec7b5eda975247f1ffd0824a8dfef0d0e62483f404a960da4efd",
+      "wavSha256": "213140b1f32da1cb3dfdcbe9a924023d7f1344f5a9733555186cc31961e63c82",
       "textSha256": "9b35a400bc0dba6873606cd0de21a48efe41cee9f23ca1c2f04401db40b35f38"
     },
     {
@@ -1783,7 +1789,7 @@
       "recordId": "kremlin.ru_ru_71844",
       "selection": "press",
       "videoUrl": "https://upload.wikimedia.org/wikipedia/commons/9/98/%D0%9E%D1%82%D0%B2%D0%B5%D1%82%D1%8B_%D0%BD%D0%B0_%D0%B2%D0%BE%D0%BF%D1%80%D0%BE%D1%81%D1%8B_%D0%B6%D1%83%D1%80%D0%BD%D0%B0%D0%BB%D0%B8%D1%81%D1%82%D0%BE%D0%B2._29_%D0%B8%D1%8E%D0%BB%D1%8F_2023_%D0%B3%D0%BE%D0%B4%D0%B0._Kremlin.ru.webm?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original",
-      "wavSha256": "d82b936a4b5a37fbe1599fe00e82e80dc80e424b7f1c8d7109ed2cff397d8c1d",
+      "wavSha256": "9df12d63a5ac131f964b7591ef1f60e873dd4bee5caa4ecd09abd543cb413843",
       "textSha256": "98bb53778139f533d2cdcabca47fcd5fbcddec43220ebe4a34f039143bd04895"
     },
     {
@@ -1807,7 +1813,7 @@
       "recordId": "kremlin.ru_ru_72220",
       "selection": "scientists",
       "videoUrl": "https://upload.wikimedia.org/wikipedia/commons/4/45/%D0%92%D1%81%D1%82%D1%80%D0%B5%D1%87%D0%B0_%D1%81_%D0%BC%D0%BE%D0%BB%D0%BE%D0%B4%D1%8B%D0%BC%D0%B8_%D1%83%D1%87%D1%91%D0%BD%D1%8B%D0%BC%D0%B8-%D1%8F%D0%B4%D0%B5%D1%80%D1%89%D0%B8%D0%BA%D0%B0%D0%BC%D0%B8._8_%D1%81%D0%B5%D0%BD%D1%82%D1%8F%D0%B1%D1%80%D1%8F_2023_%D0%B3%D0%BE%D0%B4%D0%B0._Kremlin.ru.webm?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original",
-      "wavSha256": "e629554aac0cf024a07eee86ea0ea4f0a81a9d4682a5f30ce87557cdeae89423",
+      "wavSha256": "e808a732eec49b6489cb73b18f8347e3287b72eab9abba465f8431af930c14a1",
       "textSha256": "54c8badc1c04484760363bb93a02601e7df25b8eb44ab1d2227e025518a580f3"
     }
   ],
@@ -3114,7 +3120,7 @@
     "These are public corpora, not a guaranteed training-unseen evaluation. Selected Spanish rows carry the VoxPopuli train split. Record model training overlap when interpreting results.",
     "No listening, playback, desktop input, cloud ASR, account, payment, or click-through access was used. Optional languages are absent."
   ],
-  "readme": "# Delia real-meeting speech set\n\nAudio/reference pairs and rebuild evidence in `_prive/meetings/`; created 2026-11-04.\n\n57 WAV/reference pairs, 80.34 minutes and 11,359 reference words. All WAVs are mono 16 kHz signed PCM16 with a canonical 44-byte WAV header. References are UTF-8, one paragraph plus a final LF, containing lexical speech only. Speaker labels, timecodes, stage directions and editorial bracketed additions have been removed; names actually spoken remain.\n\n| Language | Recording / item IDs | Items | Minutes | Words | Speakers in selected audio | Reference | Licence |\n|---|---|---:|---:|---:|---:|---|---|\n| English | `en-ami-en2004a` — transcript-checking colleagues | 1 | 12.02 | 2,176 | 4 | verbatim | CC-BY-4.0 |\n| English | `en-ami-en2005a` — dialogue-theory researchers | 1 | 13.16 | 1,925 | 4 | verbatim | CC-BY-4.0 |\n| Russian | `ru-kremlin-20230729` — press Q&A | 1 | 17.08 | 1,871 | 3 | edited | CC-BY-4.0; source database ODC-By-1.0 |\n| Russian | `ru-kremlin-20230908` — young scientists meeting | 1 | 17.90 | 1,961 | 4 | edited | CC-BY-4.0; source database ODC-By-1.0 |\n| Spanish | `es-ep-20100209-01` through `-09` — European Commission debate | 9 | 3.88 | 640 | 3 across excerpts | edited | CC0-1.0 |\n| Spanish | `es-ep-20100518-01` through `-22`, excluding `-04`, `-07`, `-08`, `-19` — human rights debate | 18 | 6.40 | 1,026 | 4 across excerpts | edited | CC0-1.0 |\n| Spanish | `es-ep-20101122-01` through `-27`, excluding `-13` — fisheries debate | 26 | 9.89 | 1,760 | 7 across excerpts | edited | CC0-1.0 |\n\nLanguage totals: English 25.18 min / 4,101 words; Russian 34.985 min / 3,832 words; Spanish 20.17 min / 3,426 words. Spanish has 13 distinct source speaker IDs across the three debates. Each of the 53 Spanish WAVs is one contiguous floor-speech turn or portion of a turn by one speaker, rather than a synthesized multi-speaker montage. English and Russian WAVs contain speaker changes within each recording.\n\n## Rebuild\n\n`tools/meetings-fetch.sh` reads `shared/config/meetings.json`. Together they reconstruct the WAVs, references, manifest, provenance, alignment evidence, checksums and this README. It requires Python 3.9+ and FFmpeg; the reference conversion used FFmpeg 9.0.2 installed through Homebrew. No local ASR models are needed to rebuild.\n\n```sh\nbash tools/meetings-fetch.sh\nbash tools/meetings-fetch.sh --verify-only\n```\n\nA clean rebuild with new downloads:\n\n```sh\nbash tools/meetings-fetch.sh --refresh\n```\n\n`--output PATH` and `--cache PATH` permit an independent rebuild. The default cache is `_prive/meetings/.cache/`, with each recording/source in its own subfolder. Existing cache entries are reused only after checking size and SHA-256. The script checks every source hash, reconstructs references from pinned upstream archives, converts the audio, then verifies every WAV and text SHA-256 and all format/duration/word-count/language quotas. A changed source or changed decoding result causes failure rather than silently changing the benchmark.\n\nTo avoid downloading entire multi-hour archives, the script uses exact HTTP byte ranges: WAV PCM ranges for AMI, whole Ogg members from an uncompressed VoxPopuli tar, and original WebM prefixes containing the Russian excerpts. URL, range, size and SHA-256 are pinned for each source in the script and `provenance.json`. A server must honor the exact range. No audio gaps are removed or joined inside any item. Rebuild data is about 867 MB before decoding; decoding creates larger temporary PCM files.\n\n`manifest.json` follows the requested schema. `seconds` is the exact output sample count divided by 16,000; start/end are on the original recording's clock, except that VoxPopuli's clock is relative to its named debate recording, not the beginning of the entire plenary day. `speakers` is the number of distinct speakers in that WAV. `words` counts Unicode alphanumeric words with internal apostrophes/hyphens; punctuation alone does not count. This is a size measure, not a prescribed WER normalization policy.\n\n## Reference and alignment evidence\n\n- **AMI:** EN2004a and EN2005a are [naturally occurring research/colleague meetings](https://groups.inf.ed.ac.uk/ami/corpus/nonscenariomeetings.shtml), with synchronized room videos and headset-mix audio. Human [verbatim transcripts](https://groups.inf.ed.ac.uk/ami/corpus/transcription.shtml) and their published word-level forced-alignment timestamps determine the cuts. Both edges are between complete lexical words at sentence/turn breaks, with approximately 100 ms margin. First/last word IDs and times are retained in `alignment.json`. All lexical fillers/repetitions are retained; overlap is serialized by word onset, speaker code, then word end. This ordering can affect ordinary WER during simultaneous speech.\n- **Spanish:** [VoxPopuli](https://github.com/facebookresearch/voxpopuli) original floor-audio recordings and timestamped transcripts. Only valid dataset rows are used, with one VAD interval per row, consecutive touching rows from the same speaker/paragraph, and complete source sentence boundaries. Invalid rows, gaps and partial sentence edges are excluded. No interpreted audio channel is used. `alignment.json` records source row IDs and the source dataset's ASR `decoded` column at the edges; that column is evidence only and is not substituted for the reference. Official-report wording, numerical conventions and omissions make these references edited.\n- **Russian:** original Kremlin recordings mirrored on Wikimedia Commons and official transcripts preserved in Giorgio Comai's [versioned Zenodo archive](https://doi.org/10.5281/zenodo.14012169). A local GigaAM v3 e2e RNNT pass using sherpa-onnx 2.0.1 located the text within the recordings. Fresh 20-second start/end checks of the final cuts confirmed the opening and final sentences and excluded the next turn. The checks are recorded in `alignment.json`; the reference is derived only from the archived official text. The July transcript ends with an omission marker, so later video speech is excluded.\n\nNo playback/listening, keyboard/mouse input, cloud ASR, login, payment or click-through terms were used.\n\n## Licence and attribution\n\n- AMI Project / AMI Consortium, *AMI Meeting Corpus*, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), confirmed in the [download page](https://groups.inf.ed.ac.uk/ami/download/) and archive `LICENCE.txt`.\n- European Parliament / VoxPopuli, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), as specified for **VoxPopuli Data** in the [upstream licence table](https://github.com/facebookresearch/voxpopuli#license). The pretrained-model/code licences are different and are not assigned to this data. Full authorship and the original paper citation are recorded per item.\n- Kremlin.ru / Президент России: recording and original transcript [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated in the [official copyright notice](https://kremlin.ru/about/copyrights) and each Wikimedia recording page. The source transcript database is Giorgio Comai (2024), *Russian state institutions full-text datasets – A collection of corpora based on contents extracted from the websites of Russian state institutions*, version 1.0, DOI 10.5281/zenodo.14012169, whose deposited database licence is [ODC-By-1.0](https://opendatacommons.org/licenses/by/1-0/). Both layers and the transformations are recorded in each Russian manifest attribution.\n\nThe recordings are excerpts/resampled derivatives; English transcripts are flattened and Russian annotation material is removed. Source pages, video URLs, exact archive members, speaker IDs, attribution and all hashes are retained in `provenance.json`.\n\n## Rejections and interpretation\n\nKremlin 2024 candidates 75762/75831 timed out; Wikimedia low-resolution transcodes returned 403. Public original uploads and a fixed transcript archive were used instead. AMI role-play scenarios were not selected. VoxPopuli invalid rows, disconnected spans, unfinished sentence edges and one surname fragment were dropped. Four more May 18 candidates (-04, -07, -08, -19) were dropped because the source ASR edge text indicated clipped or extra speech. Russian speech beyond the archived press transcript was dropped. German and French were not added.\n\nEdited references measure relative agreement with source text, not perfect verbatim recognition. Normalize case, punctuation and number forms consistently across engines, and report languages separately. This is public corpus material, not guaranteed unseen training data: the selected Spanish rows use VoxPopuli's `train` split. Account for model training overlap when interpreting comparative results; these files alone cannot establish unbiased generalization performance.\n",
+  "readme": "# Delia real-meeting speech set\n\nAudio/reference pairs and rebuild evidence in `_prive/meetings/`; created 2026-11-04.\n\n57 WAV/reference pairs, 80.34 minutes and 11,359 reference words. All WAVs are mono 16 kHz signed PCM16 with a canonical 44-byte WAV header. References are UTF-8, one paragraph plus a final LF, containing lexical speech only. Speaker labels, timecodes, stage directions and editorial bracketed additions have been removed; names actually spoken remain.\n\n| Language | Recording / item IDs | Items | Minutes | Words | Speakers in selected audio | Reference | Licence |\n|---|---|---:|---:|---:|---:|---|---|\n| English | `en-ami-en2004a` — transcript-checking colleagues | 1 | 12.02 | 2,176 | 4 | verbatim | CC-BY-4.0 |\n| English | `en-ami-en2005a` — dialogue-theory researchers | 1 | 13.16 | 1,925 | 4 | verbatim | CC-BY-4.0 |\n| Russian | `ru-kremlin-20230729` — press Q&A | 1 | 17.08 | 1,871 | 3 | edited | CC-BY-4.0; source database ODC-By-1.0 |\n| Russian | `ru-kremlin-20230908` — young scientists meeting | 1 | 17.90 | 1,961 | 4 | edited | CC-BY-4.0; source database ODC-By-1.0 |\n| Spanish | `es-ep-20100209-01` through `-09` — European Commission debate | 9 | 3.88 | 640 | 3 across excerpts | edited | CC0-1.0 |\n| Spanish | `es-ep-20100518-01` through `-22`, excluding `-04`, `-07`, `-08`, `-19` — human rights debate | 18 | 6.40 | 1,026 | 4 across excerpts | edited | CC0-1.0 |\n| Spanish | `es-ep-20101122-01` through `-27`, excluding `-13` — fisheries debate | 26 | 9.89 | 1,760 | 7 across excerpts | edited | CC0-1.0 |\n\nLanguage totals: English 25.18 min / 4,101 words; Russian 34.985 min / 3,832 words; Spanish 20.17 min / 3,426 words. Spanish has 13 distinct source speaker IDs across the three debates. Each of the 53 Spanish WAVs is one contiguous floor-speech turn or portion of a turn by one speaker, rather than a synthesized multi-speaker montage. English and Russian WAVs contain speaker changes within each recording.\n\n## Rebuild\n\n`tools/meetings-fetch.sh` reads `shared/config/meetings.json`. Together they reconstruct the WAVs, references, manifest, provenance, alignment evidence, checksums and this README. It requires Python 3.9+ and FFmpeg 9.1. Use the pinned build and arguments in the recipe for this platform. No local ASR models are needed to rebuild.\n\n```sh\nbash tools/meetings-fetch.sh\nbash tools/meetings-fetch.sh --verify-only\n```\n\nA clean rebuild with new downloads:\n\n```sh\nbash tools/meetings-fetch.sh --refresh\n```\n\n`--output PATH` and `--cache PATH` permit an independent rebuild. The default cache is `_prive/meetings/.cache/`, with each recording/source in its own subfolder. Existing cache entries are reused only after checking size and SHA-256. The script checks every source hash, reconstructs references from pinned upstream archives, converts the audio, then verifies every WAV and text SHA-256 and all format/duration/word-count/language quotas. A changed source or changed decoding result causes failure rather than silently changing the benchmark.\n\nTo avoid downloading entire multi-hour archives, the script uses exact HTTP byte ranges: WAV PCM ranges for AMI, whole Ogg members from an uncompressed VoxPopuli tar, and original WebM prefixes containing the Russian excerpts. URL, range, size and SHA-256 are pinned for each source in the script and `provenance.json`. A server must honor the exact range. No audio gaps are removed or joined inside any item. Rebuild data is about 867 MB before decoding; decoding creates larger temporary PCM files.\n\n`manifest.json` follows the requested schema. `seconds` is the exact output sample count divided by 16,000; start/end are on the original recording's clock, except that VoxPopuli's clock is relative to its named debate recording, not the beginning of the entire plenary day. `speakers` is the number of distinct speakers in that WAV. `words` counts Unicode alphanumeric words with internal apostrophes/hyphens; punctuation alone does not count. This is a size measure, not a prescribed WER normalization policy.\n\n## Reference and alignment evidence\n\n- **AMI:** EN2004a and EN2005a are [naturally occurring research/colleague meetings](https://groups.inf.ed.ac.uk/ami/corpus/nonscenariomeetings.shtml), with synchronized room videos and headset-mix audio. Human [verbatim transcripts](https://groups.inf.ed.ac.uk/ami/corpus/transcription.shtml) and their published word-level forced-alignment timestamps determine the cuts. Both edges are between complete lexical words at sentence/turn breaks, with approximately 100 ms margin. First/last word IDs and times are retained in `alignment.json`. All lexical fillers/repetitions are retained; overlap is serialized by word onset, speaker code, then word end. This ordering can affect ordinary WER during simultaneous speech.\n- **Spanish:** [VoxPopuli](https://github.com/facebookresearch/voxpopuli) original floor-audio recordings and timestamped transcripts. Only valid dataset rows are used, with one VAD interval per row, consecutive touching rows from the same speaker/paragraph, and complete source sentence boundaries. Invalid rows, gaps and partial sentence edges are excluded. No interpreted audio channel is used. `alignment.json` records source row IDs and the source dataset's ASR `decoded` column at the edges; that column is evidence only and is not substituted for the reference. Official-report wording, numerical conventions and omissions make these references edited.\n- **Russian:** original Kremlin recordings mirrored on Wikimedia Commons and official transcripts preserved in Giorgio Comai's [versioned Zenodo archive](https://doi.org/10.5281/zenodo.14012169). A local GigaAM v3 e2e RNNT pass using sherpa-onnx 2.0.1 located the text within the recordings. Fresh 20-second start/end checks of the final cuts confirmed the opening and final sentences and excluded the next turn. The checks are recorded in `alignment.json`; the reference is derived only from the archived official text. The July transcript ends with an omission marker, so later video speech is excluded.\n\nNo playback/listening, keyboard/mouse input, cloud ASR, login, payment or click-through terms were used.\n\n## Licence and attribution\n\n- AMI Project / AMI Consortium, *AMI Meeting Corpus*, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), confirmed in the [download page](https://groups.inf.ed.ac.uk/ami/download/) and archive `LICENCE.txt`.\n- European Parliament / VoxPopuli, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), as specified for **VoxPopuli Data** in the [upstream licence table](https://github.com/facebookresearch/voxpopuli#license). The pretrained-model/code licences are different and are not assigned to this data. Full authorship and the original paper citation are recorded per item.\n- Kremlin.ru / Президент России: recording and original transcript [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated in the [official copyright notice](https://kremlin.ru/about/copyrights) and each Wikimedia recording page. The source transcript database is Giorgio Comai (2024), *Russian state institutions full-text datasets – A collection of corpora based on contents extracted from the websites of Russian state institutions*, version 1.0, DOI 10.5281/zenodo.14012169, whose deposited database licence is [ODC-By-1.0](https://opendatacommons.org/licenses/by/1-0/). Both layers and the transformations are recorded in each Russian manifest attribution.\n\nThe recordings are excerpts/resampled derivatives; English transcripts are flattened and Russian annotation material is removed. Source pages, video URLs, exact archive members, speaker IDs, attribution and all hashes are retained in `provenance.json`.\n\n## Rejections and interpretation\n\nKremlin 2024 candidates 75762/75831 timed out; Wikimedia low-resolution transcodes returned 403. Public original uploads and a fixed transcript archive were used instead. AMI role-play scenarios were not selected. VoxPopuli invalid rows, disconnected spans, unfinished sentence edges and one surname fragment were dropped. Four more May 18 candidates (-04, -07, -08, -19) were dropped because the source ASR edge text indicated clipped or extra speech. Russian speech beyond the archived press transcript was dropped. German and French were not added.\n\nEdited references measure relative agreement with source text, not perfect verbatim recognition. Normalize case, punctuation and number forms consistently across engines, and report languages separately. This is public corpus material, not guaranteed unseen training data: the selected Spanish rows use VoxPopuli's `train` split. Account for model training overlap when interpreting comparative results; these files alone cannot establish unbiased generalization performance.\n",
   "defaultOutput": "_prive/meetings",
   "licenseChecks": [
     {

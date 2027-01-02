@@ -81,15 +81,65 @@ class MeetingsFetch(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("the meeting set is pinned on: elsewhere", result.stderr)
 
+    def check_decoder(self, version="9.1", mismatch=False):
+        key = self.platform()
+        # Only a compressed source is in the cache. The check must never ask for AMI or text.
+        data = b"encoded source"
+        cache = self.root / "cache"
+        cache.mkdir(exist_ok=True)
+        (cache / "source").write_bytes(data)
+        self.items[0]["audioSource"] = "raw"
+        self.items[1]["audioSource"] = "compressed"
+        audio = {"id": "compressed", "path": "source", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        if mismatch:
+            self.items[1]["wavSha256"] = "0" * 64
+        recipe = {"defaultOutput": "unused", "defaultCache": "cache", "csvFieldSizeLimit": 1000,
+                  "download": {"blockBytes": 4096, "workers": 1}, "decodePaddingSeconds": 0, "ffmpegVersion": "9.1",
+                  "items": self.items, "sources": [audio, {"id": "other"}],
+                  "platformDecodes": {key: {"ffmpegArgs": ["-cpuflags", "0"], "ffmpegBuild": "test"}}}
+        (self.root / "shared/config/meetings.json").write_text(json.dumps(recipe), encoding="utf-8")
+        fake = f"""import shutil, subprocess
+shutil.which = lambda name: name
+subprocess.check_output = lambda cmd, text: 'ffmpeg version {version}-essentials_build-www.gyan.dev'
+def convert(cmd, check):
+    assert check and cmd[4:6] == ['-cpuflags', '0']
+    Path(cmd[-1]).write_bytes(bytes(640))
+subprocess.run = convert
+"""
+        return subprocess.run([sys.executable, "-I", "-", str(self.root / "tools/meetings-fetch.sh"), "--check-decoder"],
+                              input=fake + PYTHON, capture_output=True, text=True, encoding="utf-8")
+
+    # spec: speech R9 R10
+    def test_decoder_check_only_compares_compressed_audio_and_never_replaces_the_set(self):
+        result = self.check_decoder()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 decoded WAV", result.stdout)
+        self.assertFalse((self.root / "unused").exists())
+
+    # spec: speech R9 R10
+    def test_decoder_check_rejects_a_different_binary_version_or_changed_audio(self):
+        for version in ("9.10", "9.1.1", "9.0.2", "n9.1-dev"):
+            result = self.check_decoder(version)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("requires FFmpeg 9.1", result.stderr)
+        result = self.check_decoder(mismatch=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("en-b " + hashlib.sha256(wav(320)).hexdigest(), result.stdout)
+        self.assertFalse((self.root / "unused").exists())
+
 
 class Recipe(unittest.TestCase):
     def test_the_mac_decodes_as_its_hashes_were_made(self):
-        # The items' own hashes are the Mac's FFmpeg 9.0.2 output; the Mac gets no other arguments and no override.
+        # The items' own hashes are the Mac output. The Mac gets no other arguments and no override.
         self.assertEqual(RECIPE["platformDecodes"]["macos-arm64"]["ffmpegArgs"], [])
         self.assertNotIn("wavSha256", RECIPE["platformDecodes"]["macos-arm64"])
 
     def test_windows_pins_every_decoded_item_and_no_raw_one(self):
         windows = RECIPE["platformDecodes"]["windows-x86_64"]
+        archive = windows["archive"]
+        self.assertIn("/" + RECIPE["ffmpegVersion"] + "/", archive["url"])
+        self.assertRegex(archive["sha256"], "^[0-9a-f]{64}$")
+        self.assertGreater(archive["bytes"], 0)
         self.assertEqual(windows["ffmpegArgs"], ["-cpuflags", "0"], "the C path: the same bytes on every x86-64 CPU")
         decoded = [x["manifest"]["id"] for x in RECIPE["items"] if x["kind"] != "ami"]
         self.assertEqual(list(windows["wavSha256"]), decoded, "in manifest order")
