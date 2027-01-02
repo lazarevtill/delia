@@ -1264,6 +1264,13 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func mcpCommandFound() -> String {
+        let en = "Command found"
+        let ru = "Команда найдена"
+        let es = "Comando encontrado"
+        return pick(en, ru, es)
+    }
+
     static func mcpConnecting(_ a0: String) -> String {
         let en = "Connecting to {0}…"
         let ru = "Подключение к {0}…"
@@ -1304,6 +1311,41 @@ enum S {
         let ru = "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex."
         let es = "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex."
         return pick(en, ru, es)
+    }
+
+    static func mcpCopilotHint() -> String {
+        let en = "Connect with Copilot CLI or use Copy JSON under VS Code."
+        let ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code."
+        let es = "Conecta con Copilot CLI o elige Copiar JSON en VS Code."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopilotShell() -> String {
+        let en = "If you set COPILOT_HOME in a terminal, run the copied command there."
+        let ru = "Если вы задали COPILOT_HOME в терминале, выполните скопированную команду там."
+        let es = "Si definiste COPILOT_HOME en la terminal, ejecuta allí el comando copiado."
+        return pick(en, ru, es)
+    }
+
+    static func mcpVscodeHint() -> String {
+        let en = "Use either Copilot CLI or Copy JSON for Copilot, and Open profile setup only for older VS Code profiles."
+        let ru = "Для Copilot выберите CLI или «Скопировать JSON», а для прежнего профиля VS Code — «Открыть настройки профиля»."
+        let es = "Para Copilot, usa la CLI o Copiar JSON, y reserva Abrir configuración del perfil para perfiles anteriores de VS Code."
+        return pick(en, ru, es)
+    }
+
+    static func mcpEditorProfile() -> String {
+        let en = "Open profile setup"
+        let ru = "Открыть настройки профиля"
+        let es = "Abrir configuración del perfil"
+        return pick(en, ru, es)
+    }
+
+    static func mcpEditorProfileLabel(_ a0: String) -> String {
+        let en = "Open profile setup in {0}"
+        let ru = "Открыть настройки профиля {0}"
+        let es = "Abrir configuración del perfil en {0}"
+        return fill(pick(en, ru, es), [a0])
     }
 
     static func mcpCodexExisting() -> String {
@@ -1467,6 +1509,27 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpCheckCopilot() -> String {
+        let en = "To check the entry, run copilot mcp get delia in a terminal."
+        let ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia."
+        let es = "Para comprobar la entrada, ejecuta copilot mcp get delia en la terminal."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopilotExisting() -> String {
+        let en = "Check the existing Copilot entry with copilot mcp get delia."
+        let ru = "Проверьте существующую запись Copilot командой copilot mcp get delia."
+        let es = "Revisa la entrada existente de Copilot con copilot mcp get delia."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopilotMoved() -> String {
+        let en = "If Delia moved, save the entry’s settings, run copilot mcp remove delia and connect again."
+        let ru = "Если путь к Delia изменился, сохраните настройки записи, выполните copilot mcp remove delia и подключитесь снова."
+        let es = "Si cambió la ruta de Delia, guarda los ajustes de la entrada, ejecuta copilot mcp remove delia y vuelve a conectar."
+        return pick(en, ru, es)
+    }
+
     static func mcpFinishIn(_ a0: String) -> String {
         let en = "Finish in {0}."
         let ru = "Завершите подключение в {0}."
@@ -1569,6 +1632,13 @@ enum S {
         let en = "Codex"
         let ru = "Codex"
         let es = "Codex"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppCopilot() -> String {
+        let en = "GitHub Copilot"
+        let ru = "GitHub Copilot"
+        let es = "GitHub Copilot"
         return pick(en, ru, es)
     }
 

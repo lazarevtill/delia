@@ -31,6 +31,7 @@ export function appName(id: string): string {
   const names: Record<string, () => string> = {
     "claude-code": S.mcpAppClaudeCode,
     codex: S.mcpAppCodex,
+    copilot: S.mcpAppCopilot,
     "claude-desktop": S.mcpAppClaudeDesktop,
     "chatgpt-desktop": S.mcpAppChatgpt,
     cursor: S.mcpAppCursor,
@@ -46,6 +47,7 @@ export function setupButtons(row: AppRow) {
   const draft = row.kind === "prompt";
   const connect = row.kind === "copy" || row.kind === "terminal" ? undefined
     : draft ? { title: S.mcpOpenDraft(), label: S.mcpOpenDraftLabel(name) }
+    : row.id === "vscode" ? { title: S.mcpEditorProfile(), label: S.mcpEditorProfileLabel(name) }
     : { title: S.mcpConnect(), label: S.mcpConnectLabel(name) };
   const copy = draft || row.id === "chatgpt-desktop"
     ? { title: S.mcpCopyRequest(), label: S.mcpCopyRequestLabel(name) }
@@ -57,7 +59,9 @@ export function setupButtons(row: AppRow) {
 
 /** Show where to check status without adding anything to the setup command on the clipboard. */
 function withConnectionCheck(row: AppRow, text: string): string {
-  if ((row.kind === "command" || row.kind === "terminal") && (row.id === "claude-code" || row.id === "codex")) {
+  if (row.kind !== "command" && row.kind !== "terminal") return text;
+  if (row.id === "copilot") return text + " " + S.mcpCheckCopilot();
+  if (row.id === "claude-code" || row.id === "codex") {
     return text + " " + S.mcpCheckConnection(appName(row.id));
   }
   return text;
@@ -71,8 +75,10 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
     case "added":
       return { text: withConnectionCheck(row, S.mcpAdded(name)), choose: false };
     case "existing":
+      if (row.id === "copilot") return { text: S.mcpCopilotExisting() + " " + S.mcpCopilotMoved(), choose: false };
       return { text: S.mcpCodexExisting(), choose: false };
     case "failed":
+      if (row.id === "copilot") return { text: withConnectionCheck(row, S.mcpFailed(name)), choose: false };
       return { text: S.mcpFailed(name), choose: false };
     case "removed":
       return { text: S.mcpRemoved(name), choose: false };
@@ -90,6 +96,8 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
 /** Shown before the user gives an app the setup text. */
 export function setupHint(row: AppRow): string | undefined {
   if (row.id === "codex") return S.mcpCodexHint();
+  if (row.id === "copilot") return row.kind === "terminal" ? S.mcpCopilotTerminal() : S.mcpCopilotHint() + " " + S.mcpCopilotShell();
+  if (row.id === "vscode") return S.mcpVscodeHint();
   if (row.kind === "prompt") return S.mcpDraftHint();
   if (row.id === "chatgpt-desktop") return S.mcpPluginHint();
   if (row.id === "other-mcp") return S.mcpOtherHint();
@@ -114,7 +122,8 @@ type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed" | "entryFaile
 
 /** Codex can update an entry in place. Only Claude Code needs a removal after an unsuccessful add. */
 export function canReplace(row: AppRow, outcome?: Outcome): boolean {
-  return row.kind === "command" && (row.id === "codex" ? outcome === "existing" : outcome === "failed");
+  return row.kind === "command" && ((row.id === "codex" && outcome === "existing") ||
+    (row.id === "claude-code" && outcome === "failed"));
 }
 
 /** A refused clipboard write leaves only what that button would have copied. */

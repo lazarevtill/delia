@@ -124,26 +124,34 @@ def webkitgtk(app, step):
         return next((node for node, name in items if label("mcp.switch") in name
                      and node.get_state_set().contains(Atspi.StateType.CHECKABLE)), None)
 
-    copy = label("mcp.copy-entry-label").replace("{0}", label("mcp.app.other"))
+    copies = [
+        ("mcp.app.copilot", "mcp.copy-command-label", label("mcp.paste-console") + " " + label("mcp.check-copilot")),
+        ("mcp.app.vscode", "mcp.copy-entry-label", label("mcp.paste-vscode")),
+        ("mcp.app.other", "mcp.copy-entry-label", label("mcp.paste-other")),
+    ]
+    profile = label("mcp.editor-profile-label").format(label("mcp.app.vscode"))
+    controls = {label(key).format(label(client)) for client, key, _ in copies} | {profile}
 
     def ready(items):
         switch = access_switch(items)
-        if not switch or not any(name == copy for _, name in items):
+        if not switch or not controls.issubset(name for _, name in items):
             return False
         state = switch.get_state_set()
         return state.contains(Atspi.StateType.ENABLED) and not state.contains(Atspi.StateType.CHECKED)
 
     if step == "copy":
-        def feedback(items):
-            error = label("mcp.copy-failed").replace("{0}", label("mcp.app.other"))
+        def feedback(items, client, guidance):
+            error = label("mcp.copy-failed").format(label(client))
             if has_text(items, error, Atspi.Text):
                 raise RuntimeError("WebKitGTK refused the setup copy")
-            return has_text(items, label("mcp.copied") + ". " + label("mcp.paste-other"), Atspi.Text)
+            return has_text(items, label("mcp.copied") + ". " + guidance, Atspi.Text)
 
-        button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
-        if not button.get_action_iface().do_action(0):
-            raise RuntimeError("Could not invoke Copy JSON")
-        wait(app, lambda: page(feedback), "the paste instructions")
+        for client, action, guidance in copies:
+            copy = label(action).format(label(client))
+            button = wait(app, lambda: page(lambda items: next((item for item, name in items if name == copy), None)), copy)
+            if not button.get_action_iface().do_action(0):
+                raise RuntimeError(f"Could not invoke {copy}")
+            wait(app, lambda: page(lambda items: feedback(items, client, guidance)), f"paste instructions for {copy}")
         return
     if step == "revoke":
         switch = wait(app, lambda: page(access_switch), "the access switch")

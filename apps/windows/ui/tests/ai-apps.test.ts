@@ -1,10 +1,84 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupButtons, setupHint, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appName, assistantSetup, canReplace, connectedLine, manualSetup, pasteLine, setupButtons, setupHint, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
 import { S, each } from "../src/lib/strings.ts";
 import mcp from "../../../../shared/config/mcp.json" with { type: "json" };
 import mac from "../../../../shared/config/mcp-mac.json" with { type: "json" };
+import desktop from "../../../../shared/fixtures/mcp/windows-apps.json" with { type: "json" };
+
+// spec: mcp R1
+test("Copilot Global uses the CLI's three-tool filter and keeps an existing server", () => {
+  for (const clients of [mcp.setup.clients, mac.clients]) {
+    const config = clients.find((entry) => entry.id === "copilot");
+    assert.ok(config);
+    assert.equal(config.program, "copilot");
+    assert.deepEqual(config.lookup, ["mcp", "get", "delia"]);
+    assert.deepEqual(config.arguments, ["mcp", "add", "--tools", mcp.tools.map(t => t.name).join(","), "delia", "--", "{0}"]);
+    assert.equal(config.before, undefined);
+    assert.equal(config.copy.replaceAll('"', ""), [config.program, ...config.arguments].join(" "));
+  }
+  each(() => {
+    const row: AppRow = { id: "copilot", kind: "command", found: true, copy: "" };
+    assert.equal(appName(row.id), "GitHub Copilot");
+    assert.match(setupHint(row)!, /VS Code/);
+    assert.match(setupHint(row)!, /COPILOT_HOME/);
+    const packaged = setupHint({ ...row, kind: "terminal" })!;
+    assert.ok(packaged.includes(S.mcpCopyCommand()) && !packaged.includes(S.mcpConnect()));
+    assert.match(connectedLine(row, "existing")!.text, /Copilot/);
+    assert.match(connectedLine(row, "existing")!.text, /copilot mcp get delia.*copilot mcp remove delia/);
+    assert.match(connectedLine(row, "failed")!.text, /copilot mcp get delia/);
+    assert.doesNotMatch(connectedLine(row, "existing")!.text, /Codex/);
+    assert.equal(canReplace(row, "failed"), false);
+    assert.equal(canReplace(row, "existing"), false);
+    assert.match(connectedLine(row, "added")!.text, /copilot mcp get delia/);
+    assert.match(pasteLine({ ...row, kind: "terminal" }), /copilot mcp get delia/);
+  });
+});
+
+// spec: mcp R1. Ask real Windows shells to pass the copied arguments to a local stand-in, never a real client.
+if (process.platform === "win32") {
+  test("PowerShell and cmd preserve Copilot's tool list, separator and quoted helper path", () => {
+    const setup = desktop.texts.find((client) => client.id === "copilot")!;
+    const template = mcp.setup.clients.find((client) => client.id === "copilot")!.copy;
+    assert.equal(template.replace("{0}", desktop.helper), setup.copy);
+    assert.match(setup.copy, /^copilot mcp add --tools list_calls,search_calls,read_call delia -- "[A-Za-z0-9:.\\ ]+"$/);
+    const cwd = mkdtempSync(join(tmpdir(), "Delia command "));
+    try {
+      writeFileSync(join(cwd, "args.cjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
+      writeFileSync(join(cwd, "probe.cmd"), '@echo off\r\n@"%DELIA_TEST_NODE%" args.cjs %*\r\n');
+      const env = { ...process.env, DELIA_TEST_NODE: process.execPath };
+      for (const invocation of [".\\probe.cmd", "node args.cjs"]) {
+        const command = setup.copy.replace(/^copilot/, invocation);
+        for (const [file, flags] of [
+          ["cmd.exe", ["/d", "/c"]],
+          ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"]],
+        ] as const) {
+          const run = spawnSync(file, [...flags, command], { cwd, env, windowsVerbatimArguments: file === "cmd.exe", encoding: "utf8" });
+          assert.equal(run.status, 0, file + " " + run.stderr);
+          assert.deepEqual(JSON.parse(run.stdout), setup.arguments, file + " " + invocation);
+        }
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
+
+// spec: mcp R1
+test("the older editor profile action is distinct from portable Copilot setup", () => {
+  each(() => {
+    const row: AppRow = { id: "vscode", kind: "link", found: true, copy: "" };
+    const link = setupButtons(row).connect!;
+    assert.deepEqual(link, { title: S.mcpEditorProfile(), label: S.mcpEditorProfileLabel(appName(row.id)) });
+    assert.ok(link.label.startsWith(link.title) && link.label.includes("VS Code"));
+    assert.match(setupHint(row)!, /Copilot/);
+  });
+});
 
 // spec: mcp R1. The portable Copilot files and the install link use different outer objects.
 test("VS Code manual setup uses the portable Copilot format on every desktop", () => {
@@ -53,7 +127,7 @@ test("every spoken setup action starts with its visible label and identifies its
 test("setup names the clipboard contents and distinguishes a draft from an install link", () => {
   each(() => {
     const row = (id: string, kind: AppRow["kind"]) => setupButtons({ id, kind, found: false, copy: "" });
-    for (const id of ["claude-code", "codex"]) {
+    for (const id of ["claude-code", "codex", "copilot"]) {
       const name = appName(id);
       assert.deepEqual(row(id, "command").connect, { title: S.mcpConnect(), label: S.mcpConnectLabel(name) });
       for (const kind of ["command", "terminal"] as const) {
@@ -64,7 +138,7 @@ test("setup names the clipboard contents and distinguishes a draft from an insta
     for (const id of ["cursor", "vscode", "other-mcp"]) {
       const buttons = row(id, id === "other-mcp" ? "copy" : "link");
       assert.deepEqual(buttons.copy, { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(appName(id)) });
-      assert.equal(buttons.connect?.title, id === "other-mcp" ? undefined : S.mcpConnect());
+      if (id !== "vscode") assert.equal(buttons.connect?.title, id === "other-mcp" ? undefined : S.mcpConnect());
     }
     const draft = row("claude-desktop", "prompt");
     assert.deepEqual(draft.connect, { title: S.mcpOpenDraft(), label: S.mcpOpenDraftLabel(S.mcpAppClaudeDesktop()) });

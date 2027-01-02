@@ -63,7 +63,9 @@ private struct AiAppRow: View {
     private var running: Bool { apps.running.contains(client.id) }
     private var plugin: Bool { client.pluginManifest != nil }
     private var setupHint: String? {
-        if client.lookup != nil { return S.mcpCodexHint() }
+        if client.id == "codex" { return S.mcpCodexHint() }
+        if client.id == "copilot" { return S.mcpCopilotHint() + " " + S.mcpCopilotShell() }
+        if client.id == "vscode" { return S.mcpVscodeHint() }
         if client.kind == .prompt { return S.mcpDraftHint() }
         if client.kind == .copy { return plugin ? S.mcpPluginHint() : S.mcpOtherHint() }
         return nil
@@ -102,9 +104,9 @@ private struct AiAppRow: View {
     private var result: String? {
         switch outcome {
         case .added: return client.withConnectionCheck(S.mcpAdded(name))
-        case .existing: return S.mcpCodexExisting()
+        case .existing: return client.id == "copilot" ? S.mcpCopilotExisting() + " " + S.mcpCopilotMoved() : S.mcpCodexExisting()
         case .finishIn: return client.kind == .prompt ? S.mcpSendIn(name) : S.mcpFinishIn(name)
-        case .failed: return S.mcpFailed(name)
+        case .failed: return client.id == "copilot" ? client.withConnectionCheck(S.mcpFailed(name)) : S.mcpFailed(name)
         case .removed: return S.mcpRemoved(name)
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
@@ -184,7 +186,9 @@ private struct AiAppRow: View {
     private var title: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
-            if apps.found.contains(client.id) { Text(S.mcpDetected()).font(.caption).foregroundStyle(.secondary) }
+            if apps.found.contains(client.id) {
+                Text(client.kind == .command ? S.mcpCommandFound() : S.mcpDetected()).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
     private var actions: some View {
@@ -199,16 +203,20 @@ private struct AiAppRow: View {
     }
 
     @ViewBuilder private var setupButtons: some View {
+        if client.id == "vscode" { copyButton }
         if let connect = client.connectButton {
             // Only running the copied command can skip the existing-entry check.
-            let hint = client.lookup == nil ? actionHint : (apps.on ? "" : S.mcpSetupEnablesAccess())
+            let hint = client.id == "codex" ? (apps.on ? "" : S.mcpSetupEnablesAccess()) : actionHint
             Button(connect.title) { apps.connect(client.id) }
                 .accessibilityLabel(connect.label)
                 .help(apps.on ? connect.label : S.mcpSetupEnablesAccess())
                 .accessibilityHint(Text(hint), isEnabled: !hint.isEmpty)
         }
+        if client.id != "vscode" { copyButton }
+    }
+    private var copyButton: some View {
         let copy = client.copyButton
-        Button(copy.title) { apps.copySetup(client.id) }
+        return Button(copy.title) { apps.copySetup(client.id) }
             .accessibilityLabel(copy.label)
             .help(actionHint.isEmpty ? copy.label : actionHint)
             .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)

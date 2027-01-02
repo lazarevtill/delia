@@ -1777,6 +1777,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn mcp_command_found() -> String {
+        let en = "Command found";
+        let ru = "Команда найдена";
+        let es = "Comando encontrado";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_connecting(a0: &str) -> String {
         let en = "Connecting to {0}…";
         let ru = "Подключение к {0}…";
@@ -1817,6 +1824,48 @@ pub mod s {
         let ru = "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex.";
         let es = "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex.";
         pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copilot_hint() -> String {
+        let en = "Connect with Copilot CLI or use Copy JSON under VS Code.";
+        let ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.";
+        let es = "Conecta con Copilot CLI o elige Copiar JSON en VS Code.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copilot_shell() -> String {
+        let en = "If you set COPILOT_HOME in a terminal, run the copied command there.";
+        let ru = "Если вы задали COPILOT_HOME в терминале, выполните скопированную команду там.";
+        let es = "Si definiste COPILOT_HOME en la terminal, ejecuta allí el comando copiado.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copilot_terminal() -> String {
+        let en = "Choose Copy command and run it in your computer’s terminal. Without Copilot CLI, use Copy JSON under VS Code.";
+        let ru = "Выберите «Скопировать команду» и выполните её в терминале компьютера. Если Copilot CLI не установлен, выберите «Скопировать JSON» в строке VS Code.";
+        let es = "Elige Copiar comando y ejecútalo en la terminal de tu equipo. Sin Copilot CLI, usa Copiar JSON en VS Code.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_vscode_hint() -> String {
+        let en = "Use either Copilot CLI or Copy JSON for Copilot, and Open profile setup only for older VS Code profiles.";
+        let ru = "Для Copilot выберите CLI или «Скопировать JSON», а для прежнего профиля VS Code — «Открыть настройки профиля».";
+        let es = "Para Copilot, usa la CLI o Copiar JSON, y reserva Abrir configuración del perfil para perfiles anteriores de VS Code.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_editor_profile() -> String {
+        let en = "Open profile setup";
+        let ru = "Открыть настройки профиля";
+        let es = "Abrir configuración del perfil";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_editor_profile_label(a0: &str) -> String {
+        let en = "Open profile setup in {0}";
+        let ru = "Открыть настройки профиля {0}";
+        let es = "Abrir configuración del perfil en {0}";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn mcp_codex_existing() -> String {
@@ -1952,6 +2001,27 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_check_copilot() -> String {
+        let en = "To check the entry, run copilot mcp get delia in a terminal.";
+        let ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";
+        let es = "Para comprobar la entrada, ejecuta copilot mcp get delia en la terminal.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copilot_existing() -> String {
+        let en = "Check the existing Copilot entry with copilot mcp get delia.";
+        let ru = "Проверьте существующую запись Copilot командой copilot mcp get delia.";
+        let es = "Revisa la entrada existente de Copilot con copilot mcp get delia.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_copilot_moved() -> String {
+        let en = "If Delia moved, save the entry’s settings, run copilot mcp remove delia and connect again.";
+        let ru = "Если путь к Delia изменился, сохраните настройки записи, выполните copilot mcp remove delia и подключитесь снова.";
+        let es = "Si cambió la ruta de Delia, guarda los ajustes de la entrada, ejecuta copilot mcp remove delia y vuelve a conectar.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_finish_in(a0: &str) -> String {
         let en = "Finish in {0}.";
         let ru = "Завершите подключение в {0}.";
@@ -2040,6 +2110,13 @@ pub mod s {
         let en = "Codex";
         let ru = "Codex";
         let es = "Codex";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_copilot() -> String {
+        let en = "GitHub Copilot";
+        let ru = "GitHub Copilot";
+        let es = "GitHub Copilot";
         pick(en, ru, es).to_string()
     }
 

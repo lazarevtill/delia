@@ -19,7 +19,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
         let name = aiAppName(row.id), copy = row.copyButton
         #expect(copy.label.hasPrefix(copy.title) && copy.label.contains(name))
         switch row.id {
-        case "claude-code", "codex": #expect(copy.title == S.mcpCopyCommand())
+        case "claude-code", "codex", "copilot": #expect(copy.title == S.mcpCopyCommand())
         case "cursor", "vscode", "other-mcp": #expect(copy.title == S.mcpCopyEntry())
         case "claude-desktop", "chatgpt-desktop": #expect(copy.title == S.mcpCopyRequest())
         default: Issue.record("Check the copy action for a new assistant")
@@ -27,14 +27,17 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
         if let button = row.connectButton {
             #expect(row.kind != .copy)
             #expect(button.label.hasPrefix(button.title) && button.label.contains(name))
-            #expect(button.title == (row.kind == .prompt ? S.mcpOpenDraft() : S.mcpConnect()))
+            if row.id == "vscode" {
+                #expect(button.title == S.mcpEditorProfile())
+                #expect(button.label == S.mcpEditorProfileLabel(name))
+            } else { #expect(button.title == (row.kind == .prompt ? S.mcpOpenDraft() : S.mcpConnect())) }
         } else {
             #expect(row.kind == .copy)
         }
     }
 }
 
-// spec: mcp R1. The check is guidance for the two command clients only. It never
+// spec: mcp R1. The check is guidance for command clients only. It never
 // becomes part of the command on the clipboard.
 @MainActor @Test func onlyCommandAppsOfferTheConnectionCheck() throws {
     for client in try aiAppsConfig().clients {
@@ -45,6 +48,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
             #expect(shown.hasPrefix(line))
             #expect(shown.contains("/mcp") == check)
             if check { #expect(shown.contains(name)) }
+            else if client.id == "copilot" { #expect(shown.contains("copilot mcp get delia")) }
             else { #expect(shown == line) }
         }
         #expect(!setupText(client, helper: "/Applications/Delia.app/delia-mcp").contains("/mcp "))
@@ -74,8 +78,8 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 // spec: mcp R1
 @Test func aPathWithSpacesQuotesAndCyrillicSurvivesEverySetupText() throws {
     let config = try aiAppsConfig(), helper = #"/Applications/My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#
-    #expect(config.clients.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
-    for id in ["claude-code", "codex"] {
+    #expect(config.clients.map(\.id) == ["claude-code", "codex", "copilot", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
+    for id in ["claude-code", "codex", "copilot"] {
         let row = try client(config, id), text = setupText(row, helper: helper)
         #expect(shellWords(text) == row.copy.split(separator: " ").map { $0 == "{0}" ? helper : String($0) }, "\(id)")
     }
@@ -417,6 +421,24 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(bench.apps.outcomes["codex"] == .added)
 }
 
+// spec: mcp R1. A Copilot connection only registers the read-only tools and never replaces another entry.
+@MainActor @Test func copilotChecksBeforeAddingAndKeepsAnExistingServer() async throws {
+    let config = try aiAppsConfig(), client = try client(config, "copilot")
+    #expect(aiAppName(client.id) == "GitHub Copilot")
+    #expect(!client.canReplace(.existing) && !client.canReplace(.failed))
+    for existing in [true, false] {
+        let bench = try Bench(); defer { bench.remove() }
+        let status = existing ? "exit 0" : "[ \"$2\" != get ]"
+        try bench.program(bench.lib, "copilot", bench.records("copilot.log") + "\n" + status)
+        await bench.apps.connect(client.id).value
+        await bench.apps.connect(client.id, replace: true).value
+        let get = ["mcp", "get", "delia"]
+        let add = ["mcp", "add", "--tools", "list_calls,search_calls,read_call", "delia", "--", bench.helper]
+        #expect(bench.runs("copilot.log").map(\.arguments) == (existing ? [get] : [get, add]))
+        #expect(bench.apps.outcomes[client.id] == (existing ? .existing : .added))
+    }
+}
+
 // Claude refuses to add a duplicate. Codex overwrites an existing entry on add, and can update without a removal.
 // After a move the previous path must survive a second Connect until the user selects Replace.
 // spec: mcp R1
@@ -467,8 +489,26 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(apps.outcomes["codex"] == .slow && calls.value == ["get", "add", "get"])
 }
 
-// spec: mcp R1. Turning access off while Codex is checking for an entry cancels the add.
-@MainActor @Test(.timeLimit(.minutes(1))) func revokingDuringCodexLookupStopsTheAdd() async throws {
+// spec: mcp R1. A failed lookup or add never authorizes a replacement in Copilot.
+@MainActor @Test func copilotStopsOnAnUnexpectedLookupStatusAndPreservesFailedAdds() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, calls = Shared<[String]>([])
+    apps.isProgram = { _ in true }
+    apps.run = { _, words, _, _, _, _ in calls.value.append(words[1]); return .ended(2) }
+    await apps.connect("copilot").value
+    #expect(apps.outcomes["copilot"] == .failed && calls.value == ["get"])
+    apps.run = { _, words, _, _, _, _ in calls.value.append(words[1]); return .timedOut }
+    await apps.connect("copilot").value
+    #expect(apps.outcomes["copilot"] == .slow && calls.value == ["get", "get"])
+    apps.run = { _, words, _, _, _, _ in calls.value.append(words[1]); return .ended(1) }
+    await apps.connect("copilot").value
+    await apps.connect("copilot", replace: true).value
+    #expect(calls.value == ["get", "get", "get", "add"])
+    #expect(apps.outcomes["copilot"] == .failed && apps.removedEntries.isEmpty)
+}
+
+// spec: mcp R1. Turning access off while checking for an entry cancels the add.
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: ["codex", "copilot"]) func revokingDuringLookupStopsTheAdd(_ id: String) async throws {
     let bench = try Bench(); defer { bench.remove() }
     let apps = bench.apps, calls = Shared<[String]>([]), finish = Shared(false)
     apps.isProgram = { _ in true }
@@ -477,7 +517,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         while !finish.value { await Task.yield() }
         return .ended(1)
     }
-    let task = apps.connect("codex")
+    let task = apps.connect(id)
     try await waitUntil { !calls.value.isEmpty }
     await apps.setSwitch(false)
     finish.value = true
@@ -733,7 +773,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     // Program discovery put back, over fake programs in the test's own folder, so a Connect reaches `run` if the hold
     // missed it.
     try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-    for name in ["claude", "codex"] {
+    for name in ["claude", "codex", "copilot"] {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bin.appending(path: name))
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: name).path)
     }
@@ -849,9 +889,9 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.lib, "codex", bench.records("codex.log"))
     bench.apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
-    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
+    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "copilot", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
     bench.apps.refresh()
-    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "claude-desktop", "vscode", "chatgpt-desktop", "other-mcp"])
+    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "copilot", "claude-desktop", "vscode", "chatgpt-desktop", "other-mcp"])
     #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
 }
 

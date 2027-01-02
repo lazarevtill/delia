@@ -76,7 +76,7 @@ struct Client {
     /// A command app's program, found by its name with one of `extensions`.
     #[serde(default)]
     program: Option<String>,
-    /// Check for an existing entry if the program can overwrite it on add.
+    /// Check for an existing entry before an add. Never display the output.
     #[serde(default)]
     lookup: Vec<String>,
     /// Remove Delia's own entry, only at a separate Replace click.
@@ -94,6 +94,17 @@ struct Client {
     #[serde(default)]
     encoding: Option<Encoding>,
     copy: String,
+}
+
+impl Client {
+    fn supports_replace(&self) -> bool {
+        self.kind == Kind::Command
+            && match self.id.as_str() {
+                "codex" => !self.lookup.is_empty(),
+                "claude-code" => !self.before.is_empty(),
+                _ => false,
+            }
+    }
 }
 
 #[derive(Deserialize)]
@@ -193,7 +204,7 @@ pub struct McpView {
 pub enum Connected {
     /// The app's command added Delia.
     Added,
-    /// The program found an entry that an ordinary add would replace.
+    /// The program found an entry and Delia left it unchanged.
     Existing,
     /// The app's command ended with another status, or could not start.
     Failed,
@@ -251,6 +262,9 @@ pub async fn mcp_connect(
         .iter()
         .find(|client| client.id == id && !matches!(client.kind, Kind::Copy | Kind::Terminal))
         .ok_or_else(|| s::error_unexpected(&id))?;
+    if replace && !client.supports_replace() {
+        return Ok(Connected::Cancelled);
+    }
     let Some(running) = Running::start(&client.id) else {
         return Ok(Connected::Cancelled);
     };
@@ -319,7 +333,7 @@ pub async fn mcp_connect(
                     }
                     run(&program, words)
                 });
-                if result == Connected::Existing {
+                if result == Connected::Existing && client.supports_replace() {
                     running.remember(&program);
                 }
                 result
@@ -337,7 +351,7 @@ fn add_entry(
     replace: bool,
     mut execute: impl FnMut(&[String]) -> Result<i32, Connected>,
 ) -> Connected {
-    // Codex get returns 0 for an existing entry and 1 for no match. Keep the output private.
+    // Codex and Copilot get return 0 for an existing entry and 1 for no match.
     if !replace && !lookup.is_empty() {
         match execute(lookup) {
             Ok(0) => return Connected::Existing,
@@ -518,6 +532,7 @@ fn app_name(id: &str) -> String {
     match id {
         "claude-code" => s::mcp_app_claude_code(),
         "codex" => s::mcp_app_codex(),
+        "copilot" => s::mcp_app_copilot(),
         "claude-desktop" => s::mcp_app_claude_desktop(),
         "chatgpt-desktop" => s::mcp_app_chatgpt(),
         "cursor" => s::mcp_app_cursor(),
@@ -958,6 +973,12 @@ mod tests {
         .setup;
         super::appimage_setup(&mut setup);
         let helper = Path::new("/home/Test $user's/Delia.AppImage");
+        assert_packaged_copilot(
+            &setup,
+            helper,
+            "'/home/Test $user'\"'\"'s/Delia.AppImage' \"--mcp\"",
+            &["--mcp"],
+        );
         for client in &setup.clients {
             let text = copy_text(client, helper);
             assert!(text.contains("--mcp"));
@@ -984,6 +1005,12 @@ mod tests {
         .unwrap()
         .setup;
         super::flatpak_setup(&mut setup);
+        assert_packaged_copilot(
+            &setup,
+            Path::new("flatpak"),
+            "'flatpak' \"run\" \"--command=delia-mcp\" \"cloud.lazarev.delia\"",
+            &["run", "--command=delia-mcp", "cloud.lazarev.delia"],
+        );
         for client in &setup.clients {
             let text = copy_text(client, Path::new("flatpak"));
             assert!(text.contains("--command=delia-mcp"));
@@ -1004,6 +1031,30 @@ mod tests {
                 assert_eq!(value["args"][0], "run");
             }
         }
+    }
+
+    // spec: mcp R1. Both paths into Copilot use the same package and the same three read-only tools.
+    #[cfg(target_os = "linux")]
+    fn assert_packaged_copilot(setup: &super::Setup, helper: &Path, command: &str, args: &[&str]) {
+        let client = |id: &str| setup.clients.iter().find(|c| c.id == id).unwrap();
+        let tools = ["list_calls", "search_calls", "read_call"];
+        assert_eq!(
+            copy_text(client("copilot"), helper),
+            format!(
+                "copilot mcp add --tools {} delia -- {command}",
+                tools.join(",")
+            )
+        );
+        let settings: serde_json::Value =
+            serde_json::from_str(&copy_text(client("vscode"), helper)).unwrap();
+        assert_eq!(
+            settings,
+            serde_json::json!({
+                "mcpServers": { "delia": {
+                    "type": "stdio", "command": helper, "args": args, "tools": tools
+                }}
+            })
+        );
     }
 
     #[derive(Deserialize)]
@@ -1053,6 +1104,27 @@ mod tests {
             "../../../../shared/fixtures/mcp/windows-apps.json"
         ))
         .unwrap()
+    }
+
+    // spec: mcp R1
+    #[test]
+    fn looking_up_a_copilot_entry_never_authorizes_replacement() {
+        let client = SETUP.clients.iter().find(|c| c.id == "copilot").unwrap();
+        assert_eq!(client.lookup, ["mcp", "get", "delia"]);
+        assert!(!client.supports_replace());
+        let mut calls = vec![];
+        let result = super::add_entry(
+            &client.lookup,
+            &client.before,
+            &client.arguments,
+            false,
+            |args| {
+                calls.push(args.to_vec());
+                Ok(0)
+            },
+        );
+        assert_eq!(result, super::Connected::Existing);
+        assert_eq!(calls, std::slice::from_ref(&client.lookup));
     }
 
     // spec: mcp R1

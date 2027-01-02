@@ -43,6 +43,24 @@
       ]
     },
     {
+      "id": "copilot",
+      "copy": "copilot mcp add --tools list_calls,search_calls,read_call delia -- \"C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe\"",
+      "arguments": [
+        "mcp",
+        "add",
+        "--tools",
+        "list_calls,search_calls,read_call",
+        "delia",
+        "--",
+        "C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe"
+      ],
+      "lookup": [
+        "mcp",
+        "get",
+        "delia"
+      ]
+    },
+    {
       "id": "claude-desktop",
       "copy": "{\"mcpServers\": {\"delia\": {\"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}",
       "text": "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {\"mcpServers\": {\"delia\": {\"command\": \"C:\\\\Users\\\\Ana Ruiz\\\\AppData\\\\Local\\\\Delia\\\\delia-mcp.exe\"}}}",

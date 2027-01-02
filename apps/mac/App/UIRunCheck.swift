@@ -690,7 +690,8 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
-        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpCodexHint(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
+        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpCodexHint(),
+                                           S.mcpCopilotHint() + " " + S.mcpCopilotShell(), S.mcpVscodeHint(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
         try require(!apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0"), "ai-apps-initial-off")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-enable")
         try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }
@@ -699,10 +700,15 @@ struct UICheckConfig: Decodable {
             if row.kind == .prompt { return [S.mcpOpenDraftLabel(name), S.mcpCopyRequestLabel(name)] }
             if row.pluginManifest != nil { return [S.mcpCopyRequestLabel(name)] }
             if row.kind == .copy { return [S.mcpCopyEntryLabel(name)] }
+            if row.id == "vscode" { return [S.mcpCopyEntryLabel(name), S.mcpEditorProfileLabel(name)] }
             return [S.mcpConnectLabel(name), row.copiesAnEntry ? S.mcpCopyEntryLabel(name) : S.mcpCopyCommandLabel(name)]
         }
         try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
         try require(!shows([S.mcpConnectLabel(S.mcpAppOther())]), "ai-apps-copy-only")
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyCommandLabel(S.mcpAppCopilot())), "ai-apps-copilot")
+        try await until("ai-apps-copilot-command") {
+            apps.outcomes["copilot"] == .copied && shows([S.mcpPasteTerminal() + " " + S.mcpCheckCopilot()])
+        }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(S.mcpAppOther())), "ai-apps-other")
         try await until("ai-apps-other-entry") { apps.outcomes["other-mcp"] == .copied && shows([S.mcpPasteOther()]) }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyRequestLabel(S.mcpAppChatgpt())), "ai-apps-plugin")

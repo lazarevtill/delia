@@ -116,13 +116,24 @@
       {@const other = row.id === "other-mcp"}
       {@const plugin = row.id === "chatgpt-desktop"}
       {@const hint = setupHint(row)}
-      {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : row.id === "codex" ? "mcp-codex" : "mcp-draft"}
+      {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : row.kind === "prompt" ? "mcp-draft" : "mcp-" + row.id}
       {@const description = hint ? (detail ? detail + " " + hintId : hintId) : detail}
       {@const buttons = setupButtons(row)}
       <li>
-        <div class="row">
-          <span class="name">{name}{#if row.found}<span class="detected">{S.mcpDetected()}</span>{/if}</span>
+        <div class="row" aria-busy={!!action}>
+          <span class="name">{name}{#if row.found}<span class="detected">{row.kind === "command" ? S.mcpCommandFound() : S.mcpDetected()}</span>{/if}</span>
           <div class="actions">
+            {#snippet copyButton()}
+              <button
+                type="button"
+                aria-label={buttons.copy.label}
+                aria-describedby={description}
+                title={detail ? S.mcpSetupEnablesAccess() : undefined}
+                aria-disabled={!!action}
+                onclick={(event) => showResult(event, actions.copy(row))}>{buttons.copy.title}</button
+              >
+            {/snippet}
+            {#if row.id === "vscode"}{@render copyButton()}{/if}
             {#if buttons.connect}
               <button
                 type="button"
@@ -133,14 +144,7 @@
                 onclick={(event) => showResult(event, actions.connect(row))}>{buttons.connect.title}</button
               >
             {/if}
-            <button
-              type="button"
-              aria-label={buttons.copy.label}
-              aria-describedby={description}
-              title={detail ? S.mcpSetupEnablesAccess() : undefined}
-              aria-disabled={!!action}
-              onclick={(event) => showResult(event, actions.copy(row))}>{buttons.copy.title}</button
-            >
+            {#if row.id !== "vscode"}{@render copyButton()}{/if}
           </div>
         </div>
         {#if hint}<p class="line" id={hintId}>{hint}</p>{/if}
@@ -223,6 +227,11 @@
   }
   .heading h2, .heading p { margin: 0; }
   .apps { list-style: none; margin: 0; padding: 0; }
+  /* The current action keeps focus during setup. Leave its status outside the busy group. */
+  .apps button[aria-disabled="true"] { cursor: progress; }
+  @media (forced-colors: none) {
+    .apps button[aria-disabled="true"] { color: var(--delia-muted); }
+  }
   li { padding: 8px 0; border-top: 1px solid var(--stroke-divider); }
   li:last-child { padding-bottom: 0; }
   .row, .actions, .name {

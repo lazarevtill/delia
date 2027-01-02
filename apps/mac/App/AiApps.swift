@@ -35,7 +35,7 @@ struct AiClient: Decodable, Sendable {
     /// The editor's default personal file, shown for manual setup only.
     var settingsFile: String?
     var program: String?
-    /// Check whether add would overwrite an existing entry. Discard the program's output.
+    /// Check for an existing entry before an add. Discard the program's output.
     var lookup: [String]?
     var before: [String]?
     var arguments: [String]?
@@ -47,6 +47,7 @@ struct AiClient: Decodable, Sendable {
     var copiesAnEntry: Bool { kind != .command }
     @MainActor var connectButton: (title: String, label: String)? {
         let name = aiAppName(id)
+        if id == "vscode" { return (S.mcpEditorProfile(), S.mcpEditorProfileLabel(name)) }
         switch kind {
         case .prompt: return (S.mcpOpenDraft(), S.mcpOpenDraftLabel(name))
         case .command, .link: return (S.mcpConnect(), S.mcpConnectLabel(name))
@@ -60,10 +61,16 @@ struct AiClient: Decodable, Sendable {
         return (S.mcpCopyCommand(), S.mcpCopyCommandLabel(name))
     }
     func canReplace(_ outcome: AiAppOutcome?) -> Bool {
-        kind == .command && (lookup != nil ? outcome == .existing : before != nil && outcome == .failed)
+        guard kind == .command else { return false }
+        switch id {
+        case "codex": return lookup != nil && outcome == .existing
+        case "claude-code": return before != nil && outcome == .failed
+        default: return false
+        }
     }
     /// /mcp lists servers in a new Claude Code or Codex chat. Keep the hint out of the copied command.
     @MainActor func withConnectionCheck(_ text: String) -> String {
+        if kind == .command && id == "copilot" { return text + " " + S.mcpCheckCopilot() }
         guard kind == .command, id == "claude-code" || id == "codex" else { return text }
         return text + " " + S.mcpCheckConnection(aiAppName(id))
     }
@@ -148,6 +155,7 @@ func aiAppName(_ id: String) -> String {
     switch id {
     case "claude-code": S.mcpAppClaudeCode()
     case "codex": S.mcpAppCodex()
+    case "copilot": S.mcpAppCopilot()
     case "claude-desktop": S.mcpAppClaudeDesktop()
     case "chatgpt-desktop": S.mcpAppChatgpt()
     case "cursor": S.mcpAppCursor()
@@ -411,12 +419,12 @@ func aiAppName(_ id: String) -> String {
             .joined(separator: ":")
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
         if !replace, let lookup = client.lookup {
-            // Codex updates a duplicate on add. Its get exits 0 for an existing entry and 1 for no match.
+            // Both get commands exit 0 for an existing entry and 1 for no match.
             let status = await run(program, lookup, path, home, config.commandSeconds, limit)
             guard token == revocation else { return }
             guard status == .ended(1) else {
                 if status == .ended(0) {
-                    replacementProgram[client.id] = program
+                    replacementProgram[client.id] = client.canReplace(.existing) ? program : nil
                     outcomes[client.id] = .existing
                 } else {
                     chosen[client.id] = nil; replacementProgram[client.id] = nil
@@ -449,7 +457,7 @@ func aiAppName(_ id: String) -> String {
             if removing && result != .ended(0) { outcomes[client.id] = .removed }
             return
         }
-        replacementProgram[client.id] = result == .ended(0) ? nil : program
+        replacementProgram[client.id] = result != .ended(0) && client.canReplace(.failed) ? program : nil
         if result != .ended(0) { chosen[client.id] = nil }
         outcomes[client.id] = switch result {
         case .ended(0): .added
@@ -533,7 +541,7 @@ private func spawn(_ program: URL, _ arguments: [String], path: String?, folder:
     return posix_spawn(&pid, program.path, &actions, &attributes, argv, envp) == 0 ? pid : nil
 }
 
-/// The process groups Delia started for AI apps and has not reaped: the login shell, `claude` and `codex`. A leader is
+/// The process groups Delia started for AI apps and has not reaped, including the login shell. A leader is
 /// reaped only here, after its group got SIGKILL, so a group id is never another process's. Once Quit ends them all,
 /// nothing starts.
 final class ProcessGroups: Sendable {

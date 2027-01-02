@@ -147,6 +147,8 @@ if (assistants) {
     && document.querySelector("main h1") === document.activeElement
     && document.querySelector("main .access-status") !== null
     && document.querySelectorAll("main .apps > li").length === ${setup.clients.length}
+    && document.querySelector("#mcp-copilot")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-copilot']").length === 2
+    && document.querySelector("#mcp-vscode")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-vscode']").length === 2
     && document.querySelector("#mcp-draft")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-draft']").length === 2
     && document.querySelector("#mcp-plugin")?.closest("li")?.querySelectorAll("button").length === 1
     && document.querySelector("#mcp-other")?.closest("li")?.querySelectorAll("button").length === 1

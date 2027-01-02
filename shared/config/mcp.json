@@ -80,6 +80,14 @@
         "copy": "codex mcp add delia -- \"{0}\""
       },
       {
+        "id": "copilot",
+        "kind": "command",
+        "program": "copilot",
+        "lookup": ["mcp", "get", "delia"],
+        "arguments": ["mcp", "add", "--tools", "list_calls,search_calls,read_call", "delia", "--", "{0}"],
+        "copy": "copilot mcp add --tools list_calls,search_calls,read_call delia -- \"{0}\""
+      },
+      {
         "id": "claude-desktop",
         "kind": "prompt",
         "scheme": "claude",

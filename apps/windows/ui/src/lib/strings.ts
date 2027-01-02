@@ -1508,6 +1508,12 @@ export const S = {
     const es = "Detectada";
     return pick(en, ru, es);
   },
+  mcpCommandFound(): string {
+    const en = "Command found";
+    const ru = "Команда найдена";
+    const es = "Comando encontrado";
+    return pick(en, ru, es);
+  },
   mcpConnecting(a0: string): string {
     const en = "Connecting to {0}…";
     const ru = "Подключение к {0}…";
@@ -1543,6 +1549,42 @@ export const S = {
     const ru = "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex.";
     const es = "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex.";
     return pick(en, ru, es);
+  },
+  mcpCopilotHint(): string {
+    const en = "Connect with Copilot CLI or use Copy JSON under VS Code.";
+    const ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.";
+    const es = "Conecta con Copilot CLI o elige Copiar JSON en VS Code.";
+    return pick(en, ru, es);
+  },
+  mcpCopilotShell(): string {
+    const en = "If you set COPILOT_HOME in a terminal, run the copied command there.";
+    const ru = "Если вы задали COPILOT_HOME в терминале, выполните скопированную команду там.";
+    const es = "Si definiste COPILOT_HOME en la terminal, ejecuta allí el comando copiado.";
+    return pick(en, ru, es);
+  },
+  mcpCopilotTerminal(): string {
+    const en = "Choose Copy command and run it in your computer’s terminal. Without Copilot CLI, use Copy JSON under VS Code.";
+    const ru = "Выберите «Скопировать команду» и выполните её в терминале компьютера. Если Copilot CLI не установлен, выберите «Скопировать JSON» в строке VS Code.";
+    const es = "Elige Copiar comando y ejecútalo en la terminal de tu equipo. Sin Copilot CLI, usa Copiar JSON en VS Code.";
+    return pick(en, ru, es);
+  },
+  mcpVscodeHint(): string {
+    const en = "Use either Copilot CLI or Copy JSON for Copilot, and Open profile setup only for older VS Code profiles.";
+    const ru = "Для Copilot выберите CLI или «Скопировать JSON», а для прежнего профиля VS Code — «Открыть настройки профиля».";
+    const es = "Para Copilot, usa la CLI o Copiar JSON, y reserva Abrir configuración del perfil para perfiles anteriores de VS Code.";
+    return pick(en, ru, es);
+  },
+  mcpEditorProfile(): string {
+    const en = "Open profile setup";
+    const ru = "Открыть настройки профиля";
+    const es = "Abrir configuración del perfil";
+    return pick(en, ru, es);
+  },
+  mcpEditorProfileLabel(a0: string): string {
+    const en = "Open profile setup in {0}";
+    const ru = "Открыть настройки профиля {0}";
+    const es = "Abrir configuración del perfil en {0}";
+    return fill(pick(en, ru, es), [a0]);
   },
   mcpCodexExisting(): string {
     const en = "Codex already has a “delia” entry, and replacing it will reset its settings.";
@@ -1658,6 +1700,24 @@ export const S = {
     const es = "Para comprobar la conexión, escribe /mcp en un chat nuevo de {0} y busca Delia en la lista.";
     return fill(pick(en, ru, es), [a0]);
   },
+  mcpCheckCopilot(): string {
+    const en = "To check the entry, run copilot mcp get delia in a terminal.";
+    const ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";
+    const es = "Para comprobar la entrada, ejecuta copilot mcp get delia en la terminal.";
+    return pick(en, ru, es);
+  },
+  mcpCopilotExisting(): string {
+    const en = "Check the existing Copilot entry with copilot mcp get delia.";
+    const ru = "Проверьте существующую запись Copilot командой copilot mcp get delia.";
+    const es = "Revisa la entrada existente de Copilot con copilot mcp get delia.";
+    return pick(en, ru, es);
+  },
+  mcpCopilotMoved(): string {
+    const en = "If Delia moved, save the entry’s settings, run copilot mcp remove delia and connect again.";
+    const ru = "Если путь к Delia изменился, сохраните настройки записи, выполните copilot mcp remove delia и подключитесь снова.";
+    const es = "Si cambió la ruta de Delia, guarda los ajustes de la entrada, ejecuta copilot mcp remove delia y vuelve a conectar.";
+    return pick(en, ru, es);
+  },
   mcpFinishIn(a0: string): string {
     const en = "Finish in {0}.";
     const ru = "Завершите подключение в {0}.";
@@ -1734,6 +1794,12 @@ export const S = {
     const en = "Codex";
     const ru = "Codex";
     const es = "Codex";
+    return pick(en, ru, es);
+  },
+  mcpAppCopilot(): string {
+    const en = "GitHub Copilot";
+    const ru = "GitHub Copilot";
+    const es = "GitHub Copilot";
     return pick(en, ru, es);
   },
   mcpAppClaudeDesktop(): string {

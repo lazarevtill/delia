@@ -2444,6 +2444,15 @@
         "mac"
       ]
     },
+    "mcp.command-found": {
+      "en": "Command found",
+      "ru": "Команда найдена",
+      "es": "Comando encontrado",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
     "mcp.connecting": {
       "en": "Connecting to {0}…",
       "ru": "Подключение к {0}…",
@@ -2496,6 +2505,59 @@
       "platforms": [
         "windows",
         "mac"
+      ]
+    },
+    "mcp.copilot-hint": {
+      "en": "Connect with Copilot CLI or use Copy JSON under VS Code.",
+      "ru": "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.",
+      "es": "Conecta con Copilot CLI o elige Copiar JSON en VS Code.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.copilot-shell": {
+      "en": "If you set COPILOT_HOME in a terminal, run the copied command there.",
+      "ru": "Если вы задали COPILOT_HOME в терминале, выполните скопированную команду там.",
+      "es": "Si definiste COPILOT_HOME en la terminal, ejecuta allí el comando copiado.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.copilot-terminal": {
+      "en": "Choose Copy command and run it in your computer’s terminal. Without Copilot CLI, use Copy JSON under VS Code.",
+      "ru": "Выберите «Скопировать команду» и выполните её в терминале компьютера. Если Copilot CLI не установлен, выберите «Скопировать JSON» в строке VS Code.",
+      "es": "Elige Copiar comando y ejecútalo en la terminal de tu equipo. Sin Copilot CLI, usa Copiar JSON en VS Code.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.vscode-hint": {
+      "en": "Use either Copilot CLI or Copy JSON for Copilot, and Open profile setup only for older VS Code profiles.",
+      "ru": "Для Copilot выберите CLI или «Скопировать JSON», а для прежнего профиля VS Code — «Открыть настройки профиля».",
+      "es": "Para Copilot, usa la CLI o Copiar JSON, y reserva Abrir configuración del perfil para perfiles anteriores de VS Code.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.editor-profile": {
+      "en": "Open profile setup",
+      "ru": "Открыть настройки профиля",
+      "es": "Abrir configuración del perfil",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.editor-profile-label": {
+      "en": "Open profile setup in {0}",
+      "ru": "Открыть настройки профиля {0}",
+      "es": "Abrir configuración del perfil en {0}",
+      "platforms": [
+        "mac",
+        "windows"
       ]
     },
     "mcp.codex-existing": {
@@ -2708,6 +2770,33 @@
         "windows"
       ]
     },
+    "mcp.check-copilot": {
+      "en": "To check the entry, run copilot mcp get delia in a terminal.",
+      "ru": "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.",
+      "es": "Para comprobar la entrada, ejecuta copilot mcp get delia en la terminal.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.copilot-existing": {
+      "en": "Check the existing Copilot entry with copilot mcp get delia.",
+      "ru": "Проверьте существующую запись Copilot командой copilot mcp get delia.",
+      "es": "Revisa la entrada existente de Copilot con copilot mcp get delia.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.copilot-moved": {
+      "en": "If Delia moved, save the entry’s settings, run copilot mcp remove delia and connect again.",
+      "ru": "Если путь к Delia изменился, сохраните настройки записи, выполните copilot mcp remove delia и подключитесь снова.",
+      "es": "Si cambió la ruta de Delia, guarda los ajustes de la entrada, ejecuta copilot mcp remove delia y vuelve a conectar.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
     "mcp.finish-in": {
       "en": "Finish in {0}.",
       "ru": "Завершите подключение в {0}.",
@@ -2871,6 +2960,15 @@
       "en": "Codex",
       "ru": "Codex",
       "es": "Codex",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.app.copilot": {
+      "en": "GitHub Copilot",
+      "ru": "GitHub Copilot",
+      "es": "GitHub Copilot",
       "platforms": [
         "mac",
         "windows"

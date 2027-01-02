@@ -76,7 +76,11 @@ to transcribe its audio. Export a note as Markdown, a simple text format you
 can keep with your other notes.
 
 **Use your notes with another AI assistant.** Choose Connect AI assistants in
-the sidebar to find Claude Code, Codex, Claude, Cursor and VS Code. On Windows
+the sidebar to find Claude Code, Codex, GitHub Copilot, Claude, Grok Build
+(Cursor) and VS Code. With Copilot CLI installed, choose **GitHub Copilot →
+Connect** to set up Copilot for VS Code and the terminal. Otherwise, use
+**VS Code → Copy JSON** and merge the entry into your personal Copilot
+configuration. On Windows
 and Linux the same page is available from Settings › Sharing; on the
 Mac the sidebar or Home opens Settings › AI apps. The local helper can read all ready saved calls,
 but cannot edit notes or read audio. First-run setup offers this optional step;

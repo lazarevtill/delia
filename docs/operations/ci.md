@@ -56,8 +56,9 @@ The Linux check starts an isolated Xvfb display before its D-Bus session so the 
 Xvfb keeps its state between GTK clients (`-noreset`). The check reads the WebKitGTK accessibility tree through
 AT-SPI. Both checks follow the invitation and setup routes through Settings, visit the summary engine and verify
 that access remains off on disk. In that empty profile the Windows check also tries ChatGPT Desktop’s Copy request
-and verifies the Plugin Creator guidance. Both checks invoke Other apps’ Copy JSON, check the paste
-instructions and the saved on setting, then revoke access through the switch and check the saved off setting.
+and verifies the Plugin Creator guidance. Both checks verify the VS Code profile button and invoke Copy command
+for GitHub Copilot and Copy JSON for VS Code and Other apps. They check each set of paste instructions and
+the saved on setting, revoke access through the switch and check the saved off setting.
 Neither sends keyboard or mouse input, reads the clipboard, connects an assistant or uploads a screenshot.
 These checks leave real devices, screen readers and installed packages to the platform checks.
 
