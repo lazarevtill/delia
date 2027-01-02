@@ -26,7 +26,7 @@
   "run": {
     "arguments": ["--host", "127.0.0.1", "--port", "{port}", "--offline", "--no-slots", "--no-ui", "--no-ui-mcp-proxy", "--no-mmproj", "--lazy-mode", "on", "--cache-ram", "0", "-m", "{model}", "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "{gpuLayers}", "-t", "{threads}"],
     "gpuLayers": 99,
-    "processorArguments": ["--device", "none"],
+    "processorArguments": ["--device", "none", "--no-repack"],
     "startSeconds": 180,
     "pollMs": 250,
     "idleSeconds": 30,

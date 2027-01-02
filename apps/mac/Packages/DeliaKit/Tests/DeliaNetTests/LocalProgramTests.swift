@@ -133,7 +133,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
                 "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "99", "-t", "4"]
     #expect(programArguments(shipped, port: 50123, model: "/m/g.gguf", threads: 4, processor: false) == chip)
     #expect(programArguments(shipped, port: 50123, model: "/m/g.gguf", threads: 4, processor: true)
-        == chip.dropLast(3) + ["0", "-t", "4", "--device", "none"])
+        == chip.dropLast(3) + ["0", "-t", "4", "--device", "none", "--no-repack"])
 
     // `/bin/sh` adds PWD, SHLVL and `_` to what it was given; PWD is the folder it runs in.
     let program = try standIn(#"printf '%s\n' "$@" > arguments; env > environment; : > ready; exec /bin/sleep 600"#)
