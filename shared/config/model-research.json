@@ -307,9 +307,9 @@
     ]
   },
   "headings": {
-    "en": ["key points", "main points", "action items", "assigned tasks", "decisions", "final decisions", "summary", "discussion", "tasks", "participants", "meeting notes"],
-    "ru": ["ключевые моменты", "основные моменты", "решения", "обсуждение", "задачи", "участники", "итоги", "краткое содержание"],
-    "es": ["puntos principales", "puntos clave", "tareas asignadas", "decisiones", "decisiones finales", "resumen", "discusión", "tareas", "participantes"]
+    "en": ["key points", "main points", "action items", "assigned tasks", "decisions", "final decisions", "summary", "discussion", "tasks", "participants", "meeting notes", "recap", "commitments", "next steps"],
+    "ru": ["ключевые моменты", "основные моменты", "решения", "обсуждение", "задачи", "участники", "итоги", "краткое содержание", "обязательства", "следующие шаги"],
+    "es": ["puntos principales", "puntos clave", "tareas asignadas", "decisiones", "decisiones finales", "resumen", "discusión", "tareas", "participantes", "compromisos", "próximos pasos"]
   },
   "profiles": {
     "shipped": {},

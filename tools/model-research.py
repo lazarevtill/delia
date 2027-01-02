@@ -456,8 +456,11 @@ def writing_problems(case, task, text):
     if tasks is not None and (len(items) != len(tasks) or (task == "actions" and len(items) != len(lines))):
         yield "format: expected task list"
     foreign = {h for lang, words in STUDY["headings"].items() if lang != case["language"] for h in words}
+    # The model can put the first sentence after a short label such as "Recap: …".
     headings = (line.strip("#* :").casefold() for line in lines if line.startswith(("#", "**")))
-    if any(part.strip() in foreign for heading in headings for part in re.split(r"[()]", heading)):
+    labels = (line.partition(":")[0].strip("#* ").casefold() for line in lines if ":" in line)
+    if (any(label in foreign for label in labels)
+            or any(part.strip() in foreign for heading in headings for part in re.split(r"[()]", heading))):
         yield "format: untranslated heading"
     for action in tasks or ():
         owner, *words = action["words"]

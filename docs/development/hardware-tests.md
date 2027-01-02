@@ -115,7 +115,9 @@ and an 8-bit key/value cache at the same context length. `greedy` sets temperatu
 the two. `previous` replays the earlier task and question prompts against the same cases. It keeps the original
 transcript language instruction even for written notes. `shipped` uses the language of My notes in the absence
 of a transcript. A language chosen by the user takes priority in both profiles. `grounded` tries an alternative prompt for questions across calls. `focused` changes the
-general summary and action list instructions. Scoring rejects unsupported transcript times, including hour-long offsets, and checks a fixed list of common section headings in the other two languages. This catches known mistakes and still requires a human check of the answers.
+general summary and action list instructions. Scoring rejects unsupported transcript times, including hour-long offsets.
+It checks headings and introductory labels such as “Recap” against a fixed list in the other two languages.
+This catches known mistakes and still requires a human check of the answers.
 
 - `standard` (default) asks for a summary, action list, title, cited answer and an answer absent from the transcript
   in each language, 15 requests per round.

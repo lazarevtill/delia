@@ -778,6 +778,15 @@ class ModelResearch(unittest.TestCase):
         items = "- [ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"
         for heading in ["### Puntos Principales (Main Points)", "# Decisiones finales", "**Задачи**"]:
             self.assertIn("format: untranslated heading", list(bench.writing_problems(case, "summary", heading + "\n" + items)))
+        for language in ("ru", "es"):
+            sample = dict(case, language=language)
+            for heading in ("Recap:", "Recap: Sara", "**Recap:**", "### Commitments", "**Action items**: Sara"):
+                flags = list(bench.writing_problems(sample, "summary", heading + "\n" + items))
+                self.assertIn("format: untranslated heading", flags, heading)
+            for line in ("# Project Recap", "Sara: Recap", "01:23", "- [ ] Nora: Review Recap",
+                         "- [ ] Sara (Next Steps) (2:40)"):
+                flags = list(bench.writing_problems(sample, "summary", line + "\n" + items))
+                self.assertNotIn("format: untranslated heading", flags, line)
         self.assertIn("citation: unsupported time", list(bench.writing_problems(case, "actions", items + " (1:02:40)")))
         self.assertIn("citation: unsupported time", list(bench.source_problems(case, "question",
                       "Nora by Thursday (2:40) [1]. And on Friday (7:45) [1].")))
