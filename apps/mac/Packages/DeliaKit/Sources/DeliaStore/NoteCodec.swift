@@ -1,3 +1,4 @@
+import CryptoKit
 import DeliaCore
 import Foundation
 import Synchronization
@@ -6,16 +7,44 @@ public enum NoteFileError: Error { case invalid, newer, tooLarge }
 /// The Mac envelope is one JSON object. Its first line is the complete header followed by a comma.
 /// Reading a list stops at that newline; it never decodes the body or retains a transcript.
 public enum NoteCodec {
-    public static func encode(_ note: StoredNote, limit: Int) throws -> Data {
-        try validate(note)
+    private static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let header = try encoder.encode(note.header)
+        return encoder
+    }
+    private static func headerLine(_ value: NoteHeader, limit: Int, using encoder: JSONEncoder) throws -> Data {
+        let header = try encoder.encode(value)
         guard header.count + 12 <= limit else { throw NoteFileError.tooLarge }
+        return Data("{\"header\":".utf8) + header + Data(",\n".utf8)
+    }
+    public static func encode(_ note: StoredNote, limit: Int) throws -> Data {
+        try validate(note)
+        let encoder = encoder()
         // The typed records have fixed keys and integer numbers. JSONEncoder handles every string,
         // including transcript text. Only bytes read from outside this encoder need the strict parser.
-        return Data("{\"header\":".utf8) + header + Data(",\n\"body\":".utf8)
+        return try headerLine(note.header, limit: limit, using: encoder) + Data("\"body\":".utf8)
             + (try encoder.encode(note.body)) + Data("}\n".utf8)
+    }
+    /// Only a successful write of our canonical encoding can establish this snapshot. Keep the header
+    /// and a digest, never the transcript. Any change on disk requires the ordinary strict reader.
+    struct ProgressSnapshot {
+        let header: NoteHeader
+        let byteCount: Int
+        private let digest: SHA256.Digest
+        init(header: NoteHeader, saved: Data) {
+            self.header = header
+            byteCount = saved.count
+            digest = SHA256.hash(data: saved)
+        }
+        func advancing(to sequence: Int, in data: Data, limit: Int) throws -> (NoteHeader, Data)? {
+            guard sequence > (header.runSequence ?? 0), data.count == byteCount, SHA256.hash(data: data) == digest,
+                  let newline = data.firstIndex(of: 10) else { return nil }
+            var next = header
+            next.runSequence = sequence
+            var bytes = try headerLine(next, limit: limit, using: encoder())
+            bytes.append(data.suffix(from: newline + 1))
+            return (next, bytes)
+        }
     }
     /// A full note and a listed header use the same strict reader. Each owns its pool, as a Swift concurrency
     /// thread drains only when it runs out of work.

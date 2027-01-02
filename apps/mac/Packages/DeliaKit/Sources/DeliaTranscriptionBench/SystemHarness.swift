@@ -297,8 +297,8 @@ public struct SystemHarness: Sendable {
     }
 }
 /// Task 6's whole-note progress save, `count` times, on a copy of the largest ready note in `prepared`: through a
-/// re-transcription run's token, each save loads and writes the whole note. A diagnostic in its own process; the
-/// prepared note is untouched.
+/// re-transcription run's token, each save checks the current bytes and atomically writes the whole note.
+/// The prepared note is untouched.
 func progressSaveCost(prepared: URL, work: URL, headerLimit: Int, count: Int) async throws -> [String: Double] {
     guard count > 0 else { throw MetricError.invalid }
     try requireNew(work)

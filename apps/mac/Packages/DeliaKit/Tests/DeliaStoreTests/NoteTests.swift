@@ -456,6 +456,117 @@ func savedNote(_ store: NoteStore, status: NoteStatus, samples: Int = 1, startMs
     #expect(try await store.load(note.header.id) == accepted)
 }
 
+// spec: recording R35, note R24
+@Test func progressPersistsEverySequenceWithoutParsingTheSameSavedTranscriptAgain() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failures = WriteFailures()
+    let store = try NoteStore(dir: dir, headerLimit: 262144, atomicWrite: failures.write)
+    let id = try await savedNote(store, status: .ready).header.id
+    let (token, _) = try await store.beginRun(id, generation: "again", purpose: .retranscribe(.ru), length: recordedSampleCount)
+    var expected = try await store.update(id) {
+        $0.header.title = "Edited \"title\"\n中"
+        $0.header.titleOwn = true
+        $0.body.lines[0].text = "Текст\n\u{0000} with \"quotes\" and a literal ,\\n"
+    }
+    let file = try store.folder(id).appending(path: "note.json")
+    let before = try Data(contentsOf: file)
+    failures.remaining.withLock { $0 = 1 }
+    await #expect(throws: POSIXError.self) { try await store.recordProgress(token, sequence: 1) }
+    #expect(try Data(contentsOf: file) == before)
+    let count = ParseCount()
+    for sequence in [1, 9, 10, 100, Int.max] {
+        let saved = try await NoteCodec.$parses.withValue(count) { try await store.recordProgress(token, sequence: sequence) }
+        #expect(saved)
+        expected.header.runSequence = sequence
+        #expect(try Data(contentsOf: file) == NoteCodec.encode(expected, limit: 262144))
+    }
+    #expect(count.value.withLock { $0 } == 0)
+    #expect(try await store.load(id) == expected)
+}
+
+// spec: recording R35, note R24
+@Test func progressRechecksAReplacedFileEvenAtTheSameLength() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let store = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await savedNote(store, status: .processing).header.id
+    let (token, note) = try await store.beginRun(id, generation: "one", purpose: .stopped, length: recordedSampleCount)
+    let file = try store.folder(id).appending(path: "note.json")
+    let original = try Data(contentsOf: file)
+    var edited = note
+    edited.body.lines[0].text = "new transcript"
+    let external = try NoteCodec.encode(edited, limit: 262144)
+    #expect(external.count == original.count)
+    try writeAtomic(external, to: file)
+    #expect(try await store.recordProgress(token, sequence: 1))
+    #expect(try await store.load(id).body == edited.body)
+    edited.header.runGeneration = "two"
+    edited.header.runSequence = 1
+    let replaced = try NoteCodec.encode(edited, limit: 262144)
+    try writeAtomic(replaced, to: file)
+    #expect(try await !store.recordProgress(token, sequence: 2))
+    #expect(try Data(contentsOf: file) == replaced)
+    edited = note
+    edited.header.id = "2"
+    let misplaced = try NoteCodec.encode(edited, limit: 262144)
+    try writeAtomic(misplaced, to: file)
+    await #expect(throws: NoteFileError.invalid) { try await store.recordProgress(token, sequence: 2) }
+    #expect(try Data(contentsOf: file) == misplaced)
+    let newer = Data(#"{"header":{"schemaVersion":5,"extra":0.5},"body":{}}"#.utf8)
+    try writeAtomic(newer, to: file)
+    await #expect(throws: NoteFileError.newer) { try await store.recordProgress(token, sequence: 3) }
+    #expect(try Data(contentsOf: file) == newer)
+    let broken = Data(String(decoding: original, as: UTF8.self).replacingOccurrences(of: "old transcript", with: "old\ntranscript").utf8)
+    #expect(broken.count == original.count && broken != original)
+    try writeAtomic(broken, to: file)
+    let stale = RunToken(id: id, generation: "old", languageRevision: 0)
+    #expect(try await !store.recordProgress(stale, sequence: 3))
+    #expect(try Data(contentsOf: file) == broken)
+    await #expect(throws: NoteFileError.invalid) { try await store.recordProgress(token, sequence: 3) }
+    #expect(try Data(contentsOf: file.appendingPathExtension("bad")) == broken)
+}
+
+// spec: recording R35, note R24
+@Test func progressAfterAnAmbiguousWriteOrAnotherNotesRunReadsTheLatestSequence() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let failAfterWrite = Mutex(false)
+    let store = try NoteStore(dir: dir, headerLimit: 262144, atomicWrite: { data, file in
+        try writeAtomic(data, to: file)
+        if failAfterWrite.withLock({ $0 }) { throw POSIXError(.EIO) }
+    })
+    let id = try await savedNote(store, status: .processing).header.id
+    let (one, _) = try await store.beginRun(id, generation: "a", purpose: .stopped, length: recordedSampleCount)
+    failAfterWrite.withLock { $0 = true }
+    await #expect(throws: POSIXError.self) { try await store.recordProgress(one, sequence: 5) }
+    failAfterWrite.withLock { $0 = false }
+    #expect(try await !store.recordProgress(one, sequence: 4))
+    #expect(try await store.recordProgress(one, sequence: 6))
+    let other = try await savedNote(store, status: .processing, startMs: 2).header.id
+    let (two, _) = try await store.beginRun(other, generation: "a", purpose: .stopped, length: recordedSampleCount)
+    #expect(try await store.recordProgress(one, sequence: 7))
+    #expect(try await store.recordProgress(two, sequence: 1))
+    #expect(try await store.load(id).header.runSequence == 7)
+    #expect(try await store.load(other).header.runSequence == 1)
+}
+
+// spec: recording R35, note R2 R24
+@Test func aProgressSequenceGrowingByADigitStillChecksTheHeaderLimit() async throws {
+    let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: dir.root) }
+    let initial = try NoteStore(dir: dir, headerLimit: 262144)
+    let id = try await savedNote(initial, status: .processing).header.id
+    let (token, note) = try await initial.beginRun(id, generation: "one", purpose: .stopped, length: recordedSampleCount)
+    let file = try initial.folder(id).appending(path: "note.json")
+    let limit = try #require(try Data(contentsOf: file).firstIndex(of: 10)) + 1
+    let store = try NoteStore(dir: dir, headerLimit: limit)
+    try await store.save(note)
+    #expect(try await store.recordProgress(token, sequence: 9))
+    await #expect(throws: NoteFileError.tooLarge) { try await store.recordProgress(token, sequence: 10) }
+    #expect(try await store.load(id).header.runSequence == 9)
+}
+
 // spec: recording R9 R12
 @Test func staleRunCannotSave() async throws {
     let dir = try DataDir.at(FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))

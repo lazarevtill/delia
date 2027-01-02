@@ -51,6 +51,7 @@ public actor NoteStore {
     private let removeRetainedFile: @Sendable (URL) throws -> Void
     private let trashItem: @Sendable (URL) throws -> URL?
     private let liveSave: Duration
+    private var progressSnapshot: NoteCodec.ProgressSnapshot?
     /// The note being recorded as its last live window left it, and since when a line of it waits to be saved (recording R34), so
     /// a long call's whole note is neither read nor written at each window. `load` gives it, so any other change of the note
     /// saves its lines too, Stop's among them.
@@ -136,11 +137,19 @@ public actor NoteStore {
     @discardableResult public func save(_ note: StoredNote) throws -> StoredNote {
         var note = note; note.header.schemaVersion = NoteCodec.version(note)
         let bytes = try NoteCodec.encode(note, limit: limit)
-        try atomicWrite(bytes, folder(note.header.id).appending(path: "note.json"))
+        try writeNote(bytes, header: note.header)
         if live?.note.header.id == note.header.id {
             live = note.header.status == .recording && note.header.endMs == nil ? (note, nil) : nil
         }
         return note
+    }
+    private func writeNote(_ bytes: Data, header: NoteHeader) throws {
+        try atomicWrite(bytes, folder(header.id).appending(path: "note.json"))
+        if header.status == .processing, header.runGeneration != nil {
+            progressSnapshot = NoteCodec.ProgressSnapshot(header: header, saved: bytes)
+        } else if progressSnapshot?.header.id == header.id {
+            progressSnapshot = nil
+        }
     }
     public func update(_ id: String, _ change: @Sendable (inout StoredNote) throws -> Void) throws -> StoredNote {
         var note = try load(id); try change(&note); return try save(note)
@@ -507,6 +516,10 @@ public struct RunToken: Sendable, Equatable {
     public init(id: String, generation: String, languageRevision: Int) {
         self.id = id; self.generation = generation; self.languageRevision = languageRevision
     }
+    fileprivate func matches(_ header: NoteHeader) -> Bool {
+        header.id == id && header.status == .processing && header.runGeneration == generation
+            && (header.languageRevision ?? 0) == languageRevision
+    }
 }
 /// Why a run starts: Stop or launch recovery, Retry of a failed note, or re-transcription of a ready one.
 public enum RunPurpose: Sendable { case stopped, retry, retranscribe(MeetingLanguage) }
@@ -529,9 +542,31 @@ public struct AudioAvailability: Sendable, Equatable {
 // Kept in this file so the run operations can use the actor's private header reader.
 // Each operation validates and saves in one actor turn, with no suspension between its check and its save.
 extension NoteStore {
+    /// Never materialize an oversized replacement before its header has been checked.
+    private func progressBytes(in dir: URL, expected: Int) throws -> Data? {
+        let file = try FileHandle(forReadingFrom: dir.appending(path: "note.json"))
+        defer { try? file.close() }
+        guard try file.seekToEnd() == UInt64(expected) else { return nil }
+        try file.seek(toOffset: 0)
+        return try file.read(upToCount: expected + 1)
+    }
     public func recordProgress(_ token: RunToken, sequence: Int) throws -> Bool {
-        guard try runIsCurrent(token), sequence > (try readHeader(folder(token.id)).runSequence ?? 0) else { return false }
-        _ = try update(token.id) { $0.header.runSequence = sequence }
+        let dir = try folder(token.id)
+        func accepts(_ header: NoteHeader) -> Bool {
+            token.matches(header) && sequence > (header.runSequence ?? 0)
+        }
+        if let snapshot = progressSnapshot, accepts(snapshot.header),
+           let data = try progressBytes(in: dir, expected: snapshot.byteCount),
+           let (header, bytes) = try snapshot.advancing(to: sequence, in: data, limit: limit) {
+            try writeNote(bytes, header: header)
+            return true
+        }
+        // A stale event must leave even a damaged body alone. Check the header before loading it.
+        guard try accepts(readHeader(dir)) else { return false }
+        var note = try load(token.id)
+        guard accepts(note.header) else { return false }
+        note.header.runSequence = sequence
+        try save(note)
         return true
     }
     /// Each changed note's audioKept, after the sweep's own failures. A note that cannot be reloaded is added to the
@@ -603,8 +638,7 @@ extension NoteStore {
         return (RunToken(id: id, generation: generation, languageRevision: note.header.languageRevision ?? 0), note)
     }
     public func runIsCurrent(_ token: RunToken) throws -> Bool {
-        let h = try readHeader(folder(token.id))
-        return h.status == .processing && h.runGeneration == token.generation && (h.languageRevision ?? 0) == token.languageRevision
+        try token.matches(readHeader(folder(token.id)))
     }
     /// Replaces lines and speakers as a unit on the latest saved note, keeping My notes, title and warnings.
     /// A cancelled caller saves nothing: the check runs in the same actor turn as the save.
