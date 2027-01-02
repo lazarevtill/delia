@@ -8,13 +8,13 @@ publish = false
 delia-core = { path = "../delia-core" }
 ring = "=0.17.14"
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.154"
-sha2 = "=0.11.1"
-ureq = { version = "=3.5.1", default-features = false, features = ["rustls", "platform-verifier"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(windows)'.dependencies]
 mio = { version = "=1.2.6", features = ["net", "os-poll"] }
-ureq = { version = "=3.5.1", default-features = false, features = ["win-system-proxy"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["win-system-proxy"] }
 
 [dev-dependencies]
 mio = { version = "=1.2.6", features = ["net", "os-poll"] }

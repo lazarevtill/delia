@@ -24,6 +24,22 @@ class InstallerStrings(unittest.TestCase):
         self.assertEqual(self.nsis["languages"], ["English", "Russian", "Spanish"])
         self.assertEqual(list(self.nsis["customLanguageFiles"]), self.nsis["languages"])
 
+    def test_windows_bundle_contains_the_project_and_dependency_notices(self):
+        resources = json.loads((SHELL / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]["resources"]
+        files = {target: (SHELL / source).resolve() for source, target in resources.items()}
+        required = {
+            "NOTICE.md": ROOT / "NOTICE.md",
+            "LICENSE": ROOT / "LICENSE",
+            "LICENSE-ASSETS.md": ROOT / "LICENSE-ASSETS.md",
+            "licenses/fluent-icons.txt": ROOT / "apps/windows/ui/src/assets/icons/LICENSE",
+        }
+        for name in ("Unicode-3.0.txt", "aws-lc-rs.txt", "aws-lc-sys.txt"):
+            required["licenses/" + name] = ROOT / "shared/licenses" / name
+        for target, expected in required.items():
+            with self.subTest(target=target):
+                self.assertEqual(files.get(target), expected)
+                self.assertGreater(expected.stat().st_size, 0)
+
     def test_installer_has_current_tauri_messages_and_named_values(self):
         # Delia overrides the entire file, so a new Tauri message has no upstream fallback.
         for language, path in self.nsis["customLanguageFiles"].items():

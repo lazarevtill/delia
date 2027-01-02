@@ -145,7 +145,7 @@ impl Http {
                 CONFIG.user_agent,
                 env!("CARGO_PKG_VERSION")
             ))
-            // The Windows certificate store, so a network that inspects TLS with its own root still downloads.
+            // Use the platform's certificate store, including any roots installed by the user's organization.
             .tls_config(
                 TlsConfig::builder()
                     .root_certs(RootCerts::PlatformVerifier)
@@ -197,15 +197,12 @@ pub(crate) fn capped(
     max_bytes: u64,
 ) -> Result<(u16, Vec<u8>), ureq::Error> {
     let status = response.status().as_u16();
-    // ureq's limit fails a body of exactly the limit, so the read may take one byte more and the length decides.
+    // ureq 3.6 accepts the exact size and rejects the first excess byte, even before EOF.
     let bytes = response
         .body_mut()
         .with_config()
-        .limit(max_bytes.saturating_add(1))
+        .limit(max_bytes)
         .read_to_vec()?;
-    if bytes.len() as u64 > max_bytes {
-        return Err(ureq::Error::BodyExceedsLimit(max_bytes));
-    }
     Ok((status, bytes))
 }
 

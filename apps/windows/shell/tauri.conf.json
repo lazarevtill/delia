@@ -30,7 +30,14 @@
     "publisher": "Delia",
     "icon": ["../../../shared/brand/icons/windows/Delia.ico"],
     "resources": {
-      "llama/": "llama/"
+      "llama/": "llama/",
+      "../../../NOTICE.md": "NOTICE.md",
+      "../../../LICENSE": "LICENSE",
+      "../../../LICENSE-ASSETS.md": "LICENSE-ASSETS.md",
+      "../ui/src/assets/icons/LICENSE": "licenses/fluent-icons.txt",
+      "../../../shared/licenses/Unicode-3.0.txt": "licenses/Unicode-3.0.txt",
+      "../../../shared/licenses/aws-lc-rs.txt": "licenses/aws-lc-rs.txt",
+      "../../../shared/licenses/aws-lc-sys.txt": "licenses/aws-lc-sys.txt"
     },
     "windows": {
       "nsis": {

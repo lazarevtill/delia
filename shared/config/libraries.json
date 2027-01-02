@@ -42,6 +42,20 @@
     "shipped": "Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files, as Microsoft's Visual C++ Redistributable (x64) brings them"
   },
   {
+    "name": "aws-lc-rs",
+    "version": "1.20.0",
+    "license": "ISC AND (Apache-2.0 OR ISC)",
+    "url": "https://github.com/aws/aws-lc-rs",
+    "shipped": "Linked into the Windows and Linux desktop through rustls. See shared/licenses/aws-lc-rs.txt"
+  },
+  {
+    "name": "aws-lc-sys",
+    "version": "0.48.0",
+    "license": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
+    "url": "https://github.com/aws/aws-lc-rs",
+    "shipped": "Linked into the Windows and Linux desktop through rustls. See shared/licenses/aws-lc-sys.txt"
+  },
+  {
     "name": "glib (Rust bindings)",
     "version": "0.22.11",
     "license": "MIT",

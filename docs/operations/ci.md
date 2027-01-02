@@ -34,7 +34,7 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, wi
 3. Download the llama.cpp zip that `archive` of `shared/config/llama-server.json` names into `$RUNNER_TEMP/LLAMA_SERVER_ARCHIVE_DIR`, and Microsoft's VC++ redistributable that `vcRuntime.redist` names into `$RUNNER_TEMP/VC_REDIST_DIR`, check each one's sha256 and set each variable to its folder ([Build](build.md#the-llamacpp-archive)).
 4. `node scripts/check-all.mjs`, the same command as a local run: `python tools/delia.py check` and the tool tests (`python -m unittest discover -s tools/tests`), `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --all --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
 5. `python ../../tools/check-desktop-ui.py` with a disposable WebView2 profile.
-6. `npm run tauri bundle -- --debug --bundles nsis --no-sign` compiles the debug installer, including the three translations and local hooks. The job fails on missing LangString warnings or an absent or empty installer. It stays on the runner.
+6. `npm run tauri bundle -- --debug --bundles nsis --no-sign` compiles the debug installer, including the three translations and local hooks. The job fails on missing LangString warnings or an absent or empty installer. The runner uses 7-Zip to extract the seven notice and license files and compare them byte for byte with the sources. The installer stays on the runner and is never executed.
 
 #### The Rust build cache
 

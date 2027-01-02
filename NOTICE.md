@@ -70,6 +70,18 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: Microsoft Visual Studio distributable code
 - Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files, as Microsoft's Visual C++ Redistributable (x64) brings them
 
+### aws-lc-rs 1.20.0
+
+- URL: https://github.com/aws/aws-lc-rs
+- License: ISC AND (Apache-2.0 OR ISC)
+- Linked into the Windows and Linux desktop through rustls. See shared/licenses/aws-lc-rs.txt
+
+### aws-lc-sys 0.48.0
+
+- URL: https://github.com/aws/aws-lc-rs
+- License: ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
+- Linked into the Windows and Linux desktop through rustls. See shared/licenses/aws-lc-sys.txt
+
 ### glib (Rust bindings) 0.22.11
 
 - URL: https://github.com/gtk-rs/gtk-rs-core

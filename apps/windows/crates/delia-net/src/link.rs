@@ -358,10 +358,10 @@ mod tests {
         assert_eq!(heads.lock().unwrap().len(), 2);
     }
 
-    /// A loopback server on `127.0.0.2` that counts its connections and answers none, as the https host a redirect
-    /// leads to: Delia reaching it shows the redirect was followed.
+    /// The first server uses a numeric address. The name localhost gives the second server a distinct
+    /// host for the allowlist check without requiring a second loopback interface.
     fn elsewhere() -> (u16, Arc<AtomicUsize>) {
-        let listener = TcpListener::bind("127.0.0.2:0").unwrap();
+        let listener = TcpListener::bind("localhost:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let count = Arc::new(AtomicUsize::new(0));
         let seen = count.clone();
@@ -381,7 +381,7 @@ mod tests {
         let (url, _) = serve(move |_| {
             reply(
                 "302 Found",
-                &format!("Location: https://127.0.0.2:{port}/calendar.ics\r\n"),
+                &format!("Location: https://localhost:{port}/calendar.ics\r\n"),
                 "",
             )
         });
@@ -397,7 +397,7 @@ mod tests {
             "a host not allowed is never reached"
         );
         // Allowed, it is reached: over https, which the fake host cannot answer.
-        let allowed = ["127.0.0.2".to_string()];
+        let allowed = ["localhost".to_string()];
         assert_eq!(
             fetch(&http, &url, &allowed, 1_000, None, LIMIT),
             Err(LinkError::Network)
@@ -440,6 +440,18 @@ mod tests {
             Err(LinkError::TooLarge)
         );
         assert!(fetch(&http, &format!("{url}/a.ics"), &[], size, None, LIMIT).is_ok());
+    }
+
+    // spec: calendar R14
+    #[test]
+    fn the_first_excess_byte_is_enough_even_when_the_server_stops_early() {
+        let (url, _) = serve(|_| {
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nabcd".to_vec()
+        });
+        assert_eq!(
+            fetch(&Http::loopback(), &url, &[], 3, None, LIMIT),
+            Err(LinkError::TooLarge)
+        );
     }
 
     // spec: calendar R14

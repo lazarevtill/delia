@@ -28,7 +28,7 @@ The Windows app sends every request but one through one HTTP client, `Http` of `
 
 The manifest allows these redirect hosts; it does not predict which one a server will choose. The client accepts at most two redirects and requires HTTPS. Its test-only client accepts loopback HTTP without a proxy. DeliaNet sends the User-Agent it is given (`Delia` in `shared/config/net.json`) and `Accept-Language: *` in place of the user's languages; only its test initializer reaches a loopback HTTP server.
 
-TLS validation uses the Windows certificate store through `RootCerts::PlatformVerifier`; DeliaNet uses URLSession's validation against the macOS system trust store. Certificate validation can cause OS requests for revocation or missing intermediate certificates. Their destinations depend on the certificate chain, not the model host allowlist.
+The Windows and Linux HTTP clients use rustls with AWS-LC. `RootCerts::PlatformVerifier` validates server certificates using system trust. On macOS, DeliaNet uses URLSession and the macOS trust store. Certificate validation can cause OS requests for revocation or missing intermediate certificates. Their destinations depend on the certificate chain, not the model host allowlist.
 
 This table describes Delia's own HTTP calls. It is not a process-level network filter or a measured inventory of OS and WebView2 traffic. Development also uses the Vite server, and the optional UI run check uses a local WebView2 DevTools port ([Windows](../platforms/windows.md)).
 
