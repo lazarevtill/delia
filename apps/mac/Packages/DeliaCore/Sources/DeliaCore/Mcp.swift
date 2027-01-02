@@ -1,5 +1,5 @@
 // Spec: docs/specs/mcp.md
-// The local MCP server's protocol (R3 to R10), as Windows' `delia-mcp/src/lib.rs`: one JSON-RPC message in, at most one
+// The local MCP server's protocol (R3 to R11), as Windows' `delia-mcp/src/lib.rs`: one JSON-RPC message in, at most one
 // reply out, over the ready calls a library reads without changing anything. Modern requests (per-request `_meta`) are
 // served on their own; `initialize` starts the legacy revision for the rest of the process. No I/O.
 import Foundation
@@ -14,6 +14,7 @@ public struct McpConfig: Decodable, Sendable {
     /// R4: how long a client may keep `server/discover`'s and `tools/list`'s answers, and for whom.
     public struct Cache: Decodable, Sendable { public let ttlMs: Int, scope: String }
     public struct Limits: Decodable, Sendable {
+        public let pendingRequests: Int
         public let listDefault, listMax, searchDefault, searchMax, queryMaxChars, snippetsPerCall, snippetChars, readChars: Int
     }
     public struct Tool: Decodable, Sendable { public let name, title, description: String }
@@ -36,7 +37,7 @@ public struct McpConfig: Decodable, Sendable {
 /// for none, also for a summary file that is broken or newer.
 public protocol McpLibrary: Sendable {
     func switchOn() -> Bool
-    func calls() throws -> [NoteHeader]
+    func calls(stoppingIf stopped: @Sendable () -> Bool) throws -> [NoteHeader]
     func call(_ id: String) throws -> StoredNote?
     func summary(_ id: String) -> String?
 }
@@ -46,9 +47,11 @@ private let capabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
 private let serverInfoKey = "io.modelcontextprotocol/serverInfo"
 
 /// One server process: its library, how it names itself, the export's words and the legacy revision `initialize` chose (R5).
-public struct McpServer {
+public struct McpServer: Sendable {
     let config: McpConfig, library: any McpLibrary, version: String, labels: ExportLabels
     var legacy: String?
+    private var current: McpRequest?
+    private var stopped: Bool { current?.stopped == true }
 
     public init(config: McpConfig, library: any McpLibrary, version: String, labels: ExportLabels) {
         self.config = config; self.library = library; self.version = version; self.labels = labels
@@ -57,12 +60,27 @@ public struct McpServer {
     /// R3: the reply to one line of input, as one line, or nil for a blank line or a notification.
     public mutating func handle(_ line: String) -> String? {
         if line.unicodeScalars.allSatisfy(\.properties.isWhitespace) { return nil }
+        guard let message = Self.parse(line) else { return Self.parseError(config) }
+        return reply(message).map(Self.line)
+    }
+
+    static func parse(_ line: String) -> Any? {
         // No JSON holds a NUL byte or starts with a byte order mark, though JSONSerialization would take either as another
         // encoding; and a number past what a reply can write, such as 1e400, is none either, as Windows reads it.
         guard !line.utf8.contains(0), !line.utf8.starts(with: [0xEF, 0xBB, 0xBF]),
               let message = try? JSONSerialization.jsonObject(with: Data(line.utf8), options: .fragmentsAllowed),
-              JSONSerialization.isValidJSONObject([message]) else { return Self.parseError(config) }
-        return reply(message).map(Self.line)
+              JSONSerialization.isValidJSONObject([message]) else { return nil }
+        return message
+    }
+
+    mutating func process(_ request: McpRequest) -> String? {
+        current = request
+        defer { current = nil }
+        guard !stopped else { return nil }
+        return request.message.withLock { value in
+            guard let value else { return Self.parseError(config) }
+            return reply(value).map(Self.line)
+        }
     }
 
     /// R3: the reply to a line that is not JSON, as one line; also to one that is not UTF-8, which the helper reads.
@@ -70,7 +88,7 @@ public struct McpServer {
 
     private mutating func reply(_ message: Any) -> [String: Any]? {
         guard let object = message as? [String: Any] else { return Self.error(nil, -32600, config.errors.invalidRequest) }
-        let id = object["id"], usable: Any? = id is String || integer(id) != nil ? id : nil
+        let id = object["id"], usable: Any? = id is String || mcpInteger(id) != nil ? id : nil
         guard object["jsonrpc"] as? String == "2.0", let method = object["method"] as? String else {
             return Self.error(usable, -32600, config.errors.invalidRequest)
         }
@@ -200,27 +218,33 @@ public struct McpServer {
         }
         default: readArguments(arguments).map { readCall($0.id, part: $0.part) }
         }
+        // R2: access can change while a long scan is reading the library.
+        guard !stopped, library.switchOn() else { return .success(Self.refused(config.messages.off)) }
         return .success(outcome ?? Self.refused(config.messages.badArguments))
     }
 
     /// R8.
     private func listCalls(_ limit: UInt64) -> [String: Any] {
         let calls: [NoteHeader]
-        do { calls = try library.calls() } catch { return unreadable(error) }
-        return Self.structured(["calls": calls.prefix(Int(limit)).map { call -> [String: Any] in
-            ["id": call.id, "title": call.title, "start": call.startLocal, "minutes": callMinutes(startMs: call.startMs, endMs: call.endMs),
-             "summary": library.summary(call.id) != nil]
-        }])
+        do { calls = try library.calls(stoppingIf: { stopped }) } catch { return unreadable(error) }
+        var rows: [[String: Any]] = []
+        for call in calls.prefix(Int(limit)) {
+            if stopped { break }
+            rows.append(["id": call.id, "title": call.title, "start": call.startLocal,
+                         "minutes": callMinutes(startMs: call.startMs, endMs: call.endMs),
+                         "summary": library.summary(call.id) != nil])
+        }
+        return Self.structured(["calls": rows])
     }
 
     /// R9.
     private func searchCalls(_ query: String, _ limit: UInt64) -> [String: Any] {
         let calls: [NoteHeader]
-        do { calls = try library.calls() } catch { return unreadable(error) }
+        do { calls = try library.calls(stoppingIf: { stopped }) } catch { return unreadable(error) }
         let words = Search.words(query)
         var found: [[String: Any]] = []
         for header in calls {
-            if found.count == Int(limit) { break }
+            if stopped || found.count == Int(limit) { break }
             // A call whose file cannot be read now is left out, as the notes list leaves it (note R6).
             guard let note = try? library.call(header.id),
                   let snippets = Search.found(Search.Text(note: note, summary: library.summary(header.id)), words: words,
@@ -238,6 +262,7 @@ public struct McpServer {
             guard let found = try library.call(id) else { return Self.refused(fill(config.messages.notFound, id)) }
             note = found
         } catch { return unreadable(error) }
+        guard !stopped else { return [:] } // The transport discards the whole reply.
         let text = markdownExport(title: note.header.title, startLocal: note.header.startLocal, startMs: note.header.startMs,
                                   endMs: note.header.endMs, myNotes: note.body.myNotes, speakers: note.body.speakers,
                                   lines: note.body.lines, labels: labels, summary: library.summary(id))
@@ -304,13 +329,13 @@ public struct McpServer {
 
 /// R3: a JSON integer, the way Windows reads one: a number that is neither a boolean nor written with a fraction or an
 /// exponent, from the least 64-bit signed integer to the greatest unsigned one.
-private func integer(_ value: Any?) -> NSNumber? {
+func mcpInteger(_ value: Any?) -> NSNumber? {
     guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(), !CFNumberIsFloatType(number) else { return nil }
     return number
 }
 
 /// R6: a JSON integer from 0; nil for anything else, a negative number among them.
-private func whole(_ value: Any?) -> UInt64? { integer(value).flatMap { UInt64(exactly: $0) } }
+private func whole(_ value: Any?) -> UInt64? { mcpInteger(value).flatMap { UInt64(exactly: $0) } }
 
 /// `{0}`, `{1}` and `{2}` of a config text filled in one pass, so an argument that holds `{1}` stays as it is.
 private func fill(_ text: String, _ args: String...) -> String {

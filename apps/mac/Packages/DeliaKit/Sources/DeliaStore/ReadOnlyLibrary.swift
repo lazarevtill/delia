@@ -29,11 +29,12 @@ public struct ReadOnlyLibrary: McpLibrary {
 
     /// R7: the ready calls, newest first, as the notes list sorts them; a notes folder that is not there holds none, and a
     /// note that cannot be read is left out, as the list leaves it.
-    public func calls() throws -> [NoteHeader] {
+    public func calls(stoppingIf stopped: @Sendable () -> Bool = { false }) throws -> [NoteHeader] {
         guard let notes else { return [] }
         let folders: [URL]
-        do { folders = try noteFolders(notes) } catch CocoaError.fileReadNoSuchFile { return [] }
-        let calls = scanHeaders(in: folders, limit: headerLimit) { isCall($0) ? $0 : nil }
+        do { folders = try noteFolders(notes, stoppingIf: stopped) } catch CocoaError.fileReadNoSuchFile { return [] }
+        let calls = scanHeaders(in: folders, limit: headerLimit, stoppingIf: stopped) { isCall($0) ? $0 : nil }
+        if stopped() { throw CancellationError() }
         return calls.rows.sorted(by: NoteStore.listedFirst)
     }
 
@@ -57,9 +58,9 @@ public struct ReadOnlyLibrary: McpLibrary {
 
 /// Read only the first line of independent files. The caller decides what to keep and
 /// how to order the rows. A filtered row is not an unreadable note. No note is mutated.
-func scanHeaders<Row: Sendable>(in folders: [URL], limit: Int,
+func scanHeaders<Row: Sendable>(in folders: [URL], limit: Int, stoppingIf stopped: @Sendable () -> Bool = { false },
                                 keep: @Sendable (NoteHeader) throws -> Row?) -> (rows: [Row], unreadable: Int) {
-    scanNoteFiles(folders) { try keep(readNoteHeader($0, limit: limit)) }
+    scanNoteFiles(folders) { stopped() ? nil : try keep(readNoteHeader($0, limit: limit)) }
 }
 
 /// Wait for all independent reads before the caller starts any mutation.
@@ -77,7 +78,7 @@ func scanNoteFiles<Input: Sendable, Row: Sendable>(_ files: [Input], read: @Send
 }
 
 /// The note folders in `notes`: folders, not links, named by a valid id. Reading only.
-func noteFolders(_ notes: URL) throws -> [URL] {
+func noteFolders(_ notes: URL, stoppingIf stopped: () -> Bool = { false }) throws -> [URL] {
     let directory = try notes.withUnsafeFileSystemRepresentation { path in
         guard let path else { throw NoteFileError.invalid }
         guard let opened = opendir(path) else {
@@ -94,6 +95,7 @@ func noteFolders(_ notes: URL) throws -> [URL] {
     // filesystem that does not report it. A link never counts as a directory.
     var folders: [URL] = []
     while true {
+        if stopped() { throw CancellationError() }
         errno = 0
         guard let item = readdir(directory) else {
             if errno == 0 { return folders }

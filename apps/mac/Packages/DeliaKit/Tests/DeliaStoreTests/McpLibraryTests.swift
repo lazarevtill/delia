@@ -4,6 +4,7 @@
 import DeliaCore
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 private let shared = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -253,6 +254,19 @@ private func readyCall(_ id: String, _ text: String, startMs: Int64) -> StoredNo
     #expect(throws: NoteFileError.invalid) { try store.folder("3") }
     let listing = try await store.list()
     #expect(listing.notes.map(\.header.id) == ["1"] && listing.unreadable == 0)
+}
+
+// spec: mcp R11
+@Test func cancellationStopsTheScanBetweenEntriesWithoutReturningAPartialList() throws {
+    let (root, done) = try temporaryFolder(); defer { done() }
+    let library = ReadOnlyLibrary(root: root, headerLimit: try headerLimit())
+    for index in 1...4 { try write(readyCall(String(index), "test", startMs: Int64(index)), in: root) }
+    let checked = Mutex(0)
+    #expect(throws: CancellationError.self) {
+        _ = try library.calls { checked.withLock { $0 += 1; return $0 == 2 } }
+    }
+    #expect(checked.withLock { $0 } == 2)
+    #expect(try library.calls().map(\.id) == ["4", "3", "2", "1"])
 }
 
 // spec: mcp R7, note R6. A mixed directory in arbitrary completion order still gives

@@ -1,5 +1,5 @@
 // Spec: docs/specs/mcp.md
-//! The local MCP server (R2 to R10): one JSON-RPC message in, at most one reply out, over Delia's ready calls, which it
+//! The local MCP server (R2 to R11): one JSON-RPC message in, at most one reply out, over Delia's ready calls, which it
 //! reads without changing anything. Modern requests (per-request `_meta`) are served on their own; `initialize` starts
 //! the legacy revision for the rest of the process.
 
@@ -13,6 +13,9 @@ use serde_json::{Map, Value, json};
 use std::io;
 use std::path::PathBuf;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod stdio;
 
 #[derive(Deserialize)]
 struct Config {
@@ -51,6 +54,7 @@ struct Cache {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Limits {
+    pending_requests: usize,
     list_default: u64,
     list_max: u64,
     search_default: u64,
@@ -138,8 +142,10 @@ impl Library {
     }
 
     /// R7: the ready calls, newest first; a notes folder that is not there holds none.
-    fn calls(&self) -> io::Result<Vec<NoteHeader>> {
-        let listing = self.store.list();
+    fn calls(&self, stop: &AtomicBool) -> io::Result<Vec<NoteHeader>> {
+        let Some(listing) = self.store.list_until(|| stop.load(Ordering::Relaxed)) else {
+            return Ok(Vec::new());
+        };
         match listing.folder_error {
             Some(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Some(e) => return Err(e),
@@ -203,13 +209,13 @@ impl Server {
             return None;
         }
         let reply = match serde_json::from_str::<Value>(line) {
-            Ok(message) => self.reply(&message)?,
+            Ok(message) => self.reply(&message, &AtomicBool::new(false))?,
             Err(_) => return Some(parse_error()),
         };
         Some(reply.to_string())
     }
 
-    fn reply(&mut self, message: &Value) -> Option<Value> {
+    fn reply(&mut self, message: &Value, stop: &AtomicBool) -> Option<Value> {
         let invalid = |id: Value| Some(error(id, -32600, &CONFIG.errors.invalid_request, None));
         let Some(object) = message.as_object() else {
             return invalid(Value::Null);
@@ -230,7 +236,7 @@ impl Server {
         let params = object.get("params");
         let meta = params.and_then(|p| p.get("_meta"));
         if let Some(asked) = meta.and_then(|m| m.get(VERSION_KEY)) {
-            return Some(self.modern(id, method, params, meta, asked));
+            return Some(self.modern(id, method, params, meta, asked, stop));
         }
         if method == "initialize" {
             return Some(self.initialize(id, params));
@@ -241,7 +247,7 @@ impl Server {
         let result = match method {
             "ping" => Ok(json!({})),
             "tools/list" => Ok(tools_list(version >= &CONFIG.versions.output_schema_since)),
-            "tools/call" => self.tools_call(params),
+            "tools/call" => self.tools_call(params, stop),
             _ => Err((-32601, CONFIG.errors.method_not_found.clone())),
         };
         Some(match result {
@@ -258,6 +264,7 @@ impl Server {
         params: Option<&Value>,
         meta: Option<&Value>,
         asked: &Value,
+        stop: &AtomicBool,
     ) -> Value {
         let Some(version) = asked.as_str() else {
             return error(id, -32602, &CONFIG.errors.invalid_params, None);
@@ -279,7 +286,7 @@ impl Server {
                 "instructions": CONFIG.instructions,
             })),
             "tools/list" => Ok(tools_list(true)),
-            "tools/call" => self.tools_call(params),
+            "tools/call" => self.tools_call(params, stop),
             _ => Err((-32601, CONFIG.errors.method_not_found.clone())),
         };
         match result {
@@ -320,7 +327,11 @@ impl Server {
     }
 
     /// R6: a tool call; a protocol error as `Err((code, message))`, every other outcome as a result.
-    fn tools_call(&self, params: Option<&Value>) -> Result<Value, (i64, String)> {
+    fn tools_call(
+        &self,
+        params: Option<&Value>,
+        stop: &AtomicBool,
+    ) -> Result<Value, (i64, String)> {
         let invalid = || (-32602, CONFIG.errors.invalid_params.clone());
         let params = params.and_then(Value::as_object).ok_or_else(invalid)?;
         let name = params
@@ -342,7 +353,7 @@ impl Server {
         let limits = &CONFIG.limits;
         let outcome = match name {
             "list_calls" => limit(arguments, &["limit"], limits.list_default, limits.list_max)
-                .map(|limit| self.list_calls(limit)),
+                .map(|limit| self.list_calls(limit, stop)),
             "search_calls" => query(arguments).and_then(|query| {
                 limit(
                     arguments,
@@ -350,22 +361,27 @@ impl Server {
                     limits.search_default,
                     limits.search_max,
                 )
-                .map(|limit| self.search_calls(&query, limit))
+                .map(|limit| self.search_calls(&query, limit, stop))
             }),
-            _ => read_arguments(arguments).map(|(id, part)| self.read_call(&id, part)),
+            _ => read_arguments(arguments).map(|(id, part)| self.read_call(&id, part, stop)),
         };
+        // R2: access can change while a long scan is reading the library.
+        if stop.load(Ordering::Relaxed) || !self.library.switch_on() {
+            return Ok(refused(&CONFIG.messages.off));
+        }
         Ok(outcome.unwrap_or_else(|| refused(&CONFIG.messages.bad_arguments)))
     }
 
     /// R8.
-    fn list_calls(&self, limit: u64) -> Value {
-        let calls = match self.library.calls() {
+    fn list_calls(&self, limit: u64, stop: &AtomicBool) -> Value {
+        let calls = match self.library.calls(stop) {
             Ok(calls) => calls,
             Err(e) => return refused(&CONFIG.messages.unreadable.replace("{0}", &e.to_string())),
         };
         let calls: Vec<Value> = calls
             .iter()
             .take(limit as usize)
+            .take_while(|_| !stop.load(Ordering::Relaxed))
             .map(|call| {
                 json!({
                     "id": call.id,
@@ -380,15 +396,15 @@ impl Server {
     }
 
     /// R9.
-    fn search_calls(&self, query: &str, limit: u64) -> Value {
-        let calls = match self.library.calls() {
+    fn search_calls(&self, query: &str, limit: u64, stop: &AtomicBool) -> Value {
+        let calls = match self.library.calls(stop) {
             Ok(calls) => calls,
             Err(e) => return refused(&CONFIG.messages.unreadable.replace("{0}", &e.to_string())),
         };
         let words = search::words(query);
         let mut found = Vec::new();
         for header in &calls {
-            if found.len() as u64 == limit {
+            if found.len() as u64 == limit || stop.load(Ordering::Relaxed) {
                 break;
             }
             // A call whose file cannot be read now is left out, as the notes list leaves it (note R6).
@@ -419,9 +435,12 @@ impl Server {
     }
 
     /// R10: the call's export, or the `part` of it that was asked for.
-    fn read_call(&self, id: &str, part: usize) -> Value {
+    fn read_call(&self, id: &str, part: usize, stop: &AtomicBool) -> Value {
         match self.library.call(id) {
             Ok(Some(note)) => {
+                if stop.load(Ordering::Relaxed) {
+                    return Value::Null; // The transport discards the whole reply.
+                }
                 let labels = MarkdownLabels {
                     transcript: &self.labels.transcript,
                     minutes: &self.labels.minutes,

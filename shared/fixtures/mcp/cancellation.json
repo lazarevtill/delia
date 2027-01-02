@@ -1,0 +1,47 @@
+{
+  "rules": ["R3", "R4", "R5", "R11"],
+  "cases": [
+    {
+      "name": "cancel a modern request without dropping a different request with a text id",
+      "messages": [
+        {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"list_calls"}},
+        {"jsonrpc":"2.0","id":"7","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,"reason":"No longer needed"}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}
+      ],
+      "replyIds": ["7"]
+    },
+    {
+      "name": "the handshake stands and only the matching legacy tool request stops",
+      "messages": [
+        {"jsonrpc":"2.0","id":"start","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"start"}},
+        {"jsonrpc":"2.0","id":"scan","method":"tools/call","params":{"name":"search_calls","arguments":{"query":"plan"}}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"scan"}},
+        {"jsonrpc":"2.0","id":"next","method":"ping"}
+      ],
+      "replyIds": ["start", "next"]
+    },
+    {
+      "name": "an unknown or malformed cancellation cannot stop this request or a later one",
+      "messages": [
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}},
+        {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":true}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"reason":false}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{}},
+        {"jsonrpc":"2.0","id":2,"method":"notifications/cancelled","params":{"requestId":1}}
+      ],
+      "replyIds": [1, 2]
+    },
+    {
+      "name": "ids match by exact spelling even when they look alike",
+      "messages": [
+        {"jsonrpc":"2.0","id":"café","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+        {"jsonrpc":"2.0","id":"cafe\u0301","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}},
+        {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"café"}}
+      ],
+      "replyIds": ["cafe\u0301"]
+    }
+  ]
+}

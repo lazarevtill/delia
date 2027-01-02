@@ -104,6 +104,11 @@ impl NoteStore {
     /// the notes folder itself when it can't be read, which is not the same as having no notes. Notes are newest first
     /// (R7).
     pub fn list(&self) -> Listing {
+        self.list_until(|| false).expect("uninterrupted listing")
+    }
+
+    /// MCP R11: stop between files, without returning a partial listing.
+    pub fn list_until(&self, cancelled: impl Fn() -> bool) -> Option<Listing> {
         let mut listing = Listing {
             notes: Vec::new(),
             unreadable: Vec::new(),
@@ -114,10 +119,13 @@ impl NoteStore {
             Err(e) => {
                 listing.unreadable.push(self.root.display().to_string());
                 listing.folder_error = Some(e);
-                return listing;
+                return Some(listing);
             }
         };
         for entry in entries {
+            if cancelled() {
+                return None;
+            }
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
@@ -135,12 +143,15 @@ impl NoteStore {
                 _ => listing.unreadable.push(name),
             }
         }
+        if cancelled() {
+            return None;
+        }
         // Ids are decimal (R8): the longer one is the larger, and the later of two notes with one start.
         listing
             .notes
             .sort_by_key(|n| Reverse((n.start_ms, n.id.len(), n.id.clone())));
         listing.unreadable.sort();
-        listing
+        Some(listing)
     }
 
     /// Reads one note whole (R15). A file the reader rejects (R3), or that holds another note (R5), is `InvalidData`.
@@ -637,6 +648,21 @@ mod tests {
         let listing = store.list();
         assert_eq!(ids(&listing), ["100", "30", "2"]);
         assert!(listing.unreadable.is_empty());
+    }
+
+    // spec: mcp R11
+    #[test]
+    fn cancellation_stops_a_scan_between_entries_without_returning_a_partial_list() {
+        let tmp = TempDir::new("mcp-r11-list");
+        let store = store_with(&tmp, &[1, 2, 3, 4]);
+        let checked = std::cell::Cell::new(0);
+        let result = store.list_until(|| {
+            checked.set(checked.get() + 1);
+            checked.get() == 2
+        });
+        assert!(result.is_none());
+        assert_eq!(checked.get(), 2);
+        assert_eq!(ids(&store.list()), ["4", "3", "2", "1"]);
     }
 
     // spec: note R7

@@ -20,11 +20,17 @@ private let modern = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-
 private final class Memory: McpLibrary {
     let on: Mutex<Bool>, reads = Mutex(0)
     let notes: [StoredNote]
-    init(on: Bool, notes: [StoredNote] = []) { self.on = Mutex(on); self.notes = notes }
+    let revokeDuringRead: Bool
+    init(on: Bool, notes: [StoredNote] = [], revokeDuringRead: Bool = false) {
+        self.on = Mutex(on); self.notes = notes; self.revokeDuringRead = revokeDuringRead
+    }
     func switchOn() -> Bool { reads.withLock { $0 += 1 }; return on.withLock { $0 } }
-    func calls() throws -> [NoteHeader] { notes.map(\.header) }
+    func calls(stoppingIf stopped: @Sendable () -> Bool) throws -> [NoteHeader] { notes.map(\.header) }
     func call(_ id: String) throws -> StoredNote? { notes.first { $0.header.id == id } }
-    func summary(_ id: String) -> String? { nil }
+    func summary(_ id: String) -> String? {
+        if revokeDuringRead { on.withLock { $0 = false } }
+        return nil
+    }
 }
 
 /// A ready call of `lines` lines of one speaker, ten seconds apart.
@@ -69,8 +75,10 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
     var server = McpServer(config: try config(), library: Memory(on: false), version: "1", labels: english)
     func schemaTools(_ metadata: String) throws -> [String] {
         let reply = try object(server.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{\#(metadata)}}"#))
-        let result = try #require(reply["result"] as? [String: Any])
-        let tools = try #require(result["tools"] as? [[String: Any]])
+        guard let result = reply["result"] as? [String: Any], let tools = result["tools"] as? [[String: Any]] else {
+            Issue.record("tools/list did not return tools")
+            return []
+        }
         #expect(tools.count == 3)
         return tools.filter { $0["outputSchema"] != nil }.compactMap { $0["name"] as? String }
     }
@@ -133,7 +141,68 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
     library.on.withLock { $0 = true }
     let (text, refused) = try toolText(server.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{\#(tools[0]),\#(modern)}}"#))
     let reads = library.reads.withLock { $0 }
-    #expect(!refused && text.contains("1762070400000") && reads == tools.count + 1)
+    #expect(!refused && text.contains("1762070400000") && reads == tools.count + 2)
+}
+
+// spec: mcp R2 R6
+@Test func aToolWhoseAccessEndedWhileReadingReturnsOnlyTheOffMessage() throws {
+    let config = try config()
+    for tool in [#""name":"list_calls""#, #""name":"search_calls","arguments":{"query":"planning"}"#,
+                 #""name":"read_call","arguments":{"id":"1762070400000"}"#] {
+        let library = Memory(on: true, notes: [call()], revokeDuringRead: true)
+        var server = McpServer(config: config, library: library, version: "1", labels: english)
+        let reply = server.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(tool),\#(modern)}}"#)
+        let (text, refused) = try toolText(reply)
+        #expect(refused && text == config.messages.off)
+        #expect(reply?.contains("structuredContent") == false)
+        #expect(!library.switchOn())
+    }
+}
+
+// spec: mcp R3 R4 R5 R11
+@Test func cancelOnlyRequestsThatArePendingBeforeTheNotification() throws {
+    let config = try config()
+    let data = try Data(contentsOf: shared.appending(path: "fixtures/mcp/cancellation.json"))
+    let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for row in try #require(fixture["cases"] as? [[String: Any]]) {
+        let messages = try #require(row["messages"] as? [[String: Any]])
+        try #require(messages.count < config.limits.pendingRequests)
+        let inbox = McpInbox(config: config)
+        for message in messages {
+            inbox.receive(String(decoding: try JSONSerialization.data(withJSONObject: message), as: UTF8.self))
+        }
+        inbox.finish()
+        let library = Memory(on: true, notes: [call()])
+        var server = McpServer(config: config, library: library, version: "1", labels: english)
+        var replies: [String] = []
+        inbox.serve(&server) { replies.append($0); return true }
+        let ids = try replies.compactMap { try object($0)["id"] }
+        let expected = try #require(row["replyIds"] as? [Any])
+        // JSON bytes distinguish canonically equivalent strings as well as the two id types.
+        let actualBytes = try JSONSerialization.data(withJSONObject: ids)
+        let expectedBytes = try JSONSerialization.data(withJSONObject: expected)
+        #expect(actualBytes == expectedBytes)
+        #expect(library.reads.withLock { $0 } == 0)
+    }
+}
+
+// spec: mcp R2 R11
+@Test func closingTheOutputWithQueuedRequestsReleasesTheInbox() throws {
+    let config = try config()
+    var server = McpServer(config: config, library: Memory(on: false), version: "1", labels: english)
+    weak var released: McpInbox?
+    var writes = 0
+    do {
+        let inbox = McpInbox(config: config)
+        released = inbox
+        for id in 1...3 {
+            inbox.receive(#"{"jsonrpc":"2.0","id":\#(id),"method":"server/discover","params":{\#(modern)}}"#)
+        }
+        inbox.finish()
+        inbox.serve(&server) { _ in writes += 1; return false }
+    }
+    #expect(writes == 1)
+    #expect(released == nil)
 }
 
 // spec: mcp R10

@@ -27,10 +27,11 @@ func emit(_ text: String) -> Bool {
     return true
 }
 
-/// R2, R3: one line in, at most one reply out, until the input ends or the app stops reading. The input is read as bytes
+/// R2, R3, R11: keep the input open to cancellations during each scan. The input is read as bytes
 /// split at line feeds: a line that is not UTF-8 is not JSON either, never one repaired as `readLine` would. Each byte is
 /// searched for a line feed once, and the lines served leave the buffer once a read, so a long line costs linear work.
-func serve(_ server: inout McpServer, parseError: String) {
+func readRequests(_ inbox: McpInbox) {
+    defer { inbox.finish() }
     var pending: [UInt8] = [], block = [UInt8](repeating: 0, count: 65536), ended = false
     // The next line starts at `start`; the bytes before `searched` hold no line feed after it.
     var start = 0, searched = 0
@@ -44,13 +45,8 @@ func serve(_ server: inout McpServer, parseError: String) {
         while let end = pending[searched...].firstIndex(of: 10) ?? (ended && start < pending.count ? pending.endIndex : nil) {
             var line = pending[start..<end]
             while line.last == 13 { line = line.dropLast() }
-            // The request's Foundation objects go with its reply, never kept for the whole session.
-            let written = autoreleasepool {
-                let reply = if let text = String(validating: line, as: UTF8.self) { server.handle(text) } else { parseError }
-                return reply.map(emit) ?? true
-            }
+            autoreleasepool { inbox.receive(String(validating: line, as: UTF8.self)) }
             start = min(end + 1, pending.endIndex); searched = start
-            if !written { return }
         }
         searched = pending.count
         if start > 0 { pending.removeSubrange(..<start); searched -= start; start = 0 }
@@ -80,7 +76,9 @@ func run() -> Int32 {
     signal(SIGPIPE, SIG_IGN)
     var server = McpServer(config: config, library: ReadOnlyLibrary(root: root, headerLimit: capture.mac.headerLimitBytes),
                            version: version, labels: readCallLabels())
-    serve(&server, parseError: McpServer.parseError(config))
+    let inbox = McpInbox(config: config)
+    Thread.detachNewThread { readRequests(inbox) }
+    inbox.serve(&server, emit: emit)
     return 0
 }
 
