@@ -1759,10 +1759,10 @@ mod tests {
             &|| crate::summary::choose_engine(&host, Some("custom".into())),
         ];
         for ((id, change), (given, _, _)) in ids.iter().zip(changes).zip(long) {
-            let saved =
+            let configured =
                 crate::summary::engine(&host.notes_state().settings.lock().unwrap(), "custom")
                     .unwrap();
-            crate::summary::set_auto(&host, "custom", true, &base, saved.model()).unwrap();
+            crate::summary::set_auto(&host, "custom", true, &base, configured.model()).unwrap();
             *engine.hold.lock().unwrap() = Some("summary");
             ready(&host, id);
             engine.next(); // its first part, which waits
