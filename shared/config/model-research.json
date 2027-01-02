@@ -2,6 +2,7 @@
   "rounds": 2,
   "probeSeconds": 2,
   "stopSeconds": 5,
+  "macMemory": {"pollSeconds": 0.5, "maxSwapGrowthBytes": 33554432},
   "titleWords": 8,
   "longCalls": {
     "seed": 2026,

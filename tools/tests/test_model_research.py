@@ -159,6 +159,83 @@ class ModelResearch(unittest.TestCase):
                 self.assertIn("ответ".encode("utf-8"), path.read_bytes())
                 self.assertEqual(list(Path(folder).iterdir()), [path])
 
+    # spec: summary R28. Never add a model to a Mac already under pressure.
+    def test_pressure_before_a_trial_does_not_spawn_a_server(self):
+        for reading in ((2, 0), (4, 0), OSError("private diagnostic")):
+            with self.subTest(reading=reading), patch.object(bench, "memory_sample", side_effect=[reading]), \
+                    patch.object(bench.subprocess, "Popen") as start:
+                with self.assertRaisesRegex(ValueError, "memory") as failure:
+                    with bench.server(ROOT / "server", bench.config("llama-server-mac")["run"], Path("m"), 1, {}):
+                        self.fail("must not start")
+                self.assertNotIn("private diagnostic", str(failure.exception))
+                start.assert_not_called()
+
+    # spec: summary R28. An active trial can be inside the startup probe or blocked waiting for an answer.
+    def test_a_memory_stop_keeps_finished_answers_and_does_not_try_the_next_profile(self):
+        import io
+        import threading
+        from types import SimpleNamespace
+        args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=1, suite="all",
+                               profile=["shipped", "compact"])
+        reply = {"choices": [{"message": {"content": "Synthetic private answer"}, "finish_reason": "stop"}],
+                 "usage": {"completion_tokens": 5}}
+        for phase, sample in (("starting", (2, 100)), ("writing", (4, 100)), ("writing", (1, 100 + 32 * 1024**2)),
+                              ("writing", OSError("unrelated detail"))):
+            waiting, stopped = threading.Event(), threading.Event()
+
+            def read_memory():
+                if waiting.is_set() and isinstance(sample, OSError):
+                    raise sample
+                return sample if waiting.is_set() else (1, 100)
+
+            def wait_for_shutdown(*_):
+                waiting.set()
+                self.assertTrue(stopped.wait(timeout=5))
+                raise ConnectionResetError("unrelated detail")
+
+            with self.subTest(phase=phase, sample=sample), patch.object(bench, "memory_sample", read_memory), \
+                    patch.object(bench, "verify"), patch.object(bench, "threads", return_value=2), \
+                    patch.object(bench, "server_files", return_value=(ROOT / "server", bench.config("llama-server-mac")["run"], "digest")), \
+                    patch.object(bench.subprocess, "Popen") as start, patch.object(bench, "probe") as probe, \
+                    patch.object(bench, "rss", return_value=None), patch.object(bench, "post") as post, \
+                    patch.object(bench.sys, "stderr", new_callable=io.StringIO) as log:
+                child = start.return_value
+                child.poll.side_effect = lambda: -9 if stopped.is_set() else None
+                child.kill.side_effect = stopped.set
+                if phase == "starting":
+                    probe.side_effect = wait_for_shutdown
+                else:
+                    post.side_effect = lambda *args: reply if post.call_count == 1 else wait_for_shutdown()
+                report = bench.run_trials(args)
+                start.assert_called_once()
+                child.kill.assert_called_once()
+                self.assertTrue(report["memoryStopped"])
+                self.assertNotIn("comparison", report)
+                trial, = report["trials"]
+                self.assertIn("memory", trial["failure"].lower())
+                self.assertEqual(trial["total"], int(phase == "writing"))
+                self.assertNotIn("private answer", log.getvalue())
+                self.assertNotIn("unrelated detail", str(report))
+
+    # spec: summary R28. Existing swap, ordinary changes and other platforms can run normally.
+    def test_normal_pressure_does_not_interrupt_the_research_server(self):
+        import threading
+        child = unittest.mock.Mock()
+        sampled = threading.Event()
+        baseline = 2 * 1024**3
+
+        def sample():
+            sampled.set()
+            return (1, baseline + bench.STUDY["macMemory"]["maxSwapGrowthBytes"] - 1)
+
+        with patch.object(bench, "memory_sample", sample), bench.memory_guard(child, baseline):
+            self.assertTrue(sampled.wait(timeout=5))
+        child.kill.assert_not_called()
+        for host in ("linux", "win32"):
+            with patch.object(bench.sys, "platform", host), patch.object(bench, "darwin_reader") as reader:
+                with bench.memory_guard(child, bench.checked_swap()):
+                    reader.assert_not_called()
+
     # spec: summary R28. Stopping a long evaluation keeps completed answers and starts no other model.
     def test_interrupt_keeps_partial_work_without_ranking_it_or_printing_the_answer(self):
         import io
@@ -775,6 +852,7 @@ class ModelResearch(unittest.TestCase):
                 bench.arguments(dict(run, arguments=[a for a in run["arguments"] if a != flag]), 1, "m", 1, {})
 
     # spec: summary R28
+    @patch.object(bench, "memory_sample", lambda: None)
     def test_probe_failure_stops_our_server_even_if_shutdown_stalls(self):
         with patch.object(bench.subprocess, "Popen") as start, patch.object(bench, "probe", side_effect=ValueError("refused")):
             process = start.return_value
@@ -788,6 +866,7 @@ class ModelResearch(unittest.TestCase):
             self.assertEqual(process.wait.call_count, 2)
 
     # spec: summary R28
+    @patch.object(bench, "memory_sample", lambda: None)
     def test_each_platform_can_shut_down_and_uses_an_isolated_local_session(self):
         import os
         for spec in ("llama-server", "llama-server-mac"):

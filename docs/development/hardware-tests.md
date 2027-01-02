@@ -175,6 +175,12 @@ number, language, task, elapsed time and number of flagged checks without the pr
 a trial with Ctrl+C saves the completed replies, marks the report as `interrupted`, skips the remaining
 runs and the comparison, and exits with status 130.
 
+On the Mac the tool checks system memory before each server launch and every half second while it runs,
+including during startup and long requests. A warning or critical pressure level, an unreadable counter or
+32 MiB of additional system swap in one trial stops the study. It stops only its own server, keeps completed
+replies, marks the trial and report `memoryStopped`, omits the comparison and exits with status 1. The
+readings include other apps and can miss a spike between samples. This check only runs during research.
+
 The final report adds `comparison` once every scheduled trial has been attempted. It groups replies by model set
 and profile across both running orders. Medians use all individual timings. Startup is measured separately from
 requests and `wallSeconds` sums request times. If any trial fails, that combination lists its count of failures

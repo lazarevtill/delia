@@ -16,6 +16,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from functools import lru_cache
@@ -514,8 +515,94 @@ def probe(port, process, run):
     raise ValueError("local server did not become ready before the startup limit")
 
 
+class MemoryStop(ValueError):
+    """A whole-study stop, distinct from a model failing its own checks."""
+
+
+@lru_cache(maxsize=1)
+def darwin_reader():
+    """Read system counters directly without launching a process at every sample."""
+    import ctypes as c
+
+    class Swap(c.Structure):
+        # xsw_usage from the macOS SDK's sys/sysctl.h.
+        _fields_ = [("total", c.c_uint64), ("available", c.c_uint64), ("used", c.c_uint64),
+                    ("page_size", c.c_uint32), ("encrypted", c.c_uint32)]
+
+    sysctl = c.CDLL(None).sysctlbyname
+    sysctl.argtypes = (c.c_char_p, c.c_void_p, c.POINTER(c.c_size_t), c.c_void_p, c.c_size_t)
+    sysctl.restype = c.c_int
+
+    def read(name, value):
+        length = c.c_size_t(c.sizeof(value))
+        if sysctl(name, c.byref(value), c.byref(length), None, 0) or length.value != c.sizeof(value):
+            raise OSError
+        return value
+
+    def sample():
+        return (read(b"kern.memorystatus_vm_pressure_level", c.c_int()).value,
+                read(b"vm.swapusage", Swap()).used)
+
+    return sample
+
+
+def memory_sample():
+    return darwin_reader()() if sys.platform == "darwin" else None
+
+
+def checked_swap():
+    try:
+        sample = memory_sample()
+    except (OSError, AttributeError):
+        raise MemoryStop("Mac memory readings unavailable") from None
+    if sample is None:
+        return None
+    pressure, used = sample
+    if pressure != 1:  # macOS normal is 1, warning 2 and critical 4.
+        raise MemoryStop("Mac memory pressure")
+    return used
+
+
+@contextmanager
+def memory_guard(process, baseline):
+    """Cover startup and blocked requests. Only the research server belongs to this run."""
+    if baseline is None:
+        yield
+        return
+    limits = STUDY["macMemory"]
+    done = threading.Event()
+    stopped = None
+
+    def watch():
+        nonlocal stopped
+        try:
+            while not done.wait(limits["pollSeconds"]):
+                if checked_swap() - baseline >= limits["maxSwapGrowthBytes"]:
+                    raise MemoryStop("Mac memory limit reached while swapping")
+        except MemoryStop as reason:
+            stopped = reason
+            if process.poll() is None:
+                process.kill()
+
+    monitor = threading.Thread(target=watch)
+    monitor.start()
+    try:
+        try:
+            yield
+        finally:
+            done.set()
+            monitor.join()
+    except TRIAL_ERRORS:
+        # The probe or HTTP request can fail as a result of stopping the server.
+        if stopped is None:
+            raise
+    if stopped is not None:
+        raise stopped
+
+
 @contextmanager
 def server(program, run, model, cpus, profile):
+    baseline = checked_swap()
     with socket.socket() as reserve:
         reserve.bind((ENDPOINT.hostname, 0))
         port = reserve.getsockname()[1]
@@ -534,8 +621,9 @@ def server(program, run, model, cpus, profile):
     process = subprocess.Popen([str(program), *args], cwd=program.parent, env=env,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        probe(port, process, run)
-        yield port, process, time.monotonic() - started, key
+        with memory_guard(process, baseline):
+            probe(port, process, run)
+            yield port, process, time.monotonic() - started, key
     finally:
         if process.poll() is None:
             process.terminate()
@@ -642,10 +730,11 @@ def comparison(trials):
 def trial(model, pin, program, run, profile, cpus, rounds, suite):
     answers = []
     failure = {}
+    startup = None
     args = run.get("arguments", [])
     context = int(args[args.index("-c") + 1]) if "-c" in args else None
-    with server(program, run, model, cpus, profile) as (port, process, startup, key):
-        try:
+    try:
+        with server(program, run, model, cpus, profile) as (port, process, startup, key):
             for index in range(rounds):
                 for case, task, system, user in requests(profile, suite):
                     if process.poll() is not None:
@@ -672,11 +761,12 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                                     "tokens": usage["completion_tokens"], "text": text})
                     print(f"Answer {len(answers)} ({case['language']}, {task}, {seconds:.1f}s, {len(errors)} flags)",
                           file=sys.stderr, flush=True)
-        except KeyboardInterrupt:
-            # Let the server context stop its own child before saving the partial trial.
-            failure.update(failure="interrupted", interrupted=True)
-        except TRIAL_ERRORS as error:
-            failure["failure"] = failure_reason(error)
+    except KeyboardInterrupt:
+        failure.update(failure="interrupted", interrupted=True)
+    except MemoryStop as reason:
+        failure.update(failure=str(reason), memoryStopped=True)
+    except TRIAL_ERRORS as error:
+        failure["failure"] = failure_reason(error)
     return {**failure, "model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
             "temperature": profile.get("temperature", "server default"), "seed": "server default",
             **totals(answers), "answers": answers}
@@ -741,12 +831,17 @@ def run_trials(args):
             result["trials"].append(measured)
             if measured.get("interrupted"):
                 result["interrupted"] = True
+            elif measured.get("memoryStopped"):
+                result["memoryStopped"] = True
             elif len(result["trials"]) == len(grid) * starts:
                 result["comparison"] = comparison(result["trials"])
             if output:
                 checkpoint(output, result)
             if result.get("interrupted"):
                 print("Interrupted. No further trials will start.", file=sys.stderr)
+                return result
+            if result.get("memoryStopped"):
+                print(f"{measured['failure']}. No further trials will start.", file=sys.stderr)
                 return result
             if "failure" in measured:
                 print(f"Trial failed: {measured['failure']}", file=sys.stderr)

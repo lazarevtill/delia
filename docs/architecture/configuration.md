@@ -59,7 +59,8 @@ Start here if a default differs between Mac and Windows. First find the shared c
 The Rust readers, including the Linux desktop, use `include_str!` and the Windows front end imports its file into the build, so a config edit needs a rebuild; `apps/windows/vite.config.ts` lets the dev server serve `shared/config`. The Mac project bundles the config directory, and the app decodes `app.json`, `setup.json` and `recording.json` for startup, the instance lease, permissions, capture and retention, and `model-steps-mac.json`, `transcription-mac.json`, `speech.json`, `models-mac.json`, `models.json`, `net.json` and `storage.json` for its model steps and transcription, and `presence.json` for the mascot, and `mac-capture-checks.json` for `uiAutosaveMs`; Debug CaptureRunCheck also reads its check values there. It links DeliaCore, DeliaStore, DeliaAudio, DeliaSpeech, DeliaNotes and DeliaNet. Neither app reads configuration from the checkout at runtime. The separate Mac benches, tests and development tools do read the checkout.
 
 The Mac target excludes two developer files from its resources. `shared/config/model-research.json` holds the
-synthetic calls, scoring rules and trial profiles for the [local model comparison](../development/hardware-tests.md#local-model-comparison).
+synthetic calls, scoring rules, trial profiles and Mac memory sampling limits for the
+[local model comparison](../development/hardware-tests.md#local-model-comparison).
 `shared/config/models-research.json` pins alternative weights in the download tool's manifest format. Neither desktop
 app selects or downloads these candidates.
 
