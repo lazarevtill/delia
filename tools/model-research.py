@@ -487,8 +487,9 @@ def misses(case, task, text, finish):
 def arguments(run, port, model, cpus, profile):
     values = {"{model}": str(model), "{port}": str(port), "{gpuLayers}": str(run["gpuLayers"]), "{threads}": str(cpus)}
     args = [values.get(arg, arg) for arg in run["arguments"]]
+    required = {"--offline", "--no-ui", "--no-slots", "--no-ui-mcp-proxy", "--no-mmproj"}
     if (ENDPOINT.scheme != "http" or ENDPOINT.hostname != "127.0.0.1" or args.count("--host") != 1
-            or args[args.index("--host") + 1] != ENDPOINT.hostname or not {"--offline", "--no-ui"}.issubset(args)):
+            or args[args.index("--host") + 1] != ENDPOINT.hostname or not required.issubset(args)):
         raise ValueError("an offline loopback server is required")
     if "cache" in profile:
         args += ["--flash-attn", "on", "--cache-type-k", profile["cache"], "--cache-type-v", profile["cache"]]

@@ -52,13 +52,13 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: Apache-2.0
 - Linked statically into Delia's binaries
 
-### llama.cpp 1.0.0 (build b12359)
+### llama.cpp 1.2.0 (build b13368)
 
 - URL: https://github.com/ggml-org/llama.cpp
 - License: MIT
 - Shipped as files of their own: `llama-server.exe` and its libraries in the Windows installer's `llama` folder, and `llama-server` and its libraries in the Mac app's `Contents/Helpers/llama`, and as llama-server and its libraries in the Linux package resource folder
 
-### LLVM OpenMP runtime 20.1
+### LLVM OpenMP runtime 22.1
 
 - URL: https://github.com/llvm/llvm-project/tree/main/openmp
 - License: Apache-2.0 WITH LLVM-exception

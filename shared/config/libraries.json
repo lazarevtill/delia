@@ -22,14 +22,14 @@
   },
   {
     "name": "llama.cpp",
-    "version": "1.0.0 (build b12359)",
+    "version": "1.2.0 (build b13368)",
     "license": "MIT",
     "url": "https://github.com/ggml-org/llama.cpp",
     "shipped": "Shipped as files of their own: `llama-server.exe` and its libraries in the Windows installer's `llama` folder, and `llama-server` and its libraries in the Mac app's `Contents/Helpers/llama`, and as llama-server and its libraries in the Linux package resource folder"
   },
   {
     "name": "LLVM OpenMP runtime",
-    "version": "20.1",
+    "version": "22.1",
     "license": "Apache-2.0 WITH LLVM-exception",
     "url": "https://github.com/llvm/llvm-project/tree/main/openmp",
     "shipped": "Shipped as `libomp.dll` in the Windows installer's `llama` folder, as the llama.cpp release brings it"

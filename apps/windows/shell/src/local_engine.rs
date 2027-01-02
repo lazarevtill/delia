@@ -968,6 +968,8 @@ pub(crate) mod tests {
             "--offline",
             "--no-slots",
             "--no-ui",
+            "--no-ui-mcp-proxy",
+            "--no-mmproj",
             "--cache-ram",
             "0",
             "-m",

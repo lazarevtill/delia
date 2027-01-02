@@ -769,7 +769,8 @@ class ModelResearch(unittest.TestCase):
         compact = bench.arguments(run, 5678, "/fake model", 4, {"cache": "q8_0"})
         self.assertEqual(compact[compact.index("-c") + 1], plain[plain.index("-c") + 1])
         self.assertIn("q8_0", compact)
-        for flag in ("--offline", "--no-ui"):
+        for flag in ("--offline", "--no-ui", "--no-slots", "--no-ui-mcp-proxy", "--no-mmproj"):
+            self.assertIn(flag, plain)
             with self.assertRaises(ValueError):
                 bench.arguments(dict(run, arguments=[a for a in run["arguments"] if a != flag]), 1, "m", 1, {})
 

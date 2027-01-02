@@ -1,210 +1,210 @@
 {
-  "version": "b12359",
-  "published": "2026-11-13",
-  "checked": "2026-12-03",
+  "version": "b13368",
+  "published": "2026-12-16",
+  "checked": "2027-01-02",
   "architectures": {
     "x86_64": {
       "archive": {
-        "name": "llama-b12359-bin-ubuntu-vulkan-x64.tar.gz",
-        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-ubuntu-vulkan-x64.tar.gz",
-        "size": 36153377,
-        "sha256": "19b60f00395a3f4954e46a5037695bc1d843404fc9d3124f82a612ecd8fbe9f0"
+        "name": "llama-b13368-bin-ubuntu-vulkan-x64.tar.gz",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-vulkan-x64.tar.gz",
+        "size": 29003767,
+        "sha256": "cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5"
       },
       "files": {
         "libggml-cpu-cannonlake.so": {
-          "from": "llama-b12359/libggml-cpu-cannonlake.so",
-          "size": 1614480,
-          "sha256": "ce45be654d6a9db4fd703cb9471838b41ee446279600686acceb0220668239d0",
+          "from": "llama-b13368/libggml-cpu-cannonlake.so",
+          "size": 1682240,
+          "sha256": "7f7e7b63f74af75243b198abbf9cddc78861b58772c12de4da6118f969bbd991",
           "executable": true
         },
-        "libllama.so.1.0.0": {
-          "from": "llama-b12359/libllama.so.1.0.0",
-          "size": 5470920,
-          "sha256": "68afafad948a419d573717ff9c0de1571fcb5abd15349ddf2d2389b760a9e905",
+        "libllama.so.1.2.0": {
+          "from": "llama-b13368/libllama.so.1.2.0",
+          "size": 6223760,
+          "sha256": "464b1b49f8748b8408ac7500cce82712629c05467082b50f0c5fce991db1f33c",
           "executable": true
         },
         "libggml-cpu-alderlake.so": {
-          "from": "llama-b12359/libggml-cpu-alderlake.so",
-          "size": 1455560,
-          "sha256": "8b658da18abbf3e00035f094e3577308e17fe94537876e3311be17324a673913",
+          "from": "llama-b13368/libggml-cpu-alderlake.so",
+          "size": 1511224,
+          "sha256": "e11749d92e874070a0c894d0eac27cb0a24aaba79e844606fe369d9119b32a34",
           "executable": true
         },
         "libggml-cpu-zen4.so": {
-          "from": "llama-b12359/libggml-cpu-zen4.so",
-          "size": 1630640,
-          "sha256": "652efed2a8a93680bb3bfc9ee0cd95a0689d125e5304964252dd81b7aa97561a",
+          "from": "llama-b13368/libggml-cpu-zen4.so",
+          "size": 1698400,
+          "sha256": "fcb1eb0149f3f6c1b603ecfb9a6a504564c953ffb913e876805cbcce073854eb",
           "executable": true
         },
         "libmtmd.so.1": {
-          "from": "llama-b12359/libmtmd.so.1",
-          "size": 2341720,
-          "sha256": "b37cbea062e56075038662fb255c9ab2cc2f6a96f643ceb970e45648d58f51cf",
+          "from": "llama-b13368/libmtmd.so.1",
+          "size": 3629824,
+          "sha256": "46b73b0d12eb33fb598ebe1a3e2eb34306a844da90506a08c184cbbbdfdf58b4",
           "executable": true
         },
         "libggml-cpu-skylakex.so": {
-          "from": "llama-b12359/libggml-cpu-skylakex.so",
-          "size": 1614480,
-          "sha256": "5a4bca5870a4fe3ed4baa9086336ae42c99c21e0e2edc3ed26ec09e688427ab9",
+          "from": "llama-b13368/libggml-cpu-skylakex.so",
+          "size": 1682240,
+          "sha256": "2d3a6b78d92e6caf958933a08f9fb1a28f6a68cf6fd62c138ae8ab05f115dbed",
           "executable": true
         },
         "libllama-common.so.1": {
-          "from": "llama-b12359/libllama-common.so.1",
-          "size": 6910288,
-          "sha256": "815245fc1f463a246c57e0a852c2a28603d83105c8796b2aec1649897ec92763",
+          "from": "llama-b13368/libllama-common.so.1",
+          "size": 7415160,
+          "sha256": "fcd41f3e8ee487af654396bb28123ebb09bb2e3724187b12510f2eb995ad0ab4",
           "executable": true
         },
-        "libmtmd.so.1.0.0": {
-          "from": "llama-b12359/libmtmd.so.1.0.0",
-          "size": 2341720,
-          "sha256": "b37cbea062e56075038662fb255c9ab2cc2f6a96f643ceb970e45648d58f51cf",
+        "libmtmd.so.1.2.0": {
+          "from": "llama-b13368/libmtmd.so.1.2.0",
+          "size": 3629824,
+          "sha256": "46b73b0d12eb33fb598ebe1a3e2eb34306a844da90506a08c184cbbbdfdf58b4",
           "executable": true
         },
         "libggml-vulkan.so": {
-          "from": "llama-b12359/libggml-vulkan.so",
-          "size": 41315744,
-          "sha256": "efe53e2a9f50e4df0513e1de52201e893d74115d3ade3539e47a0f173064aeee",
+          "from": "llama-b13368/libggml-vulkan.so",
+          "size": 13567136,
+          "sha256": "2b91c5a985ec1d41300d1ef3d5e442f32256704411e4650fe6483e0495012f30",
           "executable": true
         },
         "libggml-cpu-icelake.so": {
-          "from": "llama-b12359/libggml-cpu-icelake.so",
-          "size": 1630568,
-          "sha256": "4d2dcb98a9767959877c17313658819b902ebf795926a7d3f96b8dd693c91fa6",
+          "from": "llama-b13368/libggml-cpu-icelake.so",
+          "size": 1702424,
+          "sha256": "27d43f6901cd3331731a6d1607229cda13f07157c114e31295d16d201e4860a7",
           "executable": true
         },
         "libggml.so.1": {
-          "from": "llama-b12359/libggml.so.1",
+          "from": "llama-b13368/libggml.so.1",
           "size": 51040,
-          "sha256": "405441c70127eb7fbf000ee9681a8ef9e4a540f151bed57d1475b8115b6b46d4",
+          "sha256": "cfe565e41d23150d9ca766e40f915d1d6e0d8c45bce154ca53a2028dd39c8583",
           "executable": true
         },
-        "libggml.so.1.0.0": {
-          "from": "llama-b12359/libggml.so.1.0.0",
+        "libggml.so.1.3.0": {
+          "from": "llama-b13368/libggml.so.1.3.0",
           "size": 51040,
-          "sha256": "405441c70127eb7fbf000ee9681a8ef9e4a540f151bed57d1475b8115b6b46d4",
+          "sha256": "cfe565e41d23150d9ca766e40f915d1d6e0d8c45bce154ca53a2028dd39c8583",
           "executable": true
         },
         "libmtmd.so": {
-          "from": "llama-b12359/libmtmd.so",
-          "size": 2341720,
-          "sha256": "b37cbea062e56075038662fb255c9ab2cc2f6a96f643ceb970e45648d58f51cf",
+          "from": "llama-b13368/libmtmd.so",
+          "size": 3629824,
+          "sha256": "46b73b0d12eb33fb598ebe1a3e2eb34306a844da90506a08c184cbbbdfdf58b4",
           "executable": true
         },
-        "libggml-base.so.1.0.0": {
-          "from": "llama-b12359/libggml-base.so.1.0.0",
-          "size": 937456,
-          "sha256": "10abbb3b99f8f6bc661ce371f1cd53a8c8b2ea5d487f5c6c66362c6c06825572",
+        "libggml-base.so.1.3.0": {
+          "from": "llama-b13368/libggml-base.so.1.3.0",
+          "size": 969144,
+          "sha256": "7fa0705384a118153ba04a9d8a4c46dc340b3acf18a562fa846df1e0853c2157",
           "executable": true
         },
         "libggml-cpu-cascadelake.so": {
-          "from": "llama-b12359/libggml-cpu-cascadelake.so",
-          "size": 1630568,
-          "sha256": "79ba6d0ada8f6e687310b2f9bb4ec5e5e801c36c2df0d7df311da3c9f2f605f1",
+          "from": "llama-b13368/libggml-cpu-cascadelake.so",
+          "size": 1702424,
+          "sha256": "aa204347a9064448cd5d1955efbd598a094ab90a141c109846d825fb92e97937",
           "executable": true
         },
         "libggml-cpu-haswell.so": {
-          "from": "llama-b12359/libggml-cpu-haswell.so",
-          "size": 1455560,
-          "sha256": "84cd6665e5159ec4bfeab4396be4f7376eb6a900d1c85e4e9b71651712d624d4",
+          "from": "llama-b13368/libggml-cpu-haswell.so",
+          "size": 1519200,
+          "sha256": "7ab1392367056d0cedb1295921cc2ede1008a1a09e737c9145587a2387d4b225",
           "executable": true
         },
         "libggml-cpu-ivybridge.so": {
-          "from": "llama-b12359/libggml-cpu-ivybridge.so",
-          "size": 1395272,
-          "sha256": "a241343bdc775bb4b5dfbcd5a2a3b8e480483c3e7e3f85b0e3a04da13f84c2d5",
+          "from": "llama-b13368/libggml-cpu-ivybridge.so",
+          "size": 1454848,
+          "sha256": "a96fa8aec21e204d88b9808c027eab9519e1b701e6d2c64d59d9ce90837403f7",
           "executable": true
         },
         "libggml-base.so.1": {
-          "from": "llama-b12359/libggml-base.so.1",
-          "size": 937456,
-          "sha256": "10abbb3b99f8f6bc661ce371f1cd53a8c8b2ea5d487f5c6c66362c6c06825572",
+          "from": "llama-b13368/libggml-base.so.1",
+          "size": 969144,
+          "sha256": "7fa0705384a118153ba04a9d8a4c46dc340b3acf18a562fa846df1e0853c2157",
           "executable": true
         },
         "libggml-cpu-sandybridge.so": {
-          "from": "llama-b12359/libggml-cpu-sandybridge.so",
-          "size": 1364536,
-          "sha256": "1a3aa7e65ccd2a01c73aea01c8d83bcff7cd4e5997dc7c408e30df6988de1052",
+          "from": "llama-b13368/libggml-cpu-sandybridge.so",
+          "size": 1424096,
+          "sha256": "10fe98b6184d28e913357becfcef3b1bc51b30a9f8a19165399a2ee875eb8e1a",
           "executable": true
         },
         "libllama-server-impl.so": {
-          "from": "llama-b12359/libllama-server-impl.so",
-          "size": 8498728,
-          "sha256": "a2341ad7ef080e98ea20370f853f18179c5280f717c5c074a793089484083159",
+          "from": "llama-b13368/libllama-server-impl.so",
+          "size": 8516224,
+          "sha256": "84da8ebaaa8967e452366da89032c6b95b60a2d5c9fa85bf184119fb17f0609a",
           "executable": true
         },
         "libllama.so": {
-          "from": "llama-b12359/libllama.so",
-          "size": 5470920,
-          "sha256": "68afafad948a419d573717ff9c0de1571fcb5abd15349ddf2d2389b760a9e905",
+          "from": "llama-b13368/libllama.so",
+          "size": 6223760,
+          "sha256": "464b1b49f8748b8408ac7500cce82712629c05467082b50f0c5fce991db1f33c",
           "executable": true
         },
         "libggml-cpu-sapphirerapids.so": {
-          "from": "llama-b12359/libggml-cpu-sapphirerapids.so",
-          "size": 1896936,
-          "sha256": "8439c84e7a8a8cad054b742744891e3aacc4253d8a92cf7e08104f035039449d",
+          "from": "llama-b13368/libggml-cpu-sapphirerapids.so",
+          "size": 1964704,
+          "sha256": "bc950abf5b1a0f3510999d50d4162becf860300e0e3f7fff57ce05998fc59887",
           "executable": true
         },
-        "libllama-common.so.1.0.0": {
-          "from": "llama-b12359/libllama-common.so.1.0.0",
-          "size": 6910288,
-          "sha256": "815245fc1f463a246c57e0a852c2a28603d83105c8796b2aec1649897ec92763",
+        "libllama-common.so.1.2.0": {
+          "from": "llama-b13368/libllama-common.so.1.2.0",
+          "size": 7415160,
+          "sha256": "fcd41f3e8ee487af654396bb28123ebb09bb2e3724187b12510f2eb995ad0ab4",
           "executable": true
         },
         "libllama-common.so": {
-          "from": "llama-b12359/libllama-common.so",
-          "size": 6910288,
-          "sha256": "815245fc1f463a246c57e0a852c2a28603d83105c8796b2aec1649897ec92763",
+          "from": "llama-b13368/libllama-common.so",
+          "size": 7415160,
+          "sha256": "fcd41f3e8ee487af654396bb28123ebb09bb2e3724187b12510f2eb995ad0ab4",
           "executable": true
         },
         "libggml-cpu-piledriver.so": {
-          "from": "llama-b12359/libggml-cpu-piledriver.so",
-          "size": 1391176,
-          "sha256": "e68c0afcc09c6f5686f1bea4d549b914f5c85e50becce3c0efacc403519d03fe",
+          "from": "llama-b13368/libggml-cpu-piledriver.so",
+          "size": 1450752,
+          "sha256": "3a83046639132db64093f1fc489647d427f7c41c9b7c3dfd8e11f54ce847f095",
           "executable": true
         },
         "libggml-cpu-x64.so": {
-          "from": "llama-b12359/libggml-cpu-x64.so",
-          "size": 972296,
-          "sha256": "e848c48a412f32144b5b4db23f1650f9f3bb93a35a03df1d1dab05795011f821",
+          "from": "llama-b13368/libggml-cpu-x64.so",
+          "size": 1031856,
+          "sha256": "a7320e83f7d55bd3b7cc105c94350ff0fb5f02a7b42a02d94da5954f8e13443b",
           "executable": true
         },
         "libggml-cpu-cooperlake.so": {
-          "from": "llama-b12359/libggml-cpu-cooperlake.so",
-          "size": 1630640,
-          "sha256": "ecbc9949341f86ffcb9a03ae120edde0743f17d69a935159d29099745214a102",
+          "from": "llama-b13368/libggml-cpu-cooperlake.so",
+          "size": 1698400,
+          "sha256": "aaa4bd56e254dd91c4f7135a6524af4ff26113676e983e7280540c4c6aaba57e",
           "executable": true
         },
         "libggml-cpu-sse42.so": {
-          "from": "llama-b12359/libggml-cpu-sse42.so",
-          "size": 976272,
-          "sha256": "1b049bc190a616c4bf8fbb8c401d90c233d8ec352d1271440980f186f9e82eb1",
+          "from": "llama-b13368/libggml-cpu-sse42.so",
+          "size": 1035840,
+          "sha256": "dbb6124f1d013927529bdd06ee5cb9079669f5c9c5d52efb386ee408d8fa41c1",
           "executable": true
         },
         "libggml-base.so": {
-          "from": "llama-b12359/libggml-base.so",
-          "size": 937456,
-          "sha256": "10abbb3b99f8f6bc661ce371f1cd53a8c8b2ea5d487f5c6c66362c6c06825572",
+          "from": "llama-b13368/libggml-base.so",
+          "size": 969144,
+          "sha256": "7fa0705384a118153ba04a9d8a4c46dc340b3acf18a562fa846df1e0853c2157",
           "executable": true
         },
         "libllama.so.1": {
-          "from": "llama-b12359/libllama.so.1",
-          "size": 5470920,
-          "sha256": "68afafad948a419d573717ff9c0de1571fcb5abd15349ddf2d2389b760a9e905",
+          "from": "llama-b13368/libllama.so.1",
+          "size": 6223760,
+          "sha256": "464b1b49f8748b8408ac7500cce82712629c05467082b50f0c5fce991db1f33c",
           "executable": true
         },
         "libggml.so": {
-          "from": "llama-b12359/libggml.so",
+          "from": "llama-b13368/libggml.so",
           "size": 51040,
-          "sha256": "405441c70127eb7fbf000ee9681a8ef9e4a540f151bed57d1475b8115b6b46d4",
+          "sha256": "cfe565e41d23150d9ca766e40f915d1d6e0d8c45bce154ca53a2028dd39c8583",
           "executable": true
         },
         "llama-server": {
-          "from": "llama-b12359/llama-server",
+          "from": "llama-b13368/llama-server",
           "size": 17864,
-          "sha256": "cf07a7d6b6d2c61064105cc0a81360cb5830aacd3d1a949b80eaea3a96fa409f",
+          "sha256": "83e9fb9dc312deff07f9fc13b8d1d1bba6c0f4831e0120f48ce020832ab2b006",
           "executable": true
         },
         "LICENSE": {
-          "from": "llama-b12359/LICENSE",
+          "from": "llama-b13368/LICENSE",
           "size": 1078,
           "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
           "executable": false
@@ -213,172 +213,172 @@
     },
     "aarch64": {
       "archive": {
-        "name": "llama-b12359-bin-ubuntu-vulkan-arm64.tar.gz",
-        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-ubuntu-vulkan-arm64.tar.gz",
-        "size": 29435221,
-        "sha256": "3f8ae812a58ac92e5a596ca9fbc988f52854d147c5a7fe1264dddc90c1d085b4"
+        "name": "llama-b13368-bin-ubuntu-vulkan-arm64.tar.gz",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-vulkan-arm64.tar.gz",
+        "size": 24392530,
+        "sha256": "fc115b1915440b027e787cbeb323afca71c79f461ac3e264f0df744b0c4f31be"
       },
       "files": {
-        "libggml.so.1.0.0": {
-          "from": "llama-b12359/libggml.so.1.0.0",
+        "libggml.so.1.3.0": {
+          "from": "llama-b13368/libggml.so.1.3.0",
           "size": 77528,
-          "sha256": "85c28a64805f8d5b9ddc207cac854d333276b4b8be170ec2be5f53a2eae70823",
+          "sha256": "16f64936d6fa72f0d045c35dc090377631b69c045f81552c1d24f73c24fc178c",
           "executable": true
         },
-        "libmtmd.so.1.0.0": {
-          "from": "llama-b12359/libmtmd.so.1.0.0",
-          "size": 2197104,
-          "sha256": "e2216b762419a183db5045d5eadf839ca947b16a73b395a2e924f31dc8d901b7",
+        "libmtmd.so.1.2.0": {
+          "from": "llama-b13368/libmtmd.so.1.2.0",
+          "size": 3365088,
+          "sha256": "4cf272e7f85c5c6b2e8637aa1bddc255410f22d2c0fb8cd542cc33dfdddacc11",
           "executable": true
         },
         "libggml.so.1": {
-          "from": "llama-b12359/libggml.so.1",
+          "from": "llama-b13368/libggml.so.1",
           "size": 77528,
-          "sha256": "85c28a64805f8d5b9ddc207cac854d333276b4b8be170ec2be5f53a2eae70823",
+          "sha256": "16f64936d6fa72f0d045c35dc090377631b69c045f81552c1d24f73c24fc178c",
           "executable": true
         },
         "libllama.so": {
-          "from": "llama-b12359/libllama.so",
-          "size": 5231792,
-          "sha256": "5ef86eeb25fcb391731b2005c6c1c8b373466709dcde8f4eff65dafb142665bb",
+          "from": "llama-b13368/libllama.so",
+          "size": 5931752,
+          "sha256": "111135b4ac8f696887434e80c81de9c9636596a920f176ce90e70c4d778c6535",
           "executable": true
         },
-        "libllama-common.so.1.0.0": {
-          "from": "llama-b12359/libllama-common.so.1.0.0",
-          "size": 6008096,
-          "sha256": "f18e2b5f4561bb983668a974cb661ddeb099edcadf4f48f8ecae3caf4fc1d465",
+        "libllama-common.so.1.2.0": {
+          "from": "llama-b13368/libllama-common.so.1.2.0",
+          "size": 6500536,
+          "sha256": "444267bd0e921144fa7ecaaab79adee591c7ba04beba0259068ec96834993a66",
           "executable": true
         },
         "libggml-cpu-armv8.2_2.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.2_2.so",
-          "size": 1070336,
-          "sha256": "5f8e0441e43fa07066c5b070aaab58046c23d94168d75b60cad482f404e92581",
+          "from": "llama-b13368/libggml-cpu-armv8.2_2.so",
+          "size": 1137744,
+          "sha256": "6363bb6b36c00aacc789ca9b7fd80f286d1fc0686f6a24fbbecb9bffef0dcf8b",
           "executable": true
         },
         "libllama-server-impl.so": {
-          "from": "llama-b12359/libllama-server-impl.so",
-          "size": 7688728,
-          "sha256": "79eec1d63cc58acfbd7348f68f92900afc32de10a2044f2eb561ed4d7d0dd123",
+          "from": "llama-b13368/libllama-server-impl.so",
+          "size": 7649088,
+          "sha256": "4a170db2684f52794a68c66df3a3eba8f17036ee92867cafb7e25a6af1c07471",
           "executable": true
         },
         "libllama-common.so": {
-          "from": "llama-b12359/libllama-common.so",
-          "size": 6008096,
-          "sha256": "f18e2b5f4561bb983668a974cb661ddeb099edcadf4f48f8ecae3caf4fc1d465",
+          "from": "llama-b13368/libllama-common.so",
+          "size": 6500536,
+          "sha256": "444267bd0e921144fa7ecaaab79adee591c7ba04beba0259068ec96834993a66",
           "executable": true
         },
         "libmtmd.so": {
-          "from": "llama-b12359/libmtmd.so",
-          "size": 2197104,
-          "sha256": "e2216b762419a183db5045d5eadf839ca947b16a73b395a2e924f31dc8d901b7",
+          "from": "llama-b13368/libmtmd.so",
+          "size": 3365088,
+          "sha256": "4cf272e7f85c5c6b2e8637aa1bddc255410f22d2c0fb8cd542cc33dfdddacc11",
           "executable": true
         },
         "LICENSE": {
-          "from": "llama-b12359/LICENSE",
+          "from": "llama-b13368/LICENSE",
           "size": 1078,
           "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
           "executable": false
         },
         "libggml-cpu-armv8.0_1.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.0_1.so",
-          "size": 1003448,
-          "sha256": "18da21e728e2e4142a4d98a068decfbe0a1f6aceda677f3c15a7c4059260b98c",
+          "from": "llama-b13368/libggml-cpu-armv8.0_1.so",
+          "size": 1070824,
+          "sha256": "9ed9c505cabc49aeaea6da392b1c243da8bc3464616622e8a9e37af5d9f20076",
           "executable": true
         },
         "libggml-base.so.1": {
-          "from": "llama-b12359/libggml-base.so.1",
-          "size": 870416,
-          "sha256": "b228b6fb7e8f470f414d0841f61e4e4c0ba1a53b97dab68c170bbc1af1b09a1b",
+          "from": "llama-b13368/libggml-base.so.1",
+          "size": 938680,
+          "sha256": "e8310db45cab358179bca4523238583834fd63f305ecf41a3452f8a07450516e",
           "executable": true
         },
-        "libllama.so.1.0.0": {
-          "from": "llama-b12359/libllama.so.1.0.0",
-          "size": 5231792,
-          "sha256": "5ef86eeb25fcb391731b2005c6c1c8b373466709dcde8f4eff65dafb142665bb",
+        "libllama.so.1.2.0": {
+          "from": "llama-b13368/libllama.so.1.2.0",
+          "size": 5931752,
+          "sha256": "111135b4ac8f696887434e80c81de9c9636596a920f176ce90e70c4d778c6535",
           "executable": true
         },
         "libggml-cpu-armv8.2_3.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.2_3.so",
-          "size": 1005312,
-          "sha256": "1dcd304445328641e8a5ed508dcf023b85e7f8ce0ec10db7562717db4a378112",
+          "from": "llama-b13368/libggml-cpu-armv8.2_3.so",
+          "size": 1072680,
+          "sha256": "e98f4e3050d2ee19f09a4d2a05476442591176c39ccb318d9c99342d239d0f55",
           "executable": true
         },
         "libggml-cpu-armv8.6_1.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.6_1.so",
-          "size": 1071176,
-          "sha256": "4c4b60e5494ee9a44f3340cb6d520031e2c188bf5d0f3a34f044e346a4c8096f",
+          "from": "llama-b13368/libggml-cpu-armv8.6_1.so",
+          "size": 1138488,
+          "sha256": "f45e40edf6a257e010f18e8ddd50273f24ffa5b9250d7461e5f34e3254ada3e8",
           "executable": true
         },
         "libggml-cpu-armv8.6_2.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.6_2.so",
-          "size": 1071176,
-          "sha256": "faae5285782e34ac7fe8757f4475faa5e2edf67f0e9e56ac35f077d69328aafa",
+          "from": "llama-b13368/libggml-cpu-armv8.6_2.so",
+          "size": 1138512,
+          "sha256": "d88a442b161aaf39d12634043674ffe9d68e41553ada81d13033ec1e599d4eac",
           "executable": true
         },
         "libggml.so": {
-          "from": "llama-b12359/libggml.so",
+          "from": "llama-b13368/libggml.so",
           "size": 77528,
-          "sha256": "85c28a64805f8d5b9ddc207cac854d333276b4b8be170ec2be5f53a2eae70823",
+          "sha256": "16f64936d6fa72f0d045c35dc090377631b69c045f81552c1d24f73c24fc178c",
           "executable": true
         },
         "libggml-cpu-armv9.2_1.so": {
-          "from": "llama-b12359/libggml-cpu-armv9.2_1.so",
-          "size": 1071216,
-          "sha256": "5238e0ba536afebfd0f9e2813c833fbce3013dd12106d3158ecd9c1a645fcdb9",
+          "from": "llama-b13368/libggml-cpu-armv9.2_1.so",
+          "size": 1138552,
+          "sha256": "9c15d3d723a2ab96c371f48e31b983ce51d8cfcb35972f328530e45a20a63f85",
           "executable": true
         },
         "libggml-cpu-armv8.2_1.so": {
-          "from": "llama-b12359/libggml-cpu-armv8.2_1.so",
-          "size": 1070384,
-          "sha256": "7fadc37b5b2bdeaabca79dcb35a33fc8ec2942b1b525be976deefbffe477c9c9",
+          "from": "llama-b13368/libggml-cpu-armv8.2_1.so",
+          "size": 1137720,
+          "sha256": "efaa8bfe71126ee79f5daf406aff96b94cfe43df607d42c0d4b9a05306024dd4",
           "executable": true
         },
         "libggml-vulkan.so": {
-          "from": "llama-b12359/libggml-vulkan.so",
-          "size": 33477080,
-          "sha256": "b6e0c80d0392809beee932a7fedb8ada483f39d531fb7a1292f81a0fb027a764",
+          "from": "llama-b13368/libggml-vulkan.so",
+          "size": 13133856,
+          "sha256": "0532bb2d57553c5e328b140bb6d114deb030f86711d910877eb396f3650c2edf",
           "executable": true
         },
         "libllama-common.so.1": {
-          "from": "llama-b12359/libllama-common.so.1",
-          "size": 6008096,
-          "sha256": "f18e2b5f4561bb983668a974cb661ddeb099edcadf4f48f8ecae3caf4fc1d465",
+          "from": "llama-b13368/libllama-common.so.1",
+          "size": 6500536,
+          "sha256": "444267bd0e921144fa7ecaaab79adee591c7ba04beba0259068ec96834993a66",
           "executable": true
         },
-        "libggml-base.so.1.0.0": {
-          "from": "llama-b12359/libggml-base.so.1.0.0",
-          "size": 870416,
-          "sha256": "b228b6fb7e8f470f414d0841f61e4e4c0ba1a53b97dab68c170bbc1af1b09a1b",
+        "libggml-base.so.1.3.0": {
+          "from": "llama-b13368/libggml-base.so.1.3.0",
+          "size": 938680,
+          "sha256": "e8310db45cab358179bca4523238583834fd63f305ecf41a3452f8a07450516e",
           "executable": true
         },
         "llama-server": {
-          "from": "llama-b12359/llama-server",
+          "from": "llama-b13368/llama-server",
           "size": 72448,
-          "sha256": "63b934aaf5b325d60dbe0cd456d3e2c5dc149373bdec636776fef2b7afd58bc8",
+          "sha256": "ac861bd2407a787eb69af88bad1802b36e785c474367a636135285a730314c40",
           "executable": true
         },
         "libmtmd.so.1": {
-          "from": "llama-b12359/libmtmd.so.1",
-          "size": 2197104,
-          "sha256": "e2216b762419a183db5045d5eadf839ca947b16a73b395a2e924f31dc8d901b7",
+          "from": "llama-b13368/libmtmd.so.1",
+          "size": 3365088,
+          "sha256": "4cf272e7f85c5c6b2e8637aa1bddc255410f22d2c0fb8cd542cc33dfdddacc11",
           "executable": true
         },
         "libggml-base.so": {
-          "from": "llama-b12359/libggml-base.so",
-          "size": 870416,
-          "sha256": "b228b6fb7e8f470f414d0841f61e4e4c0ba1a53b97dab68c170bbc1af1b09a1b",
+          "from": "llama-b13368/libggml-base.so",
+          "size": 938680,
+          "sha256": "e8310db45cab358179bca4523238583834fd63f305ecf41a3452f8a07450516e",
           "executable": true
         },
         "libggml-cpu-armv9.2_2.so": {
-          "from": "llama-b12359/libggml-cpu-armv9.2_2.so",
-          "size": 1071216,
-          "sha256": "c81e0c0bae0c8bc342b36df344ca7e301a53a51a210bdd3d4c6aa951f82ac40b",
+          "from": "llama-b13368/libggml-cpu-armv9.2_2.so",
+          "size": 1138552,
+          "sha256": "0d4237c586e1ea303d0da533e4b5006c432685e4a6e1cf33e72c39df230cdf8c",
           "executable": true
         },
         "libllama.so.1": {
-          "from": "llama-b12359/libllama.so.1",
-          "size": 5231792,
-          "sha256": "5ef86eeb25fcb391731b2005c6c1c8b373466709dcde8f4eff65dafb142665bb",
+          "from": "llama-b13368/libllama.so.1",
+          "size": 5931752,
+          "sha256": "111135b4ac8f696887434e80c81de9c9636596a920f176ce90e70c4d778c6535",
           "executable": true
         }
       }

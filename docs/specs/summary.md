@@ -135,7 +135,7 @@ Windows implements these rules, replayed against the fixtures and a fake engine 
 |---|---|---|
 | `run.folder`, `run.program` | `llama`, `llama-server.exe` | The installer's folder and the program R28 starts. |
 | `run.model` | `gemma-4-e4b-it/gemma-4-E4B_q4_0-it.gguf` | The file it writes with, under the data folder's `models` (R28, R30). |
-| `run.arguments` | `--host 127.0.0.1 --port {port} --offline --no-slots --no-ui --cache-ram 0 -m {model} -c 32768 -np 1 -n 4096 --reasoning off -ngl {gpuLayers} -t {threads}` | The closed argument list (R28, R29). |
+| `run.arguments` | `--host 127.0.0.1 --port {port} --offline --no-slots --no-ui --no-ui-mcp-proxy --no-mmproj --cache-ram 0 -m {model} -c 32768 -np 1 -n 4096 --reasoning off -ngl {gpuLayers} -t {threads}` | The closed argument list (R28, R29). The local writer handles text only. It disables automatic projector loading and the server web interface, including its MCP proxy. The separate Delia MCP helper remains opt-in. |
 | `run.gpuLayers`, `run.processorArguments` | 99, `--device none` | The layers on the graphics chip, and what a start on the processor alone adds, with none (R28). |
 | `run.startSeconds`, `run.pollMs` | 180, 250 | How long a start has to answer `/health`, and how often it is looked at (R28). |
 | `run.scripts` | Arabic to Tibetan, 26 scripts, each with its ranges as `0900-097F` | The program writes a letter from these scripts only when its request has one from that script. The table excludes Latin and Cyrillic. Delia checks the distinct Unicode scalars of both messages against the table once per request, retaining digits and signs the messages use (R28). |

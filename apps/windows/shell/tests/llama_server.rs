@@ -353,8 +353,8 @@ fn the_shipped_config_takes_only_the_server_its_libraries_and_a_new_enough_runti
             .starts_with("https://download.visualstudio.microsoft.com/")
     );
     assert!(redist.url.ends_with(&format!("/{}", redist.name)));
-    // The floor is ggml-vulkan.dll's MSVC 14.51; the pinned files are no older.
-    assert_eq!(runtime.min_version, "14.51");
+    // The floor is ggml-vulkan.dll's MSVC 14.52; the pinned files are no older.
+    assert_eq!(runtime.min_version, "14.52");
     let [major, minor] = [0, 1].map(|i| runtime.version.split('.').nth(i).unwrap());
-    assert!((major.parse::<u16>().unwrap(), minor.parse::<u16>().unwrap()) >= (14, 51));
+    assert!((major.parse::<u16>().unwrap(), minor.parse::<u16>().unwrap()) >= (14, 52));
 }
