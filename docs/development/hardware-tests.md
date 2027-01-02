@@ -97,6 +97,13 @@ The tool verifies the size and SHA-256 of every selected weight and server file 
 gets a fresh offline server on loopback. With `--alternate` each round also starts fresh, reverses the previous
 round's order of model and profile pairs and gets separate results marked with the round number. Use an even
 number of rounds to balance first and last place. Without that flag each pair runs all its rounds on one server.
+
+To compare loading the same weights, select `--profile auto-loading --profile on-demand --rounds 2 --alternate`.
+Both profiles set temperature to zero and keep the app's context size and prompts. The first uses llama.cpp's
+[automatic loading](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md) for eligible tensors
+larger than 4 GiB. The second reads the rows of all eligible tensors as needed, including Gemma 4 E4B's
+per-layer token embeddings. Compare the actual answers as well as the measurements.
+
 The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
 the two. `previous` replays the earlier task and question prompts against the same cases. It keeps the original
@@ -172,8 +179,12 @@ repeats. Rounds on one server may reuse prompt tokens. Compare the first request
 `--alternate`. A reported truncation or a prompt plus reply longer than the configured context counts as a
 failure even with a normal finish reason. A server can omit truncation information. A clean finish alone
 does not establish that the model read the whole call. A task can fail for several reasons,
-counted separately under content, format and citation. RSS sampled after replies on Mac and Linux can
-miss peaks and device allocations. A failed trial retains completed answers and records a failure. The tool
+counted separately under content, format and citation. On Mac and Linux, `readyRssBytes` samples the server's
+resident memory as soon as it is ready, before the first prompt. `sampledRssBytes` is the largest sample
+after an answer. Both can miss peaks and device allocations. The comparison reports the median available
+startup sample in `medianReadyRssBytes`, or null without measurements. `medianStartupAndFirstSeconds` takes
+the median of the launch time plus the first request time for each fresh server. This includes work the
+server defers until the first prompt. A failed trial retains completed answers and records a failure. The tool
 continues with the remaining combinations, then exits nonzero. Progress on standard error gives the answer
 number, language, task, elapsed time and number of flagged checks without the prompt or reply. Interrupting
 a trial with Ctrl+C saves the completed replies, marks the report as `interrupted`, skips the remaining

@@ -494,6 +494,14 @@ def arguments(run, port, model, cpus, profile):
         raise ValueError("an offline loopback server is required")
     if "cache" in profile:
         args += ["--flash-attn", "on", "--cache-type-k", profile["cache"], "--cache-type-v", profile["cache"]]
+    if "lazyMode" in profile:
+        mode = profile["lazyMode"]
+        if mode not in ("auto", "on"):
+            raise ValueError("unknown tensor loading policy")
+        if "--lazy-mode" in args:
+            args[args.index("--lazy-mode") + 1] = mode
+        else:
+            args += ["--lazy-mode", mode]
     return args
 
 
@@ -728,7 +736,7 @@ def post(port, system, user, profile, key):
 
 
 def rss(pid):
-    """Resident bytes at the end of a request, excluding some device allocations. Not a peak measurement."""
+    """A snapshot of resident bytes, excluding some device allocations."""
     if sys.platform == "win32":
         return None
     try:
@@ -776,6 +784,10 @@ def comparison(trials):
         row = {"set": model, "profile": profile, "trials": len(group), "failedTrials": failures}
         if not failures:
             row["medianStartupSeconds"] = statistics.median(t["startupSeconds"] for t in group)
+            first = [t["startupSeconds"] + t["answers"][0]["seconds"] for t in group if t["answers"]]
+            ready = [t["readyRssBytes"] for t in group if t.get("readyRssBytes") is not None]
+            row["medianStartupAndFirstSeconds"] = statistics.median(first) if first else None
+            row["medianReadyRssBytes"] = statistics.median(ready) if ready else None
             row.update(totals([a for t in group for a in t["answers"]]))
         rows.append(row)
     return rows
@@ -785,10 +797,12 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
     answers = []
     failure = {}
     startup = None
+    ready_rss = None
     args = run.get("arguments", [])
     context = int(args[args.index("-c") + 1]) if "-c" in args else None
     try:
         with server(program, run, model, cpus, profile) as (port, process, startup, key):
+            ready_rss = rss(process.pid)
             for index in range(rounds):
                 for case, task, system, user in requests(profile, suite):
                     if process.poll() is not None:
@@ -820,6 +834,7 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
     except TRIAL_ERRORS as error:
         failure["failure"] = failure_reason(error)
     return {**failure, "model": pin["name"], "sha256": pin["sha256"], "size": pin["size"], "startupSeconds": startup,
+            "readyRssBytes": ready_rss,
             "temperature": profile.get("temperature", "server default"), "seed": "server default",
             **totals(answers), "answers": answers}
 

@@ -384,6 +384,30 @@ class ModelResearch(unittest.TestCase):
         two["failure"] = "stopped"
         self.assertNotIn("passed", bench.comparison([one, two])[0])
 
+    # spec: summary R28. Loading less at launch can move the cost to the first answer.
+    def test_measure_memory_before_inference_and_sum_each_start_with_its_own_first_answer(self):
+        with patch.object(bench, "server") as server, patch.object(bench, "rss", side_effect=[600, 450]), \
+                patch.object(bench, "requests", return_value=[next(bench.requests())]), \
+                patch.object(bench, "post", return_value=answered("summary", 7)):
+            process = unittest.mock.Mock()
+            process.poll.return_value = None
+            server.return_value.__enter__.return_value = (1, process, 1.5, None)
+            trial = bench.trial(ROOT, bench.candidates()[bench.shipped()], ROOT, {}, {}, 1, 1, "standard")
+        self.assertEqual(trial["readyRssBytes"], 600)
+        self.assertEqual(trial["sampledRssBytes"], 450)
+        group = []
+        for startup, first, ready in [(1, 9, 600), (4, 2, 700), (8, 1, 200)]:
+            run = measured(1, 1, start=startup)
+            run.update(set="first", profile="shipped", readyRssBytes=ready)
+            run["answers"][0]["seconds"] = first
+            group.append(run)
+        row, = bench.comparison(group)
+        self.assertEqual(row["medianStartupAndFirstSeconds"], 9)
+        self.assertEqual(row["medianReadyRssBytes"], 600)
+        for run in group:
+            run["readyRssBytes"] = None
+        self.assertIsNone(bench.comparison(group)[0]["medianReadyRssBytes"])
+
     # spec: ask R1 R6 R8
     def test_questions_suite_distinguishes_the_two_calls_and_keeps_the_summary_only_call_private(self):
         cases = list(bench.requests({}, "questions"))
@@ -863,6 +887,26 @@ class ModelResearch(unittest.TestCase):
                 file.write_bytes(other)
                 with self.assertRaises(ValueError):
                     bench.verify(file, expected)
+
+    # spec: summary R28
+    def test_loading_trials_change_only_the_pinned_servers_embedding_policy_at_zero_temperature(self):
+        for platform in ("llama-server", "llama-server-mac"):
+            run = bench.config(platform)["run"]
+            original = list(run["arguments"])
+            for name, value in [("auto-loading", "auto"), ("on-demand", "on")]:
+                profile = bench.STUDY["profiles"][name]
+                self.assertEqual(profile, {"lazyMode": value, "temperature": 0})
+                args = bench.arguments(run, 5678, "/fake model", 4, profile)
+                self.assertEqual(args.count("--lazy-mode"), 1)
+                flag = args.index("--lazy-mode")
+                self.assertEqual(args[flag + 1], value)
+                del args[flag:flag + 2]
+                plain = bench.arguments(run, 5678, "/fake model", 4, {})
+                if "--lazy-mode" in plain:
+                    i = plain.index("--lazy-mode")
+                    del plain[i:i + 2]
+                self.assertEqual(args, plain)
+            self.assertEqual(run["arguments"], original)
 
     # spec: summary R28
     def test_trial_follows_platform_launch_and_the_compact_profile_keeps_the_context(self):
