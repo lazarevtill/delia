@@ -14,6 +14,11 @@ bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)
 
 
+def answered(text, outputs, **usage):
+    message = {"type": "message", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": text}]}
+    return {"status": "completed", "output": [message], "usage": {"output_tokens": outputs, **usage}}
+
+
 def measured(passed, total, start=1):
     answers = [{"round": 1, "language": "en", "task": "actions", "tokens": 3, "seconds": 2, "rssBytes": None,
                 "misses": [] if i < passed else ["content: absent"]} for i in range(total)]
@@ -177,8 +182,7 @@ class ModelResearch(unittest.TestCase):
         from types import SimpleNamespace
         args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=1, suite="all",
                                profile=["shipped", "compact"])
-        reply = {"choices": [{"message": {"content": "Synthetic private answer"}, "finish_reason": "stop"}],
-                 "usage": {"completion_tokens": 5}}
+        reply = answered("Synthetic private answer", 5)
         for phase, sample in (("starting", (2, 100)), ("writing", (4, 100)), ("writing", (1, 100 + 32 * 1024**2)),
                               ("writing", OSError("unrelated detail"))):
             waiting, stopped = threading.Event(), threading.Event()
@@ -271,8 +275,7 @@ class ModelResearch(unittest.TestCase):
         from types import SimpleNamespace
         args = SimpleNamespace(server_dir=ROOT, models=ROOT, set=None, rounds=2, suite="all",
                                profile=["shipped", "greedy"], alternate=True)
-        reply = {"choices": [{"message": {"content": "Synthetic private answer"}, "finish_reason": "stop"}],
-                 "usage": {"completion_tokens": 5}}
+        reply = answered("Synthetic private answer", 5)
         with patch.object(bench, "verify"), patch.object(bench, "server_files", return_value=(ROOT, {}, "digest")), \
                 patch.object(bench, "threads", return_value=2), patch.object(bench, "server") as server, \
                 patch.object(bench, "post", side_effect=[reply, KeyboardInterrupt()]), patch.object(bench, "rss", return_value=None), \
@@ -797,11 +800,10 @@ class ModelResearch(unittest.TestCase):
 
     # spec: summary R28. A clean stop is insufficient if the server had dropped part of the transcript.
     def test_reports_prompt_size_citation_volume_and_truncation_separately_from_finish_reason(self):
-        response = {"choices": [{"message": {"content": "A (0:06, 0:13). B (0:06)."}, "finish_reason": "stop"}],
-                    "usage": {"completion_tokens": 14, "prompt_tokens": 19023,
-                              "prompt_tokens_details": {"cached_tokens": 18}}, "truncated": True}
-        overflow = {"choices": response["choices"], "usage": {"completion_tokens": 14, "prompt_tokens": 32764}}
-        fits = {"choices": response["choices"], "usage": {"completion_tokens": 14, "prompt_tokens": 32754}}
+        response = answered("A (0:06, 0:13). B (0:06).", 14, input_tokens=19023, input_tokens_details={"cached_tokens": 18})
+        response["truncated"] = True
+        overflow = answered("A", 14, input_tokens=32764)
+        fits = answered("A", 14, input_tokens=32754)
         with patch.object(bench, "server") as server, patch.object(bench, "rss", return_value=None), \
                 patch.object(bench, "post", side_effect=[response, overflow, fits]):
             process = unittest.mock.Mock()
@@ -826,8 +828,7 @@ class ModelResearch(unittest.TestCase):
     def test_a_late_server_failure_keeps_the_earlier_answers_and_an_absent_sampler_is_harmless(self):
         with patch.object(bench.subprocess, "check_output", side_effect=FileNotFoundError()):
             self.assertIsNone(bench.rss(1))
-        response = {"choices": [{"message": {"content": "summary"}, "finish_reason": "stop"}],
-                    "usage": {"completion_tokens": 7}}
+        response = answered("summary", 7)
         with patch.object(bench, "server") as server, patch.object(bench, "rss", return_value=None), \
                 patch.object(bench, "post", side_effect=[response, TimeoutError()]):
             process = unittest.mock.Mock()
@@ -911,6 +912,43 @@ class ModelResearch(unittest.TestCase):
                 self.assertFalse("LLAMA_ARG_THREADS" in options["env"])
                 self.assertTrue(bool(options["env"].get("LLAMA_API_KEY")))
 
+    # spec: summary R5 R6 R28
+    def test_only_finished_assistant_text_can_pass_and_the_cut_text_survives_for_diagnosis(self):
+        data = answered("Answer.", 7)
+        data["output"].insert(0, {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "Skip."}]})
+        data["output"].insert(1, dict(data["output"][-1], phase="commentary"))
+        self.assertEqual(bench.local_answer(data), ("Answer.", "stop"))
+        data["status"] = "incomplete"
+        data["incomplete_details"] = {"reason": "max_output_tokens"}
+        self.assertEqual(bench.local_answer(data), ("Answer.", "max_output_tokens"))
+        case = {"expect": {"title": ["Answer"]}, "reject": {}}
+        for reason in ("max_output_tokens", "context_limit", "time_limit", "indentation_limit", "stop", None):
+            data["incomplete_details"] = {"reason": reason}
+            self.assertIn("format: unfinished or empty", bench.misses(case, "title", *bench.local_answer(data)))
+        data["status"] = "completed"
+        data["output"][-1]["status"] = "incomplete"
+        self.assertEqual(bench.local_answer(data), ("Answer.", "incomplete"))
+        data["output"][-1]["status"] = "completed"
+        data["output"][-1]["content"][0] = {"type": "refusal", "refusal": "cannot comply"}
+        with self.assertRaises(ValueError):
+            bench.local_answer(data)
+        with self.assertRaises(ValueError):
+            bench.local_answer({"status": "failed", "output": []})
+
+    # spec: summary R6 R28
+    def test_malformed_usage_cannot_invalidate_a_previous_measurement_or_skew_a_ranking(self):
+        for bad in (answered("no", -1), answered("no", True), answered("no", 2, input_tokens_details="invalid"),
+                    answered("no", 2, input_tokens=7, input_tokens_details={"cached_tokens": 12})):
+            with self.subTest(reply=bad), patch.object(bench, "server") as server, patch.object(bench, "rss", return_value=None), \
+                    patch.object(bench, "post", side_effect=[answered("first", 7), bad, TimeoutError()]):
+                process = unittest.mock.Mock()
+                process.poll.return_value = None
+                server.return_value.__enter__.return_value = (1, process, 2.5, None)
+                trial = bench.trial(ROOT, bench.candidates()[bench.shipped()], ROOT, {}, {}, 1, 1, "all")
+                self.assertIn("failure", trial)
+                self.assertEqual(trial["total"], 1)
+                self.assertEqual(trial["tokens"], 7)
+
     # spec: summary R28. Same ranges, signs and ordering as scriptGrammar and script_grammar.
     def test_benchmarks_apply_the_desktop_script_filter_to_the_whole_request(self):
         scripts = {"Indic": ["0900-097F"], "Japanese": ["3040-30FF", "4E00-9FFF", "20000-2FA1F"]}
@@ -921,7 +959,7 @@ class ModelResearch(unittest.TestCase):
 
             def sent(system, user):
                 bench.post(55432, system, user, {}, "")
-                return json.loads(http.return_value.request.call_args.kwargs["body"]).get("grammar")
+                return json.loads(http.return_value.request.call_args.kwargs["body"]).get("extra_params", {}).get("grammar")
 
             self.assertEqual(sent("Write in Russian.", "Обсудили релиз । ・ ।"),
                              r"root ::= ([^\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\U00020000-\U0002FA1F] | [\u0964\u30FB])*")
@@ -938,11 +976,13 @@ class ModelResearch(unittest.TestCase):
             self.assertEqual(http.call_count, 1)
             self.assertEqual(http.call_args.args[:2], ("127.0.0.1", 55432))
             request = http.return_value.request.call_args
-            self.assertEqual(request.args[:2], ("POST", "/v1/chat/completions"))
+            self.assertEqual(request.args[:2], ("POST", "/v1/responses"))
             body = json.loads(request.kwargs["body"])
-            self.assertEqual(set(body), {"model", "messages", "grammar"})
-            self.assertTrue(body["grammar"].startswith(r"root ::= [^\u0600-\u06FF"))
-            self.assertEqual(body["messages"][1]["content"], "synthetic")
+            self.assertEqual(set(body), {"model", "instructions", "input", "store", "extra_params"})
+            self.assertIs(body["store"], False)
+            self.assertEqual(body["instructions"], "system")
+            self.assertTrue(body["extra_params"]["grammar"].startswith(r"root ::= [^\u0600-\u06FF"))
+            self.assertEqual(body["input"], "synthetic")
             http.return_value.close.assert_called_once()
 
 

@@ -776,14 +776,20 @@ fn exchange(
 ) -> Result<String, (&'static str, String)> {
     let protocol = engine.preset.protocol(base, &engine.model);
     let request: WireRequest = match protocol {
-        Protocol::Responses => responses_request(
-            base,
-            &CONFIG.openai.responses_path,
-            &engine.model,
-            key,
-            system,
-            user,
-        ),
+        Protocol::Responses => {
+            let mut request = responses_request(
+                base,
+                &CONFIG.openai.responses_path,
+                &engine.model,
+                key,
+                system,
+                user,
+            );
+            if let Some(grammar) = grammar {
+                request.body["extra_params"] = serde_json::json!({ "grammar": grammar });
+            }
+            request
+        }
         Protocol::Anthropic => {
             let a = &CONFIG.anthropic;
             anthropic_request(
@@ -804,12 +810,7 @@ fn exchange(
             )
         }
         Protocol::OpenAi => {
-            let mut request =
-                openai_request(base, &CONFIG.openai.path, &engine.model, key, system, user);
-            if let Some(grammar) = grammar {
-                request.body["grammar"] = grammar.into();
-            }
-            request
+            openai_request(base, &CONFIG.openai.path, &engine.model, key, system, user)
         }
     };
     let limits = SendLimits {
@@ -1664,25 +1665,18 @@ mod tests {
 
     // spec: summary R28
     #[test]
-    fn a_request_with_a_grammar_carries_it_in_its_body() {
+    fn the_bundled_program_uses_stateless_responses_with_a_script_filter() {
         let (url, sent) = engine_once(
-            r#"{"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}"#,
+            r#"{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"OK"}]}]}"#,
         );
-        let (settings, _) = edited(
-            &Settings::default(),
-            "custom",
-            &format!("{url}/v1"),
-            "local",
-        )
-        .unwrap();
-        let custom = engine(&settings, "custom").unwrap();
+        let bundled = engine(&Settings::default(), "delia").unwrap();
         let grammar = crate::local_engine::grammar("s", "Обсудили релиз.").unwrap();
         let reply = super::exchange(
-            &custom,
+            &bundled,
             &format!("{url}/v1"),
             None,
             "s",
-            "u",
+            "Обсудили релиз.",
             30,
             Some(grammar.clone()),
         );
@@ -1690,7 +1684,12 @@ mod tests {
         let sent = sent.join().unwrap();
         let body: serde_json::Value =
             serde_json::from_str(&sent[sent.find("\r\n\r\n").unwrap() + 4..]).unwrap();
-        assert_eq!(body["grammar"], grammar);
+        assert!(sent.starts_with("POST /v1/responses"));
+        assert_eq!(body["input"], "Обсудили релиз.");
+        assert_eq!(body["instructions"], "s");
+        assert_eq!(body["store"], false);
+        assert!(body.get("messages").is_none() && body.get("grammar").is_none());
+        assert_eq!(body["extra_params"]["grammar"], grammar);
     }
 
     // spec: summary R12 R13

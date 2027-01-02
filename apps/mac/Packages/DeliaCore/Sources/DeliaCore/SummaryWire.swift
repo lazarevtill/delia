@@ -39,7 +39,7 @@ public struct SummaryConfig: Sendable, Decodable {
     /// start's port goes after its host, its AI, the longest request's user text and a request's own limit, from the moment it
     /// holds the program.
     public struct OnThisComputer: Sendable, Decodable {
-        public var id: String, baseUrl: String, model: String, maxRequestChars: Int, requestSeconds: Double
+        public var id: String, `protocol`: EngineProtocol, baseUrl: String, model: String, maxRequestChars: Int, requestSeconds: Double
     }
     public var presets: [Preset], onThisPc: OnThisComputer, anthropic: Anthropic, openai: OpenAI, partShare: Double, detailChars: Int
     /// R2: the share of a transcript's letters that must be Cyrillic for a run to name Russian as its language.
@@ -119,12 +119,12 @@ public func localWireRequest(_ request: EngineRequest, port: Int, key: String, c
     guard var base = URLComponents(string: config.onThisPc.baseUrl) else { return nil }
     base.port = port
     guard let address = base.string else { return nil }
-    return wireRequest(request, engine: .openai, base: address, model: config.onThisPc.model, key: key, config: config,
+    return wireRequest(request, engine: config.onThisPc.protocol, base: address, model: config.onThisPc.model, key: key, config: config,
                        grammar: scriptGrammar(request.system + "\n" + request.user, scripts: scripts))
 }
 
 /// R4, R5: `request` for an engine of `engine` at `base` with `model`, its key when it has one; R28: llama.cpp's `grammar`
-/// goes with an `openai` request to the program on this Mac alone.
+/// goes in `extra_params` for the bundled server alone.
 public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: String, model: String, key: String?,
                         config: SummaryConfig, grammar: String? = nil) -> WireRequest {
     var headers = ["content-type": "application/json"], body: [String: Any] = ["model": model], path: String
@@ -143,11 +143,11 @@ public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: 
         body["instructions"] = request.system
         body["input"] = request.user
         body["store"] = false
+        if let grammar { body["extra_params"] = ["grammar": grammar] }
     case .openai:
         path = config.openai.path
         if let key { headers["authorization"] = "Bearer " + key }
         body["messages"] = [["role": "system", "content": request.system], ["role": "user", "content": request.user]]
-        if let grammar { body["grammar"] = grammar }
     }
     // Strings, numbers, arrays and objects only: it always serializes.
     return WireRequest(url: base + path, headers: headers,

@@ -127,8 +127,59 @@ private struct CallWords: Decodable {
     }
 }
 
+private func measuredLocalAnswer(status: Int, body: Data, config: SummaryConfig, row: inout [String: Any]) -> String {
+    let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+    let usage = json?["usage"] as? [String: Any]
+    row["promptTokens"] = usage?["input_tokens"]
+    row["cachedTokens"] = (usage?["input_tokens_details"] as? [String: Any])?["cached_tokens"]
+    row["answerTokens"] = usage?["output_tokens"]
+    row["finishReason"] = (json?["incomplete_details"] as? [String: Any])?["reason"] ?? json?["status"]
+    // Keep even cut output from this synthetic run for diagnosis. Never treat it as a finished summary.
+    let output = json?["output"] as? [[String: Any]] ?? []
+    let messages = output.filter { item in
+        item["type"] as? String == "message" && item["role"] as? String == "assistant" && item["phase"] as? String != "commentary"
+    }
+    let text = messages.map { item in
+        let blocks = item["content"] as? [[String: Any]] ?? []
+        return blocks.compactMap { $0["type"] as? String == "output_text" ? $0["text"] as? String : nil }.joined()
+    }.joined(separator: "\n")
+    switch engineAnswer(status: status, body: body, engine: config.onThisPc.protocol, key: nil, detailChars: config.detailChars) {
+    case .success(let text): row["summary"] = text
+    case .failure(let refusal): row["failure"] = refusal.failure.rawValue
+    }
+    return text
+}
+
+private func accepted(_ row: [String: Any]) -> Bool {
+    row["summary"] is String && row["finishReason"] as? String == "completed"
+}
+
+// spec: summary R6 R28. This report check uses synthetic output without starting a server or inspecting devices.
+@Test func onlyCompleteLocalAnswersPassTheHardwareReport() throws {
+    let data = try Data(contentsOf: checkout.appending(path: "shared/config/summary.json"))
+    let config = try JSONDecoder().decode(SummaryConfig.self, from: data)
+    for state in ["completed", "incomplete"] {
+        var reply: [String: Any] = [
+            "status": state,
+            "usage": ["input_tokens": 51, "input_tokens_details": ["cached_tokens": 7], "output_tokens": 2] as [String: Any],
+            "output": [["type": "message", "role": "assistant", "status": state, "content": [["type": "output_text", "text": "Answer."]]]],
+        ]
+        if state == "incomplete" { reply["incomplete_details"] = ["reason": "max_output_tokens"] }
+        var row: [String: Any] = [:]
+        let body = try JSONSerialization.data(withJSONObject: reply)
+        #expect(measuredLocalAnswer(status: 200, body: body, config: config, row: &row) == "Answer.")
+        #expect(accepted(row) == (state == "completed"))
+        #expect(row["promptTokens"] as? Int == 51 && row["answerTokens"] as? Int == 2)
+        #expect(row["cachedTokens"] as? Int == 7)
+        if state == "incomplete" {
+            #expect(row["failure"] as? String == "cut" && row["summary"] == nil)
+            #expect(row["finishReason"] as? String == "max_output_tokens")
+        }
+    }
+}
+
 // spec: summary R28: the staged program on this Mac's chip summarizes an hour-long English call and an hour-long Russian one,
-// each in one request: the start's seconds, cold then warm, the tokens per second of the prompt and of the answer, the
+// each in one request: the start's seconds, cold then warm, the counts of input, cached and output tokens, the
 // child's peak footprint and whether the start fell back to the processor; then how long a call's end takes while it
 // writes; all written as JSON to DELIA_HW_OUT. A microphone in use, before or during a request, ends the program as a call does.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["DELIA_HW_TESTS"] == "1", "runs llama.cpp's server with Gemma; DELIA_HW_TESTS=1"),
@@ -211,21 +262,12 @@ func anHourLongCallOnThisMacsProgram() async throws {
         switch answer {
         case .failure(let failure): row["failure"] = failure.rawValue
         case .success(let (status, body)):
-            let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], timings = json?["timings"] as? [String: Any]
-            let choice = (json?["choices"] as? [Any])?.first as? [String: Any]
-            row["finishReason"] = choice?["finish_reason"]; row["stopType"] = json?["stop_type"]; row["truncated"] = json?["truncated"]
-            // The whole answer, cut or not, beside the JSON, so a reader can see whether it loops or rambles.
-            if let text = (choice?["message"] as? [String: Any])?["content"] as? String {
+            let text = measuredLocalAnswer(status: status, body: body, config: config, row: &row)
+            if !text.isEmpty {
                 let file = URL(filePath: out.deletingPathExtension().path + ".\(language).txt")
                 try text.write(to: file, atomically: true, encoding: .utf8)
                 let (distinct, run) = repetition(text)
                 row["answerFile"] = file.path; row["distinctLineShare"] = distinct; row["longestRepeatRun"] = run
-            }
-            row["promptTokens"] = timings?["prompt_n"]; row["promptTokensPerSecond"] = timings?["prompt_per_second"]
-            row["answerTokens"] = timings?["predicted_n"]; row["answerTokensPerSecond"] = timings?["predicted_per_second"]
-            switch engineAnswer(status: status, body: body, engine: .openai, key: nil, detailChars: config.detailChars) {
-            case .success(let text): row["summary"] = text
-            case .failure(let refusal): row["failure"] = refusal.failure.rawValue
             }
         }
         print("local-program \(language): \(row)")
@@ -271,7 +313,5 @@ func anHourLongCallOnThisMacsProgram() async throws {
     print("local-program wrote \(out.path): processorFallback \(processor)")
     // R6: length is a refusal. Keep the timing and partial text above for diagnosis, but
     // require a complete summary for each language before accepting this configuration.
-    #expect(runs.count == 2 && runs.allSatisfy {
-        $0["summary"] is String && $0["finishReason"] as? String == "stop"
-    })
+    #expect(runs.count == 2 && runs.allSatisfy(accepted))
 }

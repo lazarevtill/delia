@@ -40,7 +40,7 @@ struct LlamaTextModel: TextModel {
                 switch await send(url, wire.headers, wire.body, limits, true) {
                 case .failure: throw TextModelFailure.failed
                 case .success(let answer):
-                    switch engineAnswer(status: answer.status, body: answer.body, engine: .openai, key: key, detailChars: config.detailChars) {
+                    switch engineAnswer(status: answer.status, body: answer.body, engine: config.onThisPc.protocol, key: key, detailChars: config.detailChars) {
                     case .success(let text): return text
                     case .failure(let refusal): throw Self.failure(refusal.failure)
                     }

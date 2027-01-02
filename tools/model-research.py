@@ -658,15 +658,63 @@ def script_grammar(text, scripts):
     return f"root ::= ([^{blocked}] | [{kept}])*" if kept else f"root ::= [^{blocked}]*"
 
 
+def local_answer(data):
+    """R6 and R28. Keep cut synthetic answers for inspection without scoring them as finished."""
+    if not isinstance(data, dict) or data.get("status") not in ("completed", "incomplete") or not isinstance(data.get("output"), list):
+        raise ValueError("invalid local response")
+    messages = []
+    finish = "stop"
+    if data["status"] == "incomplete":
+        details = data.get("incomplete_details")
+        reason = details.get("reason") if isinstance(details, dict) else None
+        finish = reason if reason in ("max_output_tokens", "context_limit", "time_limit", "indentation_limit") else "incomplete"
+    for item in data["output"]:
+        if not isinstance(item, dict):
+            raise ValueError("invalid local output")
+        if item.get("type") == "reasoning":
+            continue
+        if (item.get("type") != "message" or item.get("role") != "assistant"
+                or item.get("status") not in ("completed", "incomplete")
+                or item.get("phase") not in (None, "commentary", "final_answer") or not isinstance(item.get("content"), list)):
+            raise ValueError("invalid local message")
+        if item["status"] == "incomplete" and finish == "stop":
+            finish = "incomplete"
+        if item.get("phase") == "commentary":
+            continue
+        blocks = []
+        for block in item["content"]:
+            if not isinstance(block, dict) or block.get("type") != "output_text" or not isinstance(block.get("text"), str):
+                raise ValueError("invalid local answer")
+            blocks.append(block["text"])
+        messages.append("".join(blocks))
+    return "\n".join(messages).strip(), finish
+
+
+def local_usage(data):
+    """Use only valid counts from the bundled server for context checks and ranking."""
+    usage = data.get("usage")
+    if isinstance(usage, dict):
+        prompt, output = usage.get("input_tokens"), usage.get("output_tokens")
+        details = usage.get("input_tokens_details")
+        if details is None or isinstance(details, dict):
+            cached = (details or {}).get("cached_tokens")
+            if (type(output) is int and output >= 0 and (prompt is None or type(prompt) is int and prompt >= 0)
+                    and (cached is None or type(cached) is int and prompt is not None and 0 <= cached <= prompt)):
+                return prompt, cached, output
+    raise ValueError("invalid local token counts")
+
+
 def post(port, system, user, profile, key):
     client = http.client.HTTPConnection(ENDPOINT.hostname, port, timeout=LOCAL["requestSeconds"])
-    request = {"model": LOCAL["model"], "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if LOCAL["protocol"] != "responses":
+        raise ValueError("the local engine must use Responses")
+    request = {"model": LOCAL["model"], "instructions": system, "input": user, "store": False}
     if grammar := script_grammar(system + "\n" + user, SCRIPTS):
-        request["grammar"] = grammar
+        request["extra_params"] = {"grammar": grammar}
     if "temperature" in profile:
         request["temperature"] = profile["temperature"]
     try:
-        client.request("POST", ENDPOINT.path + SUMMARY["openai"]["path"], body=json.dumps(request).encode(),
+        client.request("POST", ENDPOINT.path + SUMMARY["openai"]["responsesPath"], body=json.dumps(request).encode(),
                        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
         reply = client.getresponse()
         if reply.status != 200:
@@ -748,23 +796,21 @@ def trial(model, pin, program, run, profile, cpus, rounds, suite):
                     start = time.monotonic()
                     data = post(port, system, user, profile, key)
                     seconds = time.monotonic() - start
-                    response = data["choices"][0]
-                    text = (response["message"]["content"] or "").strip()
-                    errors = misses(case, task, text, response["finish_reason"])
-                    usage = data["usage"]
-                    prompt_tokens = usage.get("prompt_tokens")
+                    text, finish = local_answer(data)
+                    errors = misses(case, task, text, finish)
+                    prompt_tokens, cached_tokens, tokens = local_usage(data)
                     if data.get("truncated"):
                         errors.append("format: server reported truncation")
-                    if context and prompt_tokens is not None and prompt_tokens + usage["completion_tokens"] > context:
+                    if context and prompt_tokens is not None and prompt_tokens + tokens > context:
                         errors.append("format: context exceeded")
                     answers.append({"round": index + 1, "language": case["language"], "spoken": case.get("spoken", case["language"]), "task": task,
                                     "scenario": case.get("scenario", "pair" if "other" in case else "single"),
                                     "calls": 2 if "other" in case else 1, "transcriptCall": case.get("transcriptCall", 1),
                                     "misses": errors, "seconds": seconds, "rssBytes": rss(process.pid),
                                     "userChars": len(user), "promptTokens": prompt_tokens,
-                                    "cachedTokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
-                                    "finishReason": response["finish_reason"], "citedTimes": sum(map(len, cited_times(text))),
-                                    "tokens": usage["completion_tokens"], "text": text})
+                                    "cachedTokens": cached_tokens,
+                                    "finishReason": finish, "citedTimes": sum(map(len, cited_times(text))),
+                                    "tokens": tokens, "text": text})
                     print(f"Answer {len(answers)} ({case['language']}, {task}, {seconds:.1f}s, {len(errors)} flags)",
                           file=sys.stderr, flush=True)
     except KeyboardInterrupt:

@@ -923,16 +923,15 @@ pub(crate) mod tests {
                 Some(l) if l.starts_with("get /health ") => {
                     ("200 OK", r#"{"status":"ok"}"#.to_string())
                 }
-                Some(l)
-                    if (l.starts_with("post /chat/completions ")
-                        || l.starts_with("post /v1/chat/completions "))
-                        && keyed =>
-                {
+                Some(l) if l.starts_with("post /v1/responses ") && keyed => {
                     std::thread::sleep(ANSWERS_AFTER);
                     (
-                    "200 OK",
-                    r#"{"choices":[{"message":{"content":"Notes from this PC."},"finish_reason":"stop"}]}"#
-                        .to_string(),
+                        "200 OK",
+                        serde_json::json!({
+                            "status": "completed",
+                            "output": [{"type": "message", "role": "assistant", "status": "completed",
+                                "content": [{"type": "output_text", "text": "Notes from this PC."}]}]
+                        }).to_string(),
                     )
                 }
                 _ => (
@@ -1307,7 +1306,7 @@ pub(crate) mod tests {
 
     // spec: summary R28
     #[test]
-    #[ignore = "hardware: starts llama.cpp's server from target\\<profile>\\llama with the file DELIA_LLAMA_MODEL names and asks it one line through /v1/chat/completions; DELIA_HW_TESTS=1"]
+    #[ignore = "hardware: starts llama.cpp's server from target\\<profile>\\llama with the file DELIA_LLAMA_MODEL names and asks it one line through /v1/responses; DELIA_HW_TESTS=1"]
     fn the_shipped_program_starts_and_answers() {
         assert_eq!(
             std::env::var("DELIA_HW_TESTS").as_deref(),
@@ -1338,12 +1337,12 @@ pub(crate) mod tests {
         let began = Instant::now();
         let ready = held.ready(&program).unwrap();
         println!("ready on port {} after {:?}", ready.port, began.elapsed());
-        // One line through /v1/chat/completions with the start's key, as the engine on this PC asks.
-        use delia_net::summary::{Protocol, SendLimits, answer, openai_request, send};
+        // One line through /v1/responses with the start's key, as the engine on this PC asks.
+        use delia_net::summary::{Protocol, SendLimits, answer, responses_request, send};
         let base = format!("http://127.0.0.1:{}/v1", ready.port);
-        let request = openai_request(
+        let request = responses_request(
             &base,
-            "/chat/completions",
+            "/responses",
             "",
             Some(&ready.key),
             "Answer with exactly one word.",
@@ -1354,7 +1353,7 @@ pub(crate) mod tests {
             max_answer_bytes: 1 << 20,
         };
         let (status, body) = send(&request, &limits).unwrap();
-        let text = answer(Protocol::OpenAi, status, &body, Some(&ready.key), 500).unwrap();
+        let text = answer(Protocol::Responses, status, &body, Some(&ready.key), 500).unwrap();
         println!("answered {text:?} after {:?}", began.elapsed());
         assert!(!text.trim().is_empty());
         drop(held);

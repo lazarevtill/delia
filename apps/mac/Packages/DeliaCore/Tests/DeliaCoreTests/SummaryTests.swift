@@ -362,20 +362,25 @@ private func replay(_ f: RequestFixture) throws {
     let scripts: [[ClosedRange<Unicode.Scalar>]] = [["\u{900}"..."\u{97f}"], ["\u{4e00}"..."\u{9fff}"]]
     let request = EngineRequest(system: "会議", user: "Обсудили релиз ।")
     let wire = try #require(localWireRequest(request, port: 55432, key: "", config: config, scripts: scripts))
-    #expect(wire.url == "http://127.0.0.1:55432/v1/chat/completions")
+    #expect(wire.url == "http://127.0.0.1:55432/v1/responses")
     let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? [String: Any])
     #expect(body["model"] as? String == "measured")
-    #expect(body["grammar"] as? String == #"root ::= ([^\u0900-\u097F] | [\u0964])*"#)
+    #expect(body["instructions"] as? String == request.system)
+    #expect(body["input"] as? String == request.user)
+    #expect(body["store"] as? Bool == false)
+    #expect(body["messages"] == nil && body["grammar"] == nil)
+    #expect((body["extra_params"] as? [String: String])?["grammar"] == #"root ::= ([^\u0900-\u097F] | [\u0964])*"#)
 }
 
-// spec: summary R5 R28: the grammar goes in the body of an `openai` request alone
-@Test func aRequestWithAGrammarCarriesItInItsBody() throws {
+// spec: summary R5 R28. Ordinary server requests never carry local generation options.
+@Test func aServerReceivesNoLocalModelOptions() throws {
     let config = try shippedConfig(), request = EngineRequest(system: "s", user: "Обсудили релиз.")
-    let grammar = #"root ::= [^\u0900-\u097F]*"#
-    let wire = wireRequest(request, engine: .openai, base: "http://127.0.0.1:5000/v1", model: "", key: "k", config: config, grammar: grammar)
-    let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? [String: Any])
-    #expect(body["grammar"] as? String == grammar)
-    let plain = try #require(JSONSerialization.jsonObject(with: wireRequest(request, engine: .openai, base: "http://127.0.0.1:5000/v1", model: "",
-                                                                           key: "k", config: config).body) as? [String: Any])
-    #expect(plain["grammar"] == nil)
+    for engine: EngineProtocol in [.openai, .responses, .anthropic] {
+        let wire = wireRequest(request, engine: engine, base: "http://127.0.0.1:5000/v1", model: "", key: nil, config: config)
+        let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? [String: Any])
+        #expect(body["grammar"] == nil && body["extra_params"] == nil)
+    }
+    let plain = try #require(localWireRequest(request, port: 5000, key: "", config: config, scripts: []))
+    let body = try #require(JSONSerialization.jsonObject(with: plain.body) as? [String: Any])
+    #expect(body["extra_params"] == nil)
 }

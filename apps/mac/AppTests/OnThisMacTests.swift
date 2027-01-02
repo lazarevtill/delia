@@ -104,7 +104,10 @@ private func llama(_ sent: Sent, serve: LlamaTextModel.Serve? = nil) throws -> L
                           limits: EngineLimits(connectSeconds: 5, requestSeconds: config.onThisPc.requestSeconds, maxAnswerBytes: config.maxAnswerBytes),
                           serve: serve ?? { try await $0(4321, "start-key") }, send: sent.send)
 }
-private func answer(_ text: String, finish: String = "stop") -> [String: Any] { ["choices": [["message": ["content": text], "finish_reason": finish]]] }
+private func answer(_ text: String, status: String = "completed") -> [String: Any] {
+    ["status": status, "output": [["type": "message", "role": "assistant", "status": status,
+                                   "content": [["type": "output_text", "text": text]]]]]
+}
 
 // spec: summary R5 R28 R29: a request is R5's wire to the start's port on 127.0.0.1 with the start's key as its bearer key and
 // llama.cpp's grammar, which keeps out the letters of a script the request never used
@@ -112,18 +115,20 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     let sent = Sent(answer("Итоги.")), model = try llama(sent)
     #expect(await model.answer(system: "Write notes.", user: "Обсудили релиз.") == .success("Итоги."))
     let request = try #require(sent.requests.withLock { $0.first })
-    #expect(request.url.absoluteString == "http://127.0.0.1:4321/v1/chat/completions")
+    #expect(request.url.absoluteString == "http://127.0.0.1:4321/v1/responses")
     #expect(request.headers["authorization"] == "Bearer start-key")
     let body = try #require(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
-    let grammar = try #require(body["grammar"] as? String)
+    let grammar = try #require((body["extra_params"] as? [String: String])?["grammar"])
     #expect(grammar.hasPrefix("root ::= [^") && grammar.contains("AC00") && !grammar.contains("0400"), "Hangul out, Cyrillic in")
-    #expect((body["messages"] as? [[String: String]])?.last?["content"] == "Обсудили релиз.")
+    #expect(body["input"] as? String == "Обсудили релиз.")
+    #expect(body["instructions"] as? String == "Write notes.")
+    #expect(body["store"] as? Bool == false)
 }
 
 // spec: summary R14 R28: an answer that ends by its length is cut, as on Windows, and keeps no summary; a program's failures are
 // the problems they pause or wait for
 @Test func aCutAnswerIsCutAndTheProgramsFailuresAreTheirOwn() async throws {
-    #expect(try await llama(Sent(answer("Half of it", finish: "length"))).answer(system: "S", user: "U") == .failure(.cut))
+    #expect(try await llama(Sent(answer("Half of it", status: "incomplete"))).answer(system: "S", user: "U") == .failure(.cut))
     #expect(try await llama(Sent(["error": ["message": "boom"]])).answer(system: "S", user: "U") == .failure(.failed))
     let cases: [(LocalProgramError, TextModelFailure)] = [(.call, .call), (.file, .downloading), (.program, .program), (.start, .start), (.stopped, .failed)]
     for (error, failure) in cases {
@@ -456,9 +461,9 @@ private func answer(_ text: String, finish: String = "stop") -> [String: Any] { 
     let gate = AsyncGate(), served = Shared(0), limits = Mutex<[Double]>([])
     let send: EngineSend = { _, _, body, sent, _ in
         limits.withLock { $0.append(sent.requestSeconds) }
-        let system = ((try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["messages"] as? [[String: String]])?.first?["content"] ?? ""
+        let system = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["instructions"] as? String ?? ""
         let text = system.hasPrefix("You name meetings") ? "Friday release" : "Summary."
-        return .success((200, try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": text], "finish_reason": "stop"]]])))
+        return .success((200, try! JSONSerialization.data(withJSONObject: answer(text))))
     }
     // The second request, the title's, waits for the slot until the gate opens, as behind another request.
     let serve: LlamaTextModel.Serve = { request in
