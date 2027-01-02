@@ -74,7 +74,10 @@ private struct AiAppRow: View {
     private var actionHint: String {
         [apps.on ? nil : S.mcpSetupEnablesAccess(), setupHint].compactMap { $0 }.joined(separator: " ")
     }
-    private var manualHint: String { client.id == "antigravity" ? S.mcpPasteAntigravity() : S.mcpManual() }
+    private var manualHint: String {
+        if client.id == "antigravity" { return S.mcpPasteAntigravity() }
+        return [S.mcpManualOpen(), S.mcpManual(), S.mcpManualCheck()].joined(separator: " ")
+    }
     private var paste: String {
         if client.settingsFile != nil { return S.mcpPasteFileMac() }
         if client.kind == .copy { return plugin ? S.mcpPastePlugin() : S.mcpPasteOther() }
@@ -111,9 +114,9 @@ private struct AiAppRow: View {
         case .failed: return client.id == "copilot" ? client.withConnectionCheck(S.mcpFailed(name)) : S.mcpFailed(name)
         case .removed: return S.mcpRemoved(name)
         case .slow: return S.mcpSlow(name)
-        case .notFound: return S.mcpNotFound(name)
+        case .notFound: return client.kind == .command ? S.mcpNotFound(name) : S.mcpLinkFailed(name, S.mcpCopyEntry())
         case .copied: return S.mcpCopied()
-        case .copiedEntry: return client.manual == nil ? manualHint : S.mcpCopied() + ". " + manualHint
+        case .copiedEntry: return S.mcpCopied() + ". " + manualHint
         case .copyFailed: return S.mcpCopyFailed(name)
         case nil: return nil
         }
@@ -150,10 +153,6 @@ private struct AiAppRow: View {
                     Button(S.mcpReplace(), role: .destructive) { apps.connect(client.id, replace: true) }
                         .accessibilityLabel(S.mcpReplaceLabel(name))
                         .accessibilityHint(client.lookup == nil ? S.mcpReplaceWarning() : S.mcpCodexExisting())
-                }
-                if client.kind == .prompt && outcome != nil {
-                    Button(S.mcpCopyEntry()) { apps.copySetup(client.id, entry: true) }
-                        .accessibilityLabel(S.mcpCopyEntryLabel(name))
                 }
             }
         }
@@ -205,7 +204,7 @@ private struct AiAppRow: View {
     }
 
     @ViewBuilder private var setupButtons: some View {
-        if client.manual != nil {
+        if client.kind == .prompt || client.manual != nil {
             let hint = apps.on ? manualHint : S.mcpSetupEnablesAccess() + " " + manualHint
             Button(S.mcpCopyEntry()) { apps.copySetup(client.id, entry: true) }
                 .accessibilityLabel(S.mcpCopyEntryLabel(name))

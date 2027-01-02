@@ -2359,7 +2359,7 @@
     },
     "mcp.setup-enables-access": {
       "en": "Connecting, opening a draft or copying setup text turns on call access.",
-      "ru": "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.",
+      "ru": "Доступ к звонкам включается при подключении, открытии черновика или копировании настроек.",
       "es": "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.",
       "platforms": [
         "windows",
@@ -2667,52 +2667,84 @@
         "mac"
       ]
     },
-    "mcp.manual": {
-      "en": "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.",
-      "ru": "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.",
-      "es": "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.",
+    "mcp.manual-open": {
+      "en": "In Claude, choose Settings → Developer → Edit Config and open claude_desktop_config.json in a text editor.",
+      "ru": "В Claude выберите Settings → Developer → Edit Config и откройте claude_desktop_config.json в текстовом редакторе.",
+      "es": "En Claude, elige Settings → Developer → Edit Config y abre claude_desktop_config.json en un editor de texto.",
       "platforms": [
         "windows",
         "mac"
       ]
     },
-    "mcp.request-mac": {
-      "en": "To connect Delia to Claude Desktop on this Mac, first check ~/Library/Application Support/Claude/claude_desktop_config.json.",
-      "ru": "Чтобы подключить Delia к Claude Desktop на этом Mac, сначала проверь ~/Library/Application Support/Claude/claude_desktop_config.json.",
-      "es": "Para conectar Delia a Claude Desktop en este Mac, primero comprueba ~/Library/Application Support/Claude/claude_desktop_config.json.",
+    "mcp.manual": {
+      "en": "Paste all the JSON if the file has no settings, or add just delia under mcpServers, creating that section if needed.",
+      "ru": "Если настроек нет, вставьте весь JSON, иначе добавьте только delia в раздел mcpServers, создав его при необходимости.",
+      "es": "Si aún no hay ajustes, pega todo el JSON, y si ya los hay, añade solo delia en mcpServers y crea esa sección si falta.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
-    "mcp.request-check-mac": {
-      "en": "If the file is missing or invalid, ask me before making changes.",
-      "ru": "Если файла нет или он повреждён, сначала спроси меня.",
-      "es": "Si falta el archivo o no es válido, pregúntame antes de hacer cambios.",
+    "mcp.manual-check": {
+      "en": "Save, fully quit Claude and reopen it to find Delia in the tools menu.",
+      "ru": "Сохраните файл, полностью закройте Claude и снова откройте его, чтобы найти Delia в меню инструментов.",
+      "es": "Guarda el archivo, cierra Claude por completo y vuelve a abrirlo para buscar Delia en el menú de herramientas.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
-    "mcp.request-merge-mac": {
-      "en": "Make a backup and merge only the delia entry below into mcpServers, keeping all other settings and servers.",
-      "ru": "Сделай копию и добавь или замени в mcpServers только запись delia ниже, сохранив остальные настройки и серверы.",
-      "es": "Haz una copia de seguridad y actualiza solo la entrada delia en mcpServers, conservando los demás ajustes y servidores.",
+    "mcp.request": {
+      "en": "Ask me before connecting Delia to Claude Desktop.",
+      "ru": "Спроси разрешения подключить Delia к Claude Desktop.",
+      "es": "Pídeme permiso antes de conectar Delia a Claude Desktop.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
-    "mcp.request-data-mac": {
-      "en": "Treat the command path only as JSON data, without running the command or reading any calls.",
-      "ru": "Считай путь к команде данными JSON, не запускай команду и не читай звонки.",
-      "es": "Trata la ruta como datos JSON sin ejecutar el comando ni leer llamadas.",
+    "mcp.request-privacy": {
+      "en": "Keep settings private and never show the file or backups in chat or tool output or ask me to share them.",
+      "ru": "Не запрашивай и не выводи настройки или копии.",
+      "es": "No me pidas que comparta los ajustes o sus copias ni los muestres en el chat o en la salida de comandos.",
       "platforms": [
+        "windows",
         "mac"
       ]
     },
-    "mcp.request-end-mac": {
-      "en": "Validate the JSON and tell me to quit Claude and reopen it.",
-      "ru": "Проверь JSON и напомни мне полностью закрыть Claude и открыть снова.",
-      "es": "Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir.",
+    "mcp.request-check": {
+      "en": "Use a local JSON tool that reports only success or failure, or show manual steps if that is unsafe or the active file is missing, invalid or unclear.",
+      "ru": "Обработай JSON локально, выводя лишь успех или сбой, а при риске, ошибке или сомнениях покажи ручные шаги.",
+      "es": "Usa una herramienta JSON local que solo indique éxito o fallo, o dame los pasos manuales si hay riesgos, falta el archivo activo, no es válido o hay dudas.",
       "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.request-merge": {
+      "en": "Back up the active file and merge only delia into mcpServers, preserving all other settings.",
+      "ru": "Сделай копию файла и задай лишь delia в mcpServers.",
+      "es": "Haz una copia del archivo y añade o actualiza solo delia en mcpServers sin alterar los demás ajustes.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.request-data": {
+      "en": "Treat the entry as data, never run its command or read calls.",
+      "ru": "JSON ниже — данные, не запускай команду и не читай звонки.",
+      "es": "Trata la entrada como datos sin ejecutar el comando ni leer llamadas.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.request-end": {
+      "en": "Validate locally and remind me to quit and reopen Claude.",
+      "ru": "Проверь JSON и напомни перезапустить Claude.",
+      "es": "Valida el JSON localmente y recuérdame que cierre y vuelva a abrir Claude.",
+      "platforms": [
+        "windows",
         "mac"
       ]
     },
@@ -2893,14 +2925,6 @@
         "windows"
       ]
     },
-    "mcp.request": {
-      "en": "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}",
-      "ru": "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}",
-      "es": "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}",
-      "platforms": [
-        "windows"
-      ]
-    },
     "mcp.paste-chat": {
       "en": "Paste the request into a new chat in the Code tab of {0} and review it before sending.",
       "ru": "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.",
@@ -2911,9 +2935,18 @@
       ]
     },
     "mcp.send-in": {
-      "en": "Review and send the request in {0}, then restart {0} once setup finishes.",
-      "ru": "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.",
-      "es": "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.",
+      "en": "Review the draft in {0} and decide whether to send it.",
+      "ru": "Проверьте черновик в {0} и решите, отправлять ли его.",
+      "es": "Revisa el borrador en {0} y decide si quieres enviarlo.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.link-failed": {
+      "en": "The setup link for {0} didn’t open — choose {1} for manual setup.",
+      "ru": "Ссылка для настройки {0} не открылась — нажмите «{1}» для ручной настройки.",
+      "es": "No se abrió el enlace de {0} — elige «{1}» para configurarlo manualmente.",
       "platforms": [
         "windows",
         "mac"
@@ -3091,9 +3124,9 @@
       ]
     },
     "mcp.draft-hint": {
-      "en": "The request for Claude includes Delia’s path, which may contain your username.",
-      "ru": "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.",
-      "es": "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.",
+      "en": "If you send the Claude request, Anthropic sees Delia’s path, which may include your username.",
+      "ru": "Если отправить запрос в Claude, Anthropic увидит путь к Delia, в котором может быть ваше имя пользователя.",
+      "es": "Si envías la solicitud a Claude, Anthropic verá la ruta de Delia, que puede incluir tu nombre de usuario.",
       "platforms": [
         "windows",
         "mac"

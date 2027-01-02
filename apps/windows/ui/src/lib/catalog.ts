@@ -1695,7 +1695,7 @@ function _mcpRevokeDetail(): string {
 export { _mcpRevokeDetail as mcpRevokeDetail };
 function _mcpSetupEnablesAccess(): string {
   const en = "Connecting, opening a draft or copying setup text turns on call access.";
-  const ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.";
+  const ru = "Доступ к звонкам включается при подключении, открытии черновика или копировании настроек.";
   const es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.";
   return pick(en, ru, es);
 }
@@ -1924,13 +1924,69 @@ function _mcpCopyEntryLabel(a0: string): string {
   return fill(pick(en, ru, es), [a0]);
 }
 export { _mcpCopyEntryLabel as mcpCopyEntryLabel };
+function _mcpManualOpen(): string {
+  const en = "In Claude, choose Settings → Developer → Edit Config and open claude_desktop_config.json in a text editor.";
+  const ru = "В Claude выберите Settings → Developer → Edit Config и откройте claude_desktop_config.json в текстовом редакторе.";
+  const es = "En Claude, elige Settings → Developer → Edit Config y abre claude_desktop_config.json en un editor de texto.";
+  return pick(en, ru, es);
+}
+export { _mcpManualOpen as mcpManualOpen };
 function _mcpManual(): string {
-  const en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.";
-  const ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.";
-  const es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.";
+  const en = "Paste all the JSON if the file has no settings, or add just delia under mcpServers, creating that section if needed.";
+  const ru = "Если настроек нет, вставьте весь JSON, иначе добавьте только delia в раздел mcpServers, создав его при необходимости.";
+  const es = "Si aún no hay ajustes, pega todo el JSON, y si ya los hay, añade solo delia en mcpServers y crea esa sección si falta.";
   return pick(en, ru, es);
 }
 export { _mcpManual as mcpManual };
+function _mcpManualCheck(): string {
+  const en = "Save, fully quit Claude and reopen it to find Delia in the tools menu.";
+  const ru = "Сохраните файл, полностью закройте Claude и снова откройте его, чтобы найти Delia в меню инструментов.";
+  const es = "Guarda el archivo, cierra Claude por completo y vuelve a abrirlo para buscar Delia en el menú de herramientas.";
+  return pick(en, ru, es);
+}
+export { _mcpManualCheck as mcpManualCheck };
+function _mcpRequest(): string {
+  const en = "Ask me before connecting Delia to Claude Desktop.";
+  const ru = "Спроси разрешения подключить Delia к Claude Desktop.";
+  const es = "Pídeme permiso antes de conectar Delia a Claude Desktop.";
+  return pick(en, ru, es);
+}
+export { _mcpRequest as mcpRequest };
+function _mcpRequestPrivacy(): string {
+  const en = "Keep settings private and never show the file or backups in chat or tool output or ask me to share them.";
+  const ru = "Не запрашивай и не выводи настройки или копии.";
+  const es = "No me pidas que comparta los ajustes o sus copias ni los muestres en el chat o en la salida de comandos.";
+  return pick(en, ru, es);
+}
+export { _mcpRequestPrivacy as mcpRequestPrivacy };
+function _mcpRequestCheck(): string {
+  const en = "Use a local JSON tool that reports only success or failure, or show manual steps if that is unsafe or the active file is missing, invalid or unclear.";
+  const ru = "Обработай JSON локально, выводя лишь успех или сбой, а при риске, ошибке или сомнениях покажи ручные шаги.";
+  const es = "Usa una herramienta JSON local que solo indique éxito o fallo, o dame los pasos manuales si hay riesgos, falta el archivo activo, no es válido o hay dudas.";
+  return pick(en, ru, es);
+}
+export { _mcpRequestCheck as mcpRequestCheck };
+function _mcpRequestMerge(): string {
+  const en = "Back up the active file and merge only delia into mcpServers, preserving all other settings.";
+  const ru = "Сделай копию файла и задай лишь delia в mcpServers.";
+  const es = "Haz una copia del archivo y añade o actualiza solo delia en mcpServers sin alterar los demás ajustes.";
+  return pick(en, ru, es);
+}
+export { _mcpRequestMerge as mcpRequestMerge };
+function _mcpRequestData(): string {
+  const en = "Treat the entry as data, never run its command or read calls.";
+  const ru = "JSON ниже — данные, не запускай команду и не читай звонки.";
+  const es = "Trata la entrada como datos sin ejecutar el comando ni leer llamadas.";
+  return pick(en, ru, es);
+}
+export { _mcpRequestData as mcpRequestData };
+function _mcpRequestEnd(): string {
+  const en = "Validate locally and remind me to quit and reopen Claude.";
+  const ru = "Проверь JSON и напомни перезапустить Claude.";
+  const es = "Valida el JSON localmente y recuérdame que cierre y vuelva a abrir Claude.";
+  return pick(en, ru, es);
+}
+export { _mcpRequestEnd as mcpRequestEnd };
 function _mcpConnect(): string {
   const en = "Connect";
   const ru = "Подключить";
@@ -2064,13 +2120,6 @@ function _mcpPasteConsole(): string {
   return pick(en, ru, es);
 }
 export { _mcpPasteConsole as mcpPasteConsole };
-function _mcpRequest(a0: string): string {
-  const en = "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}";
-  const ru = "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}";
-  const es = "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}";
-  return fill(pick(en, ru, es), [a0]);
-}
-export { _mcpRequest as mcpRequest };
 function _mcpPasteChat(a0: string): string {
   const en = "Paste the request into a new chat in the Code tab of {0} and review it before sending.";
   const ru = "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.";
@@ -2079,12 +2128,19 @@ function _mcpPasteChat(a0: string): string {
 }
 export { _mcpPasteChat as mcpPasteChat };
 function _mcpSendIn(a0: string): string {
-  const en = "Review and send the request in {0}, then restart {0} once setup finishes.";
-  const ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.";
-  const es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.";
+  const en = "Review the draft in {0} and decide whether to send it.";
+  const ru = "Проверьте черновик в {0} и решите, отправлять ли его.";
+  const es = "Revisa el borrador en {0} y decide si quieres enviarlo.";
   return fill(pick(en, ru, es), [a0]);
 }
 export { _mcpSendIn as mcpSendIn };
+function _mcpLinkFailed(a0: string, a1: string): string {
+  const en = "The setup link for {0} didn’t open — choose {1} for manual setup.";
+  const ru = "Ссылка для настройки {0} не открылась — нажмите «{1}» для ручной настройки.";
+  const es = "No se abrió el enlace de {0} — elige «{1}» para configurarlo manualmente.";
+  return fill(pick(en, ru, es), [a0, a1]);
+}
+export { _mcpLinkFailed as mcpLinkFailed };
 function _mcpPasteVscode(): string {
   const en = "In Copilot’s mcp-config.json, add delia under mcpServers. Keep your other settings. The file is in COPILOT_HOME, usually ~/.copilot.";
   const ru = "В файле mcp-config.json для Copilot добавьте delia в раздел mcpServers. Сохраните остальные настройки. Файл находится в папке COPILOT_HOME, обычно это ~/.copilot.";
@@ -2184,9 +2240,9 @@ function _mcpCopyRequestLabel(a0: string): string {
 }
 export { _mcpCopyRequestLabel as mcpCopyRequestLabel };
 function _mcpDraftHint(): string {
-  const en = "The request for Claude includes Delia’s path, which may contain your username.";
-  const ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
-  const es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
+  const en = "If you send the Claude request, Anthropic sees Delia’s path, which may include your username.";
+  const ru = "Если отправить запрос в Claude, Anthropic увидит путь к Delia, в котором может быть ваше имя пользователя.";
+  const es = "Si envías la solicitud a Claude, Anthropic verá la ruta de Delia, que puede incluir tu nombre de usuario.";
   return pick(en, ru, es);
 }
 export { _mcpDraftHint as mcpDraftHint };

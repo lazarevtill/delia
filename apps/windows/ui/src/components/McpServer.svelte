@@ -133,14 +133,14 @@
                 onclick={(event) => showResult(event, actions.copy(row))}>{buttons.copy.title}</button
               >
             {/snippet}
-            {#if row.kind === "terminal" && row.entry}
+            {#if buttons.entry}
               <button
                 type="button"
-                aria-label={S.mcpCopyEntryLabel(name)}
+                aria-label={buttons.entry.label}
                 aria-describedby={detail}
                 title={detail ? S.mcpSetupEnablesAccess() : undefined}
                 aria-disabled={!!action}
-                onclick={(event) => showResult(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
+                onclick={(event) => showResult(event, actions.copy(row, true))}>{buttons.entry.title}</button
               >
             {/if}
             {#if row.id === "vscode"}{@render copyButton()}{/if}
@@ -195,13 +195,6 @@
             aria-describedby={detail}
             aria-disabled={!!action}
             onclick={(event) => showResult(event, actions.connect(row, true))}>{S.mcpChoose()}</button
-          >
-        {:else if row.kind === "prompt" && row.entry && outcome}
-          <button
-            type="button"
-            aria-label={S.mcpCopyEntryLabel(name)}
-            aria-disabled={!!action}
-            onclick={(event) => showResult(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
           >
         {/if}
       </li>

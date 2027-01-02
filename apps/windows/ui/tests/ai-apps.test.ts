@@ -250,11 +250,16 @@ test("a Connect says what happened, and a program not found offers Choose…", (
   assert.deepEqual(connectedLine(codex, "slow"), { text: S.mcpSlow(S.mcpAppCodex()), choose: false });
   assert.deepEqual(connectedLine(cursor, "opened"), { text: S.mcpFinishIn(S.mcpAppCursor()), choose: false });
   assert.deepEqual(connectedLine(codex, "notFound"), { text: S.mcpNotFoundPc(S.mcpAppCodex()), choose: true });
-  assert.deepEqual(
-    connectedLine(cursor, "notFound"),
-    { text: S.mcpNotFoundPc(S.mcpAppCursor()), choose: false },
-    "a link has nothing to choose",
-  );
+  for (const id of ["cursor", "vscode", "claude-desktop"]) {
+    const row: AppRow = { ...cursor, id, found: true, kind: id === "claude-desktop" ? "prompt" : "link" };
+    each(() => {
+      const line = connectedLine(row, "notFound")!;
+      assert.equal(line.choose, false);
+      assert.ok(line.text.includes(S.mcpCopyEntry()));
+      assert.ok(line.text.includes(appName(id)));
+      assert.notEqual(line.text, S.mcpNotFoundPc(appName(id)));
+    });
+  }
   assert.equal(connectedLine(codex, "cancelled"), null);
 });
 
@@ -285,7 +290,7 @@ test("a request to an app's assistant is sent in its chat", () => {
   const claude: AppRow = { id: "claude-desktop", kind: "prompt", found: true, copy: "" };
   const name = S.mcpAppClaudeDesktop();
   assert.deepEqual(connectedLine(claude, "opened"), { text: S.mcpSendIn(name), choose: false });
-  assert.deepEqual(connectedLine(claude, "notFound"), { text: S.mcpNotFoundPc(name), choose: false });
+  assert.match(connectedLine(claude, "notFound")!.text, /JSON/);
   assert.equal(pasteLine(claude), S.mcpPasteChat(name));
 });
 
@@ -416,10 +421,31 @@ test("Other apps only copies JSON on a click and explains where it goes", async 
 test("both requests disclose the path before Connect or Copy and keep the other apps' instructions", () => {
   const prompt: AppRow = { id: "claude-desktop", kind: "prompt", found: false, copy: "setup" };
   assert.match(setupHint(prompt)!, /username/);
-  for (const hint of each(() => setupHint(prompt))) assert.match(hint!, /Claude/);
+  for (const hint of each(() => setupHint(prompt))) {
+    assert.match(hint!, /Claude/);
+    assert.match(hint!, /Anthropic/);
+  }
   assert.match(setupHint({ ...prompt, id: "chatgpt-desktop", kind: "copy" })!, /OpenAI/);
   assert.equal(setupHint({ ...prompt, id: "other-mcp", kind: "copy" }), S.mcpOtherHint());
   assert.equal(setupHint({ ...prompt, id: "claude-code", kind: "command" }), undefined);
+});
+
+// spec: mcp R1. Existing servers may have private settings. The draft must keep them out of the conversation.
+test("Claude Desktop offers local JSON from the start and requests only a local merge", () => {
+  const row: AppRow = { id: "claude-desktop", kind: "prompt", found: true, copy: "request", entry: "{}" };
+  each(() => {
+    assert.match(S.mcpManualOpen(), /claude_desktop_config\.json/);
+    assert.match(S.mcpManual(), /mcpServers/);
+    assert.deepEqual(setupButtons(row).entry, { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(appName(row.id)) });
+    assert.equal(setupButtons({ ...row, entry: undefined }).entry, undefined);
+  });
+  assert.match(S.mcpManual(), /creat(e|ing).*if (missing|needed)/);
+  const draft = desktop.texts.find(({ id }) => id === row.id)!.text!;
+  assert.doesNotMatch(draft, /claude_desktop_config\.json/);
+  assert.match(draft, /Ask me before/);
+  assert.match(draft, /local JSON/);
+  assert.match(draft, /only success or failure/);
+  assert.match(draft, /never show/);
 });
 
 // spec: mcp R1. Let the user review the local plugin request before sharing the path with ChatGPT.
@@ -534,6 +560,8 @@ test("Copy JSON gives just the manual entry and reports a clipboard failure in i
   await actions.copy(row, true);
   assert.deepEqual(calls, ["{}"]);
   assert.equal(state.outcomes[row.id], "copiedEntry");
+  const hint = [S.mcpManualOpen(), S.mcpManual(), S.mcpManualCheck()].join(" ");
+  assert.equal(setupMessage(row, undefined, state.outcomes[row.id]), S.mcpCopied() + ". " + hint);
   assert.equal(manualSetup(row, state.outcomes[row.id]), undefined);
   io.write = async () => { throw new Error("clipboard denied"); };
   await actions.copy(row);
@@ -542,7 +570,7 @@ test("Copy JSON gives just the manual entry and reports a clipboard failure in i
   assert.equal(state.error, null);
   await actions.copy(row, true);
   assert.equal(state.outcomes[row.id], "entryFailed");
-  assert.deepEqual(manualSetup(row, state.outcomes[row.id]), { text: "{}", hint: S.mcpManual() });
+  assert.deepEqual(manualSetup(row, state.outcomes[row.id]), { text: "{}", hint });
   await actions.change(false);
   assert.equal(state.outcomes[row.id], undefined);
   assert.equal(manualSetup(row, state.outcomes[row.id]), undefined);

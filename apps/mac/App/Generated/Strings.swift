@@ -1203,7 +1203,7 @@ enum S {
 
     static func mcpSetupEnablesAccess() -> String {
         let en = "Connecting, opening a draft or copying setup text turns on call access."
-        let ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам."
+        let ru = "Доступ к звонкам включается при подключении, открытии черновика или копировании настроек."
         let es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración."
         return pick(en, ru, es)
     }
@@ -1425,45 +1425,66 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpManualOpen() -> String {
+        let en = "In Claude, choose Settings → Developer → Edit Config and open claude_desktop_config.json in a text editor."
+        let ru = "В Claude выберите Settings → Developer → Edit Config и откройте claude_desktop_config.json в текстовом редакторе."
+        let es = "En Claude, elige Settings → Developer → Edit Config y abre claude_desktop_config.json en un editor de texto."
+        return pick(en, ru, es)
+    }
+
     static func mcpManual() -> String {
-        let en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude."
-        let ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude."
-        let es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude."
+        let en = "Paste all the JSON if the file has no settings, or add just delia under mcpServers, creating that section if needed."
+        let ru = "Если настроек нет, вставьте весь JSON, иначе добавьте только delia в раздел mcpServers, создав его при необходимости."
+        let es = "Si aún no hay ajustes, pega todo el JSON, y si ya los hay, añade solo delia en mcpServers y crea esa sección si falta."
         return pick(en, ru, es)
     }
 
-    static func mcpRequestMac() -> String {
-        let en = "To connect Delia to Claude Desktop on this Mac, first check ~/Library/Application Support/Claude/claude_desktop_config.json."
-        let ru = "Чтобы подключить Delia к Claude Desktop на этом Mac, сначала проверь ~/Library/Application Support/Claude/claude_desktop_config.json."
-        let es = "Para conectar Delia a Claude Desktop en este Mac, primero comprueba ~/Library/Application Support/Claude/claude_desktop_config.json."
+    static func mcpManualCheck() -> String {
+        let en = "Save, fully quit Claude and reopen it to find Delia in the tools menu."
+        let ru = "Сохраните файл, полностью закройте Claude и снова откройте его, чтобы найти Delia в меню инструментов."
+        let es = "Guarda el archivo, cierra Claude por completo y vuelve a abrirlo para buscar Delia en el menú de herramientas."
         return pick(en, ru, es)
     }
 
-    static func mcpRequestCheckMac() -> String {
-        let en = "If the file is missing or invalid, ask me before making changes."
-        let ru = "Если файла нет или он повреждён, сначала спроси меня."
-        let es = "Si falta el archivo o no es válido, pregúntame antes de hacer cambios."
+    static func mcpRequest() -> String {
+        let en = "Ask me before connecting Delia to Claude Desktop."
+        let ru = "Спроси разрешения подключить Delia к Claude Desktop."
+        let es = "Pídeme permiso antes de conectar Delia a Claude Desktop."
         return pick(en, ru, es)
     }
 
-    static func mcpRequestMergeMac() -> String {
-        let en = "Make a backup and merge only the delia entry below into mcpServers, keeping all other settings and servers."
-        let ru = "Сделай копию и добавь или замени в mcpServers только запись delia ниже, сохранив остальные настройки и серверы."
-        let es = "Haz una copia de seguridad y actualiza solo la entrada delia en mcpServers, conservando los demás ajustes y servidores."
+    static func mcpRequestPrivacy() -> String {
+        let en = "Keep settings private and never show the file or backups in chat or tool output or ask me to share them."
+        let ru = "Не запрашивай и не выводи настройки или копии."
+        let es = "No me pidas que comparta los ajustes o sus copias ni los muestres en el chat o en la salida de comandos."
         return pick(en, ru, es)
     }
 
-    static func mcpRequestDataMac() -> String {
-        let en = "Treat the command path only as JSON data, without running the command or reading any calls."
-        let ru = "Считай путь к команде данными JSON, не запускай команду и не читай звонки."
-        let es = "Trata la ruta como datos JSON sin ejecutar el comando ni leer llamadas."
+    static func mcpRequestCheck() -> String {
+        let en = "Use a local JSON tool that reports only success or failure, or show manual steps if that is unsafe or the active file is missing, invalid or unclear."
+        let ru = "Обработай JSON локально, выводя лишь успех или сбой, а при риске, ошибке или сомнениях покажи ручные шаги."
+        let es = "Usa una herramienta JSON local que solo indique éxito o fallo, o dame los pasos manuales si hay riesgos, falta el archivo activo, no es válido o hay dudas."
         return pick(en, ru, es)
     }
 
-    static func mcpRequestEndMac() -> String {
-        let en = "Validate the JSON and tell me to quit Claude and reopen it."
-        let ru = "Проверь JSON и напомни мне полностью закрыть Claude и открыть снова."
-        let es = "Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir."
+    static func mcpRequestMerge() -> String {
+        let en = "Back up the active file and merge only delia into mcpServers, preserving all other settings."
+        let ru = "Сделай копию файла и задай лишь delia в mcpServers."
+        let es = "Haz una copia del archivo y añade o actualiza solo delia en mcpServers sin alterar los demás ajustes."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestData() -> String {
+        let en = "Treat the entry as data, never run its command or read calls."
+        let ru = "JSON ниже — данные, не запускай команду и не читай звонки."
+        let es = "Trata la entrada como datos sin ejecutar el comando ni leer llamadas."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRequestEnd() -> String {
+        let en = "Validate locally and remind me to quit and reopen Claude."
+        let ru = "Проверь JSON и напомни перезапустить Claude."
+        let es = "Valida el JSON localmente y recuérdame que cierre y vuelva a abrir Claude."
         return pick(en, ru, es)
     }
 
@@ -1601,10 +1622,17 @@ enum S {
     }
 
     static func mcpSendIn(_ a0: String) -> String {
-        let en = "Review and send the request in {0}, then restart {0} once setup finishes."
-        let ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}."
-        let es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración."
+        let en = "Review the draft in {0} and decide whether to send it."
+        let ru = "Проверьте черновик в {0} и решите, отправлять ли его."
+        let es = "Revisa el borrador en {0} y decide si quieres enviarlo."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpLinkFailed(_ a0: String, _ a1: String) -> String {
+        let en = "The setup link for {0} didn’t open — choose {1} for manual setup."
+        let ru = "Ссылка для настройки {0} не открылась — нажмите «{1}» для ручной настройки."
+        let es = "No se abrió el enlace de {0} — elige «{1}» para configurarlo manualmente."
+        return fill(pick(en, ru, es), [a0, a1])
     }
 
     static func mcpPasteFileMac() -> String {
@@ -1727,9 +1755,9 @@ enum S {
     }
 
     static func mcpDraftHint() -> String {
-        let en = "The request for Claude includes Delia’s path, which may contain your username."
-        let ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя."
-        let es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario."
+        let en = "If you send the Claude request, Anthropic sees Delia’s path, which may include your username."
+        let ru = "Если отправить запрос в Claude, Anthropic увидит путь к Delia, в котором может быть ваше имя пользователя."
+        let es = "Si envías la solicitud a Claude, Anthropic verá la ruta de Delia, que puede incluir tu nombre de usuario."
         return pick(en, ru, es)
     }
 

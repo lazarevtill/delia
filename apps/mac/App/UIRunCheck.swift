@@ -698,7 +698,7 @@ struct UICheckConfig: Decodable {
         try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }
         let controls = apps.config.clients.flatMap { row -> [String] in
             let name = aiAppName(row.id)
-            if row.kind == .prompt { return [S.mcpOpenDraftLabel(name), S.mcpCopyRequestLabel(name)] }
+            if row.kind == .prompt { return [S.mcpCopyEntryLabel(name), S.mcpOpenDraftLabel(name), S.mcpCopyRequestLabel(name)] }
             if row.pluginManifest != nil { return [S.mcpCopyRequestLabel(name)] }
             if row.kind == .copy { return [S.mcpCopyEntryLabel(name)] }
             if row.kind == .terminal { return [S.mcpCopyEntryLabel(name), S.mcpCopyCommandLabel(name)] }
@@ -734,12 +734,12 @@ struct UICheckConfig: Decodable {
             }
         }
         let claude = S.mcpAppClaudeDesktop()
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(claude)), "ai-apps-claude-entry")
+        try await until("ai-apps-claude-manual") { apps.outcomes["claude-desktop"] == .copiedEntry && shows([S.mcpManual()]) }
         try require(pressAccessibilityElement(settings, label: S.mcpOpenDraftLabel(claude)), "ai-apps-claude")
         try await until("ai-apps-claude-draft") { apps.outcomes["claude-desktop"] == .finishIn && shows([S.mcpSendIn(claude)]) }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyRequestLabel(claude)), "ai-apps-claude-copy")
         try await until("ai-apps-claude-chat") { apps.outcomes["claude-desktop"] == .copied && shows([S.mcpCopied(), S.mcpPasteChat(claude), S.mcpCopyRequestLabel(claude)]) }
-        try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(claude)), "ai-apps-claude-entry")
-        try await until("ai-apps-claude-manual") { apps.outcomes["claude-desktop"] == .copiedEntry && shows([S.mcpManual()]) }
         try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)
                     && FileManager.default.isExecutableFile(atPath: apps.helper.path), "ai-apps-helper")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-switch")

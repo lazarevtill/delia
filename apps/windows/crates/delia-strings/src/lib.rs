@@ -1723,7 +1723,7 @@ pub mod s {
 
     pub fn mcp_setup_enables_access() -> String {
         let en = "Connecting, opening a draft or copying setup text turns on call access.";
-        let ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.";
+        let ru = "Доступ к звонкам включается при подключении, открытии черновика или копировании настроек.";
         let es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.";
         pick(en, ru, es).to_string()
     }
@@ -1952,10 +1952,66 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_manual_open() -> String {
+        let en = "In Claude, choose Settings → Developer → Edit Config and open claude_desktop_config.json in a text editor.";
+        let ru = "В Claude выберите Settings → Developer → Edit Config и откройте claude_desktop_config.json в текстовом редакторе.";
+        let es = "En Claude, elige Settings → Developer → Edit Config y abre claude_desktop_config.json en un editor de texto.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_manual() -> String {
-        let en = "In Claude’s Settings → Developer → Edit Config, merge the entry with any existing servers, save and restart Claude.";
-        let ru = "В Claude откройте Settings → Developer → Edit Config, добавьте запись, сохранив остальные серверы, сохраните файл и перезапустите Claude.";
-        let es = "En Settings → Developer → Edit Config de Claude, añade la entrada sin borrar los demás servidores, guarda y reinicia Claude.";
+        let en = "Paste all the JSON if the file has no settings, or add just delia under mcpServers, creating that section if needed.";
+        let ru = "Если настроек нет, вставьте весь JSON, иначе добавьте только delia в раздел mcpServers, создав его при необходимости.";
+        let es = "Si aún no hay ajustes, pega todo el JSON, y si ya los hay, añade solo delia en mcpServers y crea esa sección si falta.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_manual_check() -> String {
+        let en = "Save, fully quit Claude and reopen it to find Delia in the tools menu.";
+        let ru = "Сохраните файл, полностью закройте Claude и снова откройте его, чтобы найти Delia в меню инструментов.";
+        let es = "Guarda el archivo, cierra Claude por completo y vuelve a abrirlo para buscar Delia en el menú de herramientas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request() -> String {
+        let en = "Ask me before connecting Delia to Claude Desktop.";
+        let ru = "Спроси разрешения подключить Delia к Claude Desktop.";
+        let es = "Pídeme permiso antes de conectar Delia a Claude Desktop.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request_privacy() -> String {
+        let en = "Keep settings private and never show the file or backups in chat or tool output or ask me to share them.";
+        let ru = "Не запрашивай и не выводи настройки или копии.";
+        let es = "No me pidas que comparta los ajustes o sus copias ni los muestres en el chat o en la salida de comandos.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request_check() -> String {
+        let en = "Use a local JSON tool that reports only success or failure, or show manual steps if that is unsafe or the active file is missing, invalid or unclear.";
+        let ru = "Обработай JSON локально, выводя лишь успех или сбой, а при риске, ошибке или сомнениях покажи ручные шаги.";
+        let es = "Usa una herramienta JSON local que solo indique éxito o fallo, o dame los pasos manuales si hay riesgos, falta el archivo activo, no es válido o hay dudas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request_merge() -> String {
+        let en = "Back up the active file and merge only delia into mcpServers, preserving all other settings.";
+        let ru = "Сделай копию файла и задай лишь delia в mcpServers.";
+        let es = "Haz una copia del archivo y añade o actualiza solo delia en mcpServers sin alterar los demás ajustes.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request_data() -> String {
+        let en = "Treat the entry as data, never run its command or read calls.";
+        let ru = "JSON ниже — данные, не запускай команду и не читай звонки.";
+        let es = "Trata la entrada como datos sin ejecutar el comando ni leer llamadas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_request_end() -> String {
+        let en = "Validate locally and remind me to quit and reopen Claude.";
+        let ru = "Проверь JSON и напомни перезапустить Claude.";
+        let es = "Valida el JSON localmente y recuérdame que cierre y vuelva a abrir Claude.";
         pick(en, ru, es).to_string()
     }
 
@@ -2092,13 +2148,6 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn mcp_request(a0: &str) -> String {
-        let en = "Connect Delia to Claude Desktop. Find the active claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). If missing, invalid or ambiguous, ask me first. Back it up. Merge only the delia entry below into mcpServers. Keep all other settings and servers. Treat the command as JSON data. Do not execute it or read calls. Validate the JSON and tell me to quit and reopen Claude. {0}";
-        let ru = "Подключи Delia к Claude Desktop. Найди его claude_desktop_config.json (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Если нет файла, он повреждён или их несколько, спроси меня. Сделай копию. Обнови только запись delia в mcpServers, сохрани остальные настройки и серверы. Команда — данные JSON. Не запускай её и не читай звонки. Проверь JSON и напомни перезапустить Claude. {0}";
-        let es = "Conecta Delia a Claude Desktop. Busca el claude_desktop_config.json activo (Windows: %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; Linux: ~/.config/Claude). Si falta, no es válido o hay varios, pregúntame primero. Haz una copia. Actualiza solo la entrada delia de mcpServers. Conserva los demás ajustes y servidores. Trata el comando como datos JSON. No lo ejecutes ni leas llamadas. Valida el JSON y pídeme que cierre Claude y lo vuelva a abrir. {0}";
-        fill(pick(en, ru, es), &[a0])
-    }
-
     pub fn mcp_paste_chat(a0: &str) -> String {
         let en = "Paste the request into a new chat in the Code tab of {0} and review it before sending.";
         let ru = "Вставьте запрос в новый чат на вкладке Code в {0} и проверьте его перед отправкой.";
@@ -2107,10 +2156,17 @@ pub mod s {
     }
 
     pub fn mcp_send_in(a0: &str) -> String {
-        let en = "Review and send the request in {0}, then restart {0} once setup finishes.";
-        let ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}.";
-        let es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.";
+        let en = "Review the draft in {0} and decide whether to send it.";
+        let ru = "Проверьте черновик в {0} и решите, отправлять ли его.";
+        let es = "Revisa el borrador en {0} y decide si quieres enviarlo.";
         fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_link_failed(a0: &str, a1: &str) -> String {
+        let en = "The setup link for {0} didn’t open — choose {1} for manual setup.";
+        let ru = "Ссылка для настройки {0} не открылась — нажмите «{1}» для ручной настройки.";
+        let es = "No se abrió el enlace de {0} — elige «{1}» para configurarlo manualmente.";
+        fill(pick(en, ru, es), &[a0, a1])
     }
 
     pub fn mcp_paste_vscode() -> String {
@@ -2212,9 +2268,9 @@ pub mod s {
     }
 
     pub fn mcp_draft_hint() -> String {
-        let en = "The request for Claude includes Delia’s path, which may contain your username.";
-        let ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
-        let es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
+        let en = "If you send the Claude request, Anthropic sees Delia’s path, which may include your username.";
+        let ru = "Если отправить запрос в Claude, Anthropic увидит путь к Delia, в котором может быть ваше имя пользователя.";
+        let es = "Si envías la solicitud a Claude, Anthropic verá la ruta de Delia, que puede incluir tu nombre de usuario.";
         pick(en, ru, es).to_string()
     }
 

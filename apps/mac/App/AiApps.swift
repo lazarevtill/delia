@@ -114,8 +114,8 @@ func setupText(_ client: AiClient, helper: String) -> String {
                 S.mcpPluginPrivacy(), S.mcpPluginCheck(), entry].joined(separator: "\n")
     }
     guard client.kind == .prompt else { return entry }
-    return [S.mcpRequestMac(), S.mcpRequestCheckMac(), S.mcpRequestMergeMac(), S.mcpRequestDataMac(),
-            S.mcpRequestEndMac(), entry].joined(separator: "\n")
+    return [S.mcpRequest(), S.mcpRequestPrivacy(), S.mcpRequestCheck(), S.mcpRequestMerge(),
+            S.mcpRequestData(), S.mcpRequestEnd(), entry].joined(separator: "\n")
 }
 
 /// The link Connect opens for a link app: its payload with the path as a JSON string, then base64 with `+`, `/` and `=`

@@ -55,7 +55,9 @@ export function setupButtons(row: AppRow) {
     : row.kind === "command" || row.kind === "terminal"
       ? { title: S.mcpCopyCommand(), label: S.mcpCopyCommandLabel(name) }
       : { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(name) };
-  return { connect, copy };
+  const entry = (draft || row.kind === "terminal") && row.entry
+    ? { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(name) } : undefined;
+  return { connect, copy, entry };
 }
 
 /** Show where to check status without adding anything to the setup command on the clipboard. */
@@ -88,6 +90,9 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
     case "opened":
       return { text: row.kind === "prompt" ? S.mcpSendIn(name) : S.mcpFinishIn(name), choose: false };
     case "notFound":
+      if (row.kind === "link" || row.kind === "prompt") {
+        return { text: S.mcpLinkFailed(name, S.mcpCopyEntry()), choose: false };
+      }
       return { text: S.mcpNotFoundPc(name), choose: row.kind === "command" };
     case "cancelled":
       return null;
@@ -129,7 +134,8 @@ export function canReplace(row: AppRow, outcome?: Outcome): boolean {
 }
 
 function entryHint(row: AppRow): string {
-  return row.id === "antigravity" ? S.mcpPasteAntigravity() : S.mcpManual();
+  return row.id === "antigravity" ? S.mcpPasteAntigravity()
+    : [S.mcpManualOpen(), S.mcpManual(), S.mcpManualCheck()].join(" ");
 }
 
 /** A refused clipboard write leaves only what that button would have copied. */
@@ -285,7 +291,7 @@ export function setupMessage(row: AppRow, action?: Action, outcome?: Outcome): s
   if (action) return row.kind === "prompt" ? S.mcpOpeningDraft(name) : S.mcpConnecting(name);
   switch (outcome) {
     case "copied": return S.mcpCopied() + ". " + pasteLine(row);
-    case "copiedEntry": return row.kind === "terminal" ? S.mcpCopied() + ". " + entryHint(row) : entryHint(row);
+    case "copiedEntry": return S.mcpCopied() + ". " + entryHint(row);
     case "entryFailed":
     case "copyFailed": return S.mcpCopyFailed(name);
     case undefined: return "";

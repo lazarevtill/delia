@@ -125,6 +125,8 @@ def webkitgtk(app, step):
                      and node.get_state_set().contains(Atspi.StateType.CHECKABLE)), None)
 
     copies = [
+        ("mcp.app.claude-desktop", "mcp.copy-entry-label",
+         " ".join(label(key) for key in ("mcp.manual-open", "mcp.manual", "mcp.manual-check"))),
         ("mcp.app.copilot", "mcp.copy-command-label", label("mcp.paste-console") + " " + label("mcp.check-copilot")),
         ("mcp.app.antigravity", "mcp.copy-command-label", label("mcp.paste-console") + " " + label("mcp.check-antigravity")),
         ("mcp.app.antigravity", "mcp.copy-entry-label", label("mcp.paste-antigravity")),

@@ -605,7 +605,16 @@ fn setup_text(client: &Client, helper: &Path) -> String {
         ]
         .join("\n")
     } else if client.kind == Kind::Prompt {
-        s::mcp_request(&entry)
+        [
+            s::mcp_request(),
+            s::mcp_request_privacy(),
+            s::mcp_request_check(),
+            s::mcp_request_merge(),
+            s::mcp_request_data(),
+            s::mcp_request_end(),
+            entry,
+        ]
+        .join("\n")
     } else {
         entry
     }
