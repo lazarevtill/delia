@@ -208,7 +208,10 @@ test("a Connect says what happened, and a program not found offers Choose…", (
 // spec: mcp R1
 test("a command is pasted in a terminal and an entry in the app's settings", () => {
   const row = (id: string, kind: AppRow["kind"]): AppRow => ({ id, kind, found: true, copy: "" });
-  assert.equal(pasteLine(row("claude-code", "command")), S.mcpPasteConsole() + " " + S.mcpCheckConnection(S.mcpAppClaudeCode()));
+  const claude = row("claude-code", "command");
+  const check = S.mcpCheckClaude(S.mcpAppClaudeCode());
+  assert.equal(pasteLine(claude), S.mcpPasteConsole() + " " + check);
+  assert.equal(connectedLine(claude, "added")?.text, S.mcpAdded(S.mcpAppClaudeCode()) + " " + check);
   assert.equal(pasteLine(row("cursor", "link")), S.mcpPasteCursor());
   assert.equal(pasteLine(row("vscode", "link")), S.mcpPasteVscode());
   assert.equal(pasteLine(row("claude-desktop", "copy")), S.mcpPasteSettings(S.mcpAppClaudeDesktop()));
@@ -218,7 +221,8 @@ test("a command is pasted in a terminal and an entry in the app's settings", () 
 test("portable Linux commands are still pasted in a terminal", () => {
   for (const id of ["claude-code", "codex"]) {
     const row: AppRow = { id, kind: "terminal", found: false, copy: "" };
-    assert.equal(pasteLine(row), S.mcpPasteConsole() + " " + S.mcpCheckConnection(appName(id)));
+    const check = id === "claude-code" ? S.mcpCheckClaude(appName(id)) : S.mcpCheckConnection(appName(id));
+    assert.equal(pasteLine(row), S.mcpPasteConsole() + " " + check);
     assert.doesNotMatch(pasteLine(row), /PowerShell|Command Prompt/);
   }
 });

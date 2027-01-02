@@ -70,8 +70,10 @@ struct AiClient: Decodable, Sendable {
     }
     /// /mcp lists servers in a new Claude Code or Codex chat. Keep the hint out of the copied command.
     @MainActor func withConnectionCheck(_ text: String) -> String {
-        if kind == .command && id == "copilot" { return text + " " + S.mcpCheckCopilot() }
-        guard kind == .command, id == "claude-code" || id == "codex" else { return text }
+        guard kind == .command else { return text }
+        if id == "copilot" { return text + " " + S.mcpCheckCopilot() }
+        if id == "claude-code" { return text + " " + S.mcpCheckClaude(aiAppName(id)) }
+        guard id == "codex" else { return text }
         return text + " " + S.mcpCheckConnection(aiAppName(id))
     }
 }

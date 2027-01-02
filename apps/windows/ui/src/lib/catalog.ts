@@ -1973,6 +1973,13 @@ function _mcpCheckConnection(a0: string): string {
   return fill(pick(en, ru, es), [a0]);
 }
 export { _mcpCheckConnection as mcpCheckConnection };
+function _mcpCheckClaude(a0: string): string {
+  const en = "Start {0} in a folder you already trust. In a new chat, type /mcp and look for Delia.";
+  const ru = "Запустите {0} в папке, которой вы уже доверяете. В новом чате введите /mcp и найдите Delia в списке.";
+  const es = "Abre {0} en una carpeta de confianza. En un chat nuevo, escribe /mcp y busca Delia en la lista.";
+  return fill(pick(en, ru, es), [a0]);
+}
+export { _mcpCheckClaude as mcpCheckClaude };
 function _mcpCheckCopilot(): string {
   const en = "To check the entry, run copilot mcp get delia in a terminal.";
   const ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";

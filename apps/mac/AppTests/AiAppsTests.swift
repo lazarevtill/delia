@@ -48,6 +48,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
             let shown = client.withConnectionCheck(line)
             #expect(shown.hasPrefix(line))
             #expect(shown.contains("/mcp") == check)
+            if client.id == "claude-code" { #expect(shown == line + " " + S.mcpCheckClaude(name)) }
             if check { #expect(shown.contains(name)) }
             else if client.id == "copilot" { #expect(shown.contains("copilot mcp get delia")) }
             else { #expect(shown == line) }

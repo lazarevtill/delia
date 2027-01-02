@@ -2001,6 +2001,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_check_claude(a0: &str) -> String {
+        let en = "Start {0} in a folder you already trust. In a new chat, type /mcp and look for Delia.";
+        let ru = "Запустите {0} в папке, которой вы уже доверяете. В новом чате введите /mcp и найдите Delia в списке.";
+        let es = "Abre {0} en una carpeta de confianza. En un chat nuevo, escribe /mcp y busca Delia en la lista.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn mcp_check_copilot() -> String {
         let en = "To check the entry, run copilot mcp get delia in a terminal.";
         let ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";

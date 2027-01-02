@@ -61,9 +61,8 @@ export function setupButtons(row: AppRow) {
 function withConnectionCheck(row: AppRow, text: string): string {
   if (row.kind !== "command" && row.kind !== "terminal") return text;
   if (row.id === "copilot") return text + " " + S.mcpCheckCopilot();
-  if (row.id === "claude-code" || row.id === "codex") {
-    return text + " " + S.mcpCheckConnection(appName(row.id));
-  }
+  if (row.id === "claude-code") return text + " " + S.mcpCheckClaude(appName(row.id));
+  if (row.id === "codex") return text + " " + S.mcpCheckConnection(appName(row.id));
   return text;
 }
 
