@@ -19,6 +19,7 @@ const steps = [
   ["Rust lints", "cargo clippy --workspace --all-targets --locked -- -D warnings", app],
   ["Rust tests", "cargo test --workspace --locked", app, everyCrateRanTests],
   ["debug build", "npm run tauri build -- --debug --no-bundle", app],
+  ["MCP stream", "python -I ../../tools/check-mcp-stream.py", app],
 ];
 
 /** Runs `command`, its output shown as it comes; with `keep`, also returns stdout and stderr merged, in order. */

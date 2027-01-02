@@ -43,6 +43,7 @@ xcodegen --spec apps/mac/project.yml
 xcodebuild -project apps/mac/Delia.xcodeproj -scheme Delia -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath apps/mac/DerivedData -quiet build
 # The helper for AI apps inside each build, run only over a check folder (docs/specs/mcp.md R2).
 python3 apps/mac/scripts/check-mcp-helper.py Debug
+python3 -I tools/check-mcp-stream.py apps/mac/DerivedData/Build/Products/Debug/Delia.app/Contents/MacOS/delia-mcp
 python3 apps/mac/scripts/check-llama-server.py Debug
 # Startup isolation and error reporting compile and run in both configurations, without launching the app.
 for configuration in Debug Release; do

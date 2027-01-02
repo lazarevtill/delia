@@ -33,7 +33,7 @@ apps/linux/scripts/check-all.sh
 apps/linux/scripts/build.sh
 ```
 
-The full check runs the repository and Python checks, frontend tests/type checking/build, workspace formatting, Clippy, Rust tests, embedded-frontend desktop build and optimized GLib regression. Hardware and model tests remain opt-in. The build fetches and verifies sherpa-onnx, builds the frontend with `npm ci`, then release-builds both executables with `custom-protocol`. Never distribute a Cargo build without this feature: otherwise the webview expects the development server.
+The full check runs the repository and Python checks, frontend tests/type checking/build, workspace formatting, Clippy, Rust tests, embedded-frontend desktop build, isolated [MCP stream checks](../specs/mcp.md#fixtures) and optimized GLib regression. Hardware and model tests remain opt-in. The build fetches and verifies sherpa-onnx, builds the frontend with `npm ci`, then release-builds both executables with `custom-protocol`. Never distribute a Cargo build without this feature: otherwise the webview expects the development server.
 
 `CARGO_TARGET_DIR` defaults to `_prive/linux/target`. Archive cache variables are `SHERPA_ONNX_ARCHIVE_DIR` and `LLAMA_SERVER_ARCHIVE_DIR`. `DELIA_LINUX_ARCH=aarch64` selects the ARM target; cross-compiling additionally requires the Rust target, cross compiler/linker and target pkg-config libraries. On a native ARM host, those overrides are unnecessary. The verified archives and per-file llama.cpp allowlist are in `shared/config/sherpa-linux.json` and `shared/config/llama-server-linux.json`. A bad hash or wrong ELF architecture fails packaging.
 

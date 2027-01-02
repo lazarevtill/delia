@@ -22,4 +22,5 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --locked -p delia --bins --features custom-protocol
+python3 -I "$repo/tools/check-mcp-stream.py" "$CARGO_TARGET_DIR/debug/delia-mcp"
 python3 "$repo/apps/linux/scripts/check-glib.py"
