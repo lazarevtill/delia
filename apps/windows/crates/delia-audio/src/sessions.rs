@@ -1,8 +1,8 @@
 // Spec: docs/specs/detection.md
 //! R1, R7: which other processes hold the microphone now, the processes with an active capture session on an active
 //! capture device, and Windows' notifications when that may have changed: a capture device added, removed or changing
-//! state, a capture session made, and a capture session's state. A notification only calls the waker; the owner of
-//! the watch reads the sessions again, which registers for every session's notifications anew. A session Windows
+//! state, a capture session made, and a capture session's state. Notifications queue new references and wake the
+//! owner, which reads the sessions again and registers for every session's notifications anew. A session Windows
 //! reports made is kept by the watch until it expires, as an enumeration may miss it once the notification's
 //! reference is released (`IAudioSessionEnumerator`'s remarks).
 
@@ -11,16 +11,16 @@ use delia_core::log::log;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
-    AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive,
-    AudioSessionStateExpired, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
-    IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl,
-    IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
-    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
-    eCapture,
+    AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_SERVICE_NOT_RUNNING, AudioSessionDisconnectReason,
+    AudioSessionState, AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE,
+    DEVICE_STATE_ACTIVE, EDataFlow, ERole, IAudioSessionControl, IAudioSessionControl2,
+    IAudioSessionEvents, IAudioSessionEvents_Impl, IAudioSessionManager2,
+    IAudioSessionNotification, IAudioSessionNotification_Impl, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CO_MTA_USAGE_COOKIE, CoCreateInstance, CoDecrementMTAUsage, CoIncrementMTAUsage,
@@ -33,13 +33,115 @@ use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
-use windows::core::{BOOL, GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement};
+use windows::core::{
+    AgileReference, BOOL, GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement,
+};
 
 /// Called on a thread of Windows' own when the capture sessions may have changed.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// What `SessionWatch::holding` read: the names, each once, and whether Windows did not answer whole for a device that has
-/// some, so the owner reads again though nothing may wake it.
+/// Only an agile reference or its error code crosses from the callback to the owner.
+type CreatedSession =
+    std::result::Result<AgileReference<IAudioSessionControl>, windows::core::HRESULT>;
+
+/// What is known after subscribing and reading one session.
+#[derive(Default)]
+struct SessionRead {
+    name: Option<String>,
+    /// An active session cannot tell us when it ends.
+    untold: bool,
+}
+
+/// Windows may miss a new session at enumeration. Keep its reference across short read failures.
+struct ReportedSession {
+    reference: AgileReference<IAudioSessionControl>,
+    failing_since: Option<Instant>,
+    last: SessionRead,
+}
+
+impl ReportedSession {
+    fn new(reference: AgileReference<IAudioSessionControl>) -> Self {
+        Self {
+            reference,
+            failing_since: None,
+            last: SessionRead::default(),
+        }
+    }
+
+    /// Only the failing session keeps its old name. A successful inactive read clears it.
+    fn read(
+        &mut self,
+        now: Instant,
+        keep: Duration,
+        inspect: impl FnOnce(IAudioSessionControl) -> Result<Option<SessionRead>>,
+    ) -> Result<bool> {
+        match self.reference.resolve().and_then(inspect) {
+            Ok(None) => Ok(false),
+            Ok(Some(read)) => {
+                self.failing_since = None;
+                self.last = read;
+                Ok(true)
+            }
+            Err(error)
+                if matches!(
+                    error.code(),
+                    AUDCLNT_E_DEVICE_INVALIDATED | AUDCLNT_E_SERVICE_NOT_RUNNING
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => {
+                let since = self.failing_since.get_or_insert_with(|| {
+                    log(
+                        "meeting detection could not read a new session",
+                        &[("hresult", &(error.code().0 as u32))],
+                    );
+                    now
+                });
+                if now.duration_since(*since) < keep {
+                    Err(error)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+    }
+}
+
+/// Return whether a transient failure needs another read before trusting an empty list.
+fn refresh_reported(
+    sessions: &mut Vec<ReportedSession>,
+    now: Instant,
+    keep: Duration,
+    mut inspect: impl FnMut(IAudioSessionControl) -> Result<Option<SessionRead>>,
+) -> bool {
+    let mut retry = false;
+    sessions.retain_mut(|session| {
+        session.read(now, keep, &mut inspect).unwrap_or_else(|_| {
+            retry = true;
+            true
+        })
+    });
+    retry
+}
+
+/// A failed subscription on an inactive session would lose the next activation. Give
+/// Windows time to recover, then wait for a real notification from another source.
+#[derive(Default)]
+struct SubscriptionRetry(Option<Instant>);
+
+impl SubscriptionRetry {
+    fn again(&mut self, missing: bool, now: Instant, keep: Duration) -> bool {
+        if !missing {
+            self.0 = None;
+            return false;
+        }
+        now.duration_since(*self.0.get_or_insert(now)) < keep
+    }
+}
+
+/// What `SessionWatch::holding` read. Stale means the owner must read again
+/// even without a notification, including while a subscription is being retried.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Holding {
     pub names: Vec<String>,
@@ -132,7 +234,7 @@ impl Answered {
     }
 }
 
-/// Registered for the capture devices' and sessions' notifications from `start` until it drops.
+/// The owner creates, uses and drops this watch on one thread. Only CreatedSession crosses threads.
 pub struct SessionWatch {
     enumerator: IMMDeviceEnumerator,
     devices: IMMNotificationClient,
@@ -141,17 +243,16 @@ pub struct SessionWatch {
     managers: Vec<(IAudioSessionManager2, IAudioSessionNotification)>,
     /// Each capture session read last, with the client it calls when its state changes.
     sessions: Vec<(IAudioSessionControl, IAudioSessionEvents)>,
-    /// The capture sessions Windows reported made, kept until they expire.
-    made: Arc<Mutex<Vec<IAudioSessionControl>>>,
+    send: mpsc::Sender<CreatedSession>,
+    receive: mpsc::Receiver<CreatedSession>,
+    /// Only the owner touches the resolved sessions, kept until they expire.
+    made: Vec<ReportedSession>,
+    subscription: SubscriptionRetry,
     last: LastRead,
     settled: bool,
     /// Last, so it drops after everything that lives in the apartment.
     _mta: Mta,
 }
-
-// SAFETY: MMDevAPI's and the session manager's objects are free-threaded and the clients are agile; the watch is made
-// on one thread and handed to the thread that reads and drops it.
-unsafe impl Send for SessionWatch {}
 
 impl SessionWatch {
     /// Registers for the capture devices' notifications; `waker` is called each time the sessions may have changed.
@@ -168,13 +269,17 @@ impl SessionWatch {
             }
             .into();
             enumerator.RegisterEndpointNotificationCallback(&devices)?;
+            let (send, receive) = mpsc::channel();
             Ok(SessionWatch {
                 enumerator,
                 devices,
                 waker,
                 managers: Vec::new(),
                 sessions: Vec::new(),
-                made: Arc::default(),
+                send,
+                receive,
+                made: Vec::new(),
+                subscription: SubscriptionRetry::default(),
                 last: LastRead::default(),
                 settled: false,
                 _mta: mta,
@@ -190,10 +295,9 @@ impl SessionWatch {
         self.release();
         // Each active device: its endpoint id, the names read and whether every question about it was answered.
         let mut reads: Vec<DeviceRead> = Vec::new();
-        let mut complete = true;
         let mut unnamed = false;
-        // Each session found, with its device's place in `reads`; none for one reported made.
-        let mut found: Vec<(IAudioSessionControl, Option<usize>)> = Vec::new();
+        // Each session found, with its device's place in `reads`.
+        let mut found: Vec<(IAudioSessionControl, usize)> = Vec::new();
         // SAFETY: COM calls on objects of this apartment; each client registered is kept until it is unregistered.
         unsafe {
             let devices = self
@@ -225,7 +329,7 @@ impl SessionWatch {
                 };
                 let made: IAudioSessionNotification = Made {
                     waker: Arc::clone(&self.waker),
-                    made: Arc::clone(&self.made),
+                    send: self.send.clone(),
                 }
                 .into();
                 if manager.RegisterSessionNotification(&made).is_err() {
@@ -241,101 +345,93 @@ impl SessionWatch {
                 reads[at].whole = true;
                 for index in 0..count {
                     match list.GetSession(index) {
-                        Ok(session) => found.push((session, Some(at))),
+                        Ok(session) => found.push((session, at)),
                         Err(_) => reads[at].whole = false,
                     }
                 }
             }
         }
         // The sessions reported made, which the enumeration may have missed; an expired one goes.
-        {
-            let mut made = self.made.lock().unwrap();
-            // SAFETY: a plain query of a session this watch holds.
-            made.retain(|session| match unsafe { session.GetState() } {
-                Ok(state) => state != AudioSessionStateExpired,
-                // Not answered is no end: this read is not whole.
-                Err(_) => {
-                    complete = false;
-                    false
+        let mut retry = false;
+        for created in self.receive.try_iter() {
+            match created {
+                Ok(reference) => self.made.push(ReportedSession::new(reference)),
+                Err(code) => {
+                    // Without a reference, ask for a fresh enumeration before trusting an empty read.
+                    log(
+                        "meeting detection could not keep a new session",
+                        &[("hresult", &(code.0 as u32))],
+                    );
+                    retry = true;
                 }
-            });
-            found.extend(made.iter().map(|session| (session.clone(), None)));
+            }
         }
+        let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
         let own = std::process::id();
         let mut seen: Vec<IUnknown> = Vec::new();
-        let mut made_names = Vec::new();
-        // A session only reported made is active, but its end would never be told.
-        let mut made_untold = false;
+        let mut missed_activation = false;
         // Read once, and only when a WebView2 process holds the microphone.
         let parents = OnceCell::new();
-        for (session, device) in found {
-            let mut unread = || {
-                if let Some(at) = device {
-                    reads[at].whole = false;
-                } else {
-                    complete = false;
-                }
-            };
+        let mut inspect = |session: IAudioSessionControl| -> Result<Option<SessionRead>> {
             // A session listed and reported made is one object: COM gives it one IUnknown.
-            let Ok(identity) = session.cast::<IUnknown>() else {
-                unread();
-                continue;
-            };
+            let identity = session.cast::<IUnknown>()?;
             if seen.contains(&identity) {
-                continue;
+                return Ok(Some(SessionRead::default()));
             }
             seen.push(identity);
             let events: IAudioSessionEvents = States {
                 waker: Arc::clone(&self.waker),
             }
             .into();
-            // SAFETY: COM calls on a session of this apartment; the client is kept until it is unregistered.
+            // SAFETY: COM calls on a session of this apartment. Keep every registered client.
             unsafe {
                 let told = session.RegisterAudioSessionNotification(&events).is_ok();
                 if told {
                     self.sessions.push((session.clone(), events));
                 }
-                // Read after the registration, so a change between them still calls the waker.
-                match session.GetState() {
-                    Ok(state) if state != AudioSessionStateActive => continue,
-                    Ok(_) if told => {}
-                    // Active but its end would never be told, or not answered: the device is read again.
-                    Ok(_) => unread(),
-                    Err(_) => {
-                        unread();
-                        continue;
-                    }
+                // Read after registration to cover changes during registration.
+                let state = session.GetState()?;
+                if state == AudioSessionStateExpired {
+                    return Ok(None);
                 }
-                let Ok(pid) = session
-                    .cast::<IAudioSessionControl2>()
-                    .and_then(|session| session.GetProcessId())
-                else {
-                    unread();
-                    continue;
-                };
-                if pid == 0 || pid == own {
-                    continue;
+                if state != AudioSessionStateActive {
+                    missed_activation |= !told;
+                    return Ok(Some(SessionRead::default()));
                 }
+                let pid = session.cast::<IAudioSessionControl2>()?.GetProcessId()?;
                 let parent = |pid| parents.get_or_init(parents_now).get(&pid).copied();
-                if let Some((pid, name)) = host(pid, process_name, parent, started)
-                    && pid != own
-                {
-                    match device {
-                        Some(at) => reads[at].names.push(name),
-                        None => {
-                            made_untold |= !told;
-                            made_names.push(name);
-                        }
-                    }
+                let name = if pid == 0 || pid == own {
+                    None
+                } else {
+                    host(pid, process_name, parent, started)
+                        .filter(|(pid, _)| *pid != own)
+                        .map(|(_, name)| name)
+                };
+                Ok(Some(SessionRead {
+                    name,
+                    untold: !told,
+                }))
+            }
+        };
+        for (session, at) in found {
+            match inspect(session) {
+                Ok(Some(read)) => {
+                    reads[at].whole &= !read.untold;
+                    reads[at].names.extend(read.name);
                 }
+                Ok(None) => {}
+                Err(_) => reads[at].whole = false,
             }
         }
-        let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
+        retry |= refresh_reported(&mut self.made, Instant::now(), keep, inspect);
+        let made_untold = self
+            .made
+            .iter()
+            .any(|session| session.last.untold && session.last.name.is_some());
         let now = Instant::now();
         {
             let mut answered = ANSWERED.lock().unwrap();
-            // Every device's read is noted. The empty id is the sessions only reported made, of no known device.
-            self.settled = answered.settles("", complete, now, keep);
+            self.settled = answered.settles("", !retry && !made_untold, now, keep) && !retry;
             self.settled &= !unnamed || answered.settles_unnamed(&reads, now, keep);
             for read in &reads {
                 self.settled &= answered.settles(&read.id, read.whole, now, keep);
@@ -343,9 +439,14 @@ impl SessionWatch {
         }
         let mut holding = self.last.take(reads, now, keep);
         self.settled &= !self.last.keeps(now, keep);
-        holding.names.extend(made_names);
-        holding.stale |= made_untold;
-        holding.whole &= complete && !unnamed && !made_untold;
+        holding.names.extend(
+            self.made
+                .iter()
+                .filter_map(|session| session.last.name.clone()),
+        );
+        holding.stale |= made_untold || retry;
+        holding.stale |= self.subscription.again(missed_activation, now, keep);
+        holding.whole &= !retry && !unnamed && !made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
         Ok(holding)
@@ -525,14 +626,16 @@ impl IMMNotificationClient_Impl for Devices_Impl {
 #[implement(IAudioSessionNotification)]
 struct Made {
     waker: Waker,
-    made: Arc<Mutex<Vec<IAudioSessionControl>>>,
+    send: mpsc::Sender<CreatedSession>,
 }
 
 impl IAudioSessionNotification_Impl for Made_Impl {
     /// Keeps the new session before the reference Windows lent goes, then wakes the owner.
     fn OnSessionCreated(&self, session: Ref<IAudioSessionControl>) -> Result<()> {
         if let Some(session) = session.as_ref() {
-            self.made.lock().unwrap().push(session.clone());
+            let _ = self
+                .send
+                .send(AgileReference::new(session).map_err(|error| error.code()));
         }
         (self.waker)();
         Ok(())
@@ -585,15 +688,16 @@ mod tests {
     };
     use std::collections::BTreeMap;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
-    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Foundation::{E_FAIL, PROPERTYKEY};
     use windows::Win32::Media::Audio::{
-        AudioSessionStateActive, AudioSessionStateInactive, DEVICE_STATE_ACTIVE,
-        DisconnectReasonDeviceRemoval, IAudioSessionEvents, IAudioSessionNotification,
-        IMMNotificationClient, eCapture, eConsole,
+        AudioSessionState, AudioSessionStateActive, AudioSessionStateExpired,
+        AudioSessionStateInactive, DEVICE_STATE_ACTIVE, DisconnectReasonDeviceRemoval,
+        IAudioSessionControl, IAudioSessionControl_Impl, IAudioSessionEvents,
+        IAudioSessionNotification, IMMNotificationClient, eCapture, eConsole,
     };
-    use windows::core::PCWSTR;
+    use windows::core::{GUID, PCWSTR, PWSTR, Ref, Result as WinResult, implement};
 
     fn counter() -> (Arc<AtomicUsize>, Waker) {
         let count = Arc::new(AtomicUsize::new(0));
@@ -606,6 +710,167 @@ mod tests {
         )
     }
 
+    // A COM object owned by the test. No audio device or system session is opened.
+    #[implement(IAudioSessionControl)]
+    struct TestSession(Arc<AtomicI32>);
+
+    impl IAudioSessionControl_Impl for TestSession_Impl {
+        fn GetState(&self) -> WinResult<AudioSessionState> {
+            let state = self.0.load(Ordering::SeqCst);
+            if state < 0 {
+                Err(windows::core::HRESULT(state).into())
+            } else {
+                Ok(AudioSessionState(state))
+            }
+        }
+
+        fn GetDisplayName(&self) -> WinResult<PWSTR> {
+            Ok(PWSTR::null())
+        }
+
+        fn SetDisplayName(&self, _: &PCWSTR, _: *const GUID) -> WinResult<()> {
+            Ok(())
+        }
+
+        fn GetIconPath(&self) -> WinResult<PWSTR> {
+            Ok(PWSTR::null())
+        }
+
+        fn SetIconPath(&self, _: &PCWSTR, _: *const GUID) -> WinResult<()> {
+            Ok(())
+        }
+
+        fn GetGroupingParam(&self) -> WinResult<GUID> {
+            Ok(GUID::zeroed())
+        }
+
+        fn SetGroupingParam(&self, _: *const GUID, _: *const GUID) -> WinResult<()> {
+            Ok(())
+        }
+
+        fn RegisterAudioSessionNotification(&self, _: Ref<IAudioSessionEvents>) -> WinResult<()> {
+            Ok(())
+        }
+
+        fn UnregisterAudioSessionNotification(&self, _: Ref<IAudioSessionEvents>) -> WinResult<()> {
+            Ok(())
+        }
+    }
+
+    // spec: detection R1, R7
+    #[test]
+    fn the_owner_can_read_a_new_session_after_the_notification_thread_exits() {
+        // SAFETY: keep the implicit multithreaded apartment alive until all references drop.
+        let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
+        let (send, receive) = std::sync::mpsc::channel();
+        let (count, waker) = counter();
+        std::thread::spawn(move || {
+            let made: IAudioSessionNotification = Made { waker, send }.into();
+            let session: IAudioSessionControl =
+                TestSession(Arc::new(AtomicI32::new(AudioSessionStateActive.0))).into();
+            // SAFETY: the callback and the supplied session are this test's objects.
+            unsafe { made.OnSessionCreated(&session) }.unwrap();
+        })
+        .join()
+        .unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        let session = receive.try_recv().unwrap().unwrap().resolve().unwrap();
+        // SAFETY: the test session was resolved on this thread.
+        assert_eq!(
+            unsafe { session.GetState() }.unwrap(),
+            AudioSessionStateActive
+        );
+    }
+
+    // spec: detection R1, R7
+    #[test]
+    fn a_reported_session_survives_a_short_error_but_not_expiry_or_a_permanent_failure() {
+        // SAFETY: the MTA is kept alive until the test's local COM objects drop.
+        let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
+        let state = Arc::new(AtomicI32::new(E_FAIL.0));
+        let session: IAudioSessionControl = TestSession(state.clone()).into();
+        let create = || super::ReportedSession::new(super::AgileReference::new(&session).unwrap());
+        let now = Instant::now();
+        let keep = Duration::from_secs(3);
+        let probe = |session: IAudioSessionControl| {
+            // SAFETY: the control belongs to this test.
+            let current = unsafe { session.GetState()? };
+            Ok((current != AudioSessionStateExpired).then(super::SessionRead::default))
+        };
+        let mut reported = create();
+        assert!(reported.read(now, keep, probe).is_err());
+        state.store(AudioSessionStateActive.0, Ordering::SeqCst);
+        assert!(reported.read(now + keep, keep, probe).unwrap());
+        state.store(E_FAIL.0, Ordering::SeqCst);
+        assert!(reported.read(now + keep, keep, probe).is_err());
+        assert!(!reported.read(now + keep * 2, keep, probe).unwrap());
+        state.store(AudioSessionStateExpired.0, Ordering::SeqCst);
+        assert!(!create().read(now, keep, probe).unwrap());
+        state.store(super::AUDCLNT_E_DEVICE_INVALIDATED.0, Ordering::SeqCst);
+        assert!(!create().read(now, keep, probe).unwrap());
+    }
+
+    // spec: detection R7
+    #[test]
+    fn an_inactive_session_without_notifications_gets_a_bounded_retry_after_each_failure() {
+        let mut window = super::SubscriptionRetry::default();
+        let now = Instant::now();
+        let keep = Duration::from_secs(3);
+        assert!(!window.again(false, now, keep));
+        assert!(window.again(true, now, keep));
+        assert!(window.again(true, now + keep / 2, keep));
+        assert!(!window.again(true, now + keep, keep));
+        assert!(!window.again(true, now + keep * 2, keep));
+        assert!(!window.again(false, now + keep * 2, keep));
+        assert!(window.again(true, now + keep * 2, keep));
+    }
+
+    // spec: detection R1, R7
+    #[test]
+    fn a_failed_session_read_keeps_only_its_own_name_until_it_recovers_or_expires() {
+        // SAFETY: only the test's own COM objects are resolved in this apartment.
+        let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
+        let session: IAudioSessionControl =
+            TestSession(Arc::new(AtomicI32::new(AudioSessionStateActive.0))).into();
+        let create = || super::ReportedSession::new(super::AgileReference::new(&session).unwrap());
+        let now = Instant::now();
+        let keep = Duration::from_secs(3);
+        let mut sessions = vec![create(), create()];
+        let mut names = ["First", "Second"].into_iter();
+        assert!(!super::refresh_reported(&mut sessions, now, keep, |_| {
+            Ok(Some(super::SessionRead {
+                name: Some(names.next().unwrap().into()),
+                untold: false,
+            }))
+        }));
+        let mut results = [Ok(None), Err(E_FAIL.into())].into_iter();
+        assert!(super::refresh_reported(&mut sessions, now, keep, |_| {
+            results.next().unwrap()
+        }));
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].last.name.as_deref(), Some("Second"));
+        assert!(!super::refresh_reported(
+            &mut sessions,
+            now + keep / 2,
+            keep,
+            |_| { Ok(Some(super::SessionRead::default())) }
+        ));
+        assert!(sessions[0].last.name.is_none());
+        assert!(super::refresh_reported(
+            &mut sessions,
+            now + keep,
+            keep,
+            |_| Err(E_FAIL.into())
+        ));
+        assert!(!super::refresh_reported(
+            &mut sessions,
+            now + keep * 2,
+            keep,
+            |_| Err(E_FAIL.into())
+        ));
+        assert!(sessions.is_empty());
+    }
+
     // spec: detection R7
     #[test]
     fn only_a_change_that_can_move_a_capture_session_wakes_the_watch() {
@@ -616,7 +881,7 @@ mod tests {
         .into();
         let made: IAudioSessionNotification = Made {
             waker: Arc::clone(&waker),
-            made: Arc::default(),
+            send: std::sync::mpsc::channel().0,
         }
         .into();
         let states: IAudioSessionEvents = States { waker }.into();
@@ -826,7 +1091,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let name = exe.file_stem().unwrap().to_string_lossy().into_owned();
         assert!(!watch.holding().unwrap().names.contains(&name));
-        let kept = watch.made.lock().unwrap().len();
+        let kept = watch.made.len();
         let before = count.load(Ordering::SeqCst);
         let mut child = std::process::Command::new(&exe)
             .args([
@@ -852,7 +1117,7 @@ mod tests {
         }
         let seen = seen.expect("the child's capture session woke the watch and was read");
         assert!(
-            watch.made.lock().unwrap().len() > kept,
+            watch.made.len() > kept,
             "the session Windows reported made is kept"
         );
         println!("named {} ms after the child started", seen.as_millis());

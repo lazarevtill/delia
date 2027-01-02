@@ -51,7 +51,7 @@ keyring-core = "=1.1.0"
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-async-io-crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = [
+windows = { version = "=0.101.0", features = [
     "Data_Xml_Dom",
     "Networking_Connectivity",
     "UI_Notifications",
@@ -74,9 +74,9 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
-windows-core = "=0.62.2"
-windows-numerics = "=0.3.1"
-windows-sys = { version = "=0.61.2", features = [
+windows-core = "=0.101.0"
+windows-numerics = "=0.101.0"
+windows-sys = { version = "=0.101.0", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Globalization",
