@@ -151,7 +151,11 @@ general summary and action list instructions. Scoring rejects unsupported transc
 - `discussion` compares the summary and tasks for two versions of the same conversation in each language,
   12 requests. A routine duty, a suggestion and taking notes should create no action items. Only the
   second version ends in an explicit promise. Check the owner, task, deadline and supporting line.
-- `all` runs the union of the short suites, 132 requests per round.
+- `written-summaries` asks for 18 summaries without transcripts. Three are shared with `summaries`.
+  A proposal, past delivery or cancellation belongs in the notes. Check that only outstanding
+  assignments get boxes and that none of the answers invent times. Read the text for the difference
+  between a question and a commitment, and between finished and cancelled work.
+- `all` runs the union of the short suites, 147 requests per round.
 - `handoff` adds a separate test of three summaries, one per language. In excerpts from a film screening
   meeting, an editor needs subtitles, the venue changes and the tickets still need fixing. Check that the
   first task cites the acceptance of the request, and that the last speaker gets the second task. Neither

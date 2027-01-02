@@ -202,6 +202,22 @@ def additional_summaries():
     yield from STUDY["updates"]
 
 
+def written_summaries():
+    """Check the difference between a record of work and an outstanding assignment."""
+    for c in STUDY["commitments"]:
+        header = {key: c[key] for key in ("language", "title", "people")}
+        for name, fields, tasks in (
+            ("proposal", ["proposal"], []),
+            ("completed", ["completed"], []),
+            ("withdrawn", ["withdrawn"], []),
+            ("remaining", ["second", "withdrawn"], [c["secondTask"]]),
+            ("two-written", ["second", "completed", "another"], [c["secondTask"], c["anotherTask"]]),
+        ):
+            evidence = c["seedWords"] + (c["cancelWords"] if "withdrawn" in fields else [])
+            yield dict(header, scenario=name, myNotes="\n".join(c[field] for field in fields),
+                       summary="", lines=[], tasks=tasks, expect={"summary": evidence}, reject={})
+
+
 def discussions():
     """Keep everything identical except for one explicit acceptance of the suggested work."""
     none = {c["language"]: c for c in STUDY["followups"] if c["scenario"] == "declined"}
@@ -327,6 +343,13 @@ def requests(profile=None, suite="standard"):
     if suite in ("discussion", "all"):
         for case in discussions():
             yield from (row for row in writing_requests(case, profile) if row[1] in ("summary", "actions"))
+    if suite in ("written-summaries", "all"):
+        if suite == "written-summaries":
+            for case in additional_summaries():
+                if not case["lines"]:
+                    yield next(writing_requests(case, profile))
+        for case in written_summaries():
+            yield next(writing_requests(case, profile))
 
 
 STAMP = r"(?:[0-9]+:)?[0-9]{1,3}:[0-9]{2}"
@@ -934,7 +957,7 @@ def main():
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
                                             "languages", "notes", "commitments", "summaries", "discussion", "all",
-                                            "handoff", "long", "recall"),
+                                            "written-summaries", "handoff", "long", "recall"),
                         default="standard", help="All runs the short suites. Select handoff, long or recall separately.")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()

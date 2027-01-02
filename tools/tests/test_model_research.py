@@ -425,8 +425,34 @@ class ModelResearch(unittest.TestCase):
                     parts = request.split("Call 2:")
                     self.assertIn("Transcript:", parts[position - 1])
                     self.assertIn("Summary:", parts[2 - position])
-        self.assertEqual(len(list(bench.requests({}, "all"))), 132)
+        self.assertEqual(len(list(bench.requests({}, "all"))), 147)
         self.assertEqual(len(list(bench.requests({}, "writing"))), 9)
+
+    # spec: summary R1 R2 R22. A written proposal, past delivery or cancelled delivery creates no task.
+    def test_written_summaries_keep_only_the_remaining_assignments_without_times(self):
+        rows = list(bench.requests({}, "written-summaries"))
+        self.assertEqual(len(rows), 18)
+        everything = list(bench.requests({}, "all"))
+        for language in ("en", "ru", "es"):
+            group = [r for r in rows if r[0]["language"] == language]
+            self.assertEqual({c["scenario"]: len(c["tasks"]) for c, *_ in group},
+                             {"typed": 1, "proposal": 0, "completed": 0, "withdrawn": 0,
+                              "remaining": 1, "two-written": 2})
+            for case, task, system, user in group:
+                self.assertEqual(task, "summary")
+                self.assertEqual(everything.count((case, task, system, user)), 1)
+                self.assertFalse(case["lines"])
+                self.assertNotIn("Transcript:", user)
+                self.assertNotIn("Summary:", user)
+                self.assertIn(case["myNotes"].strip(), user)
+                self.assertTrue(all(a["time"] is None for a in case["tasks"]))
+                if not case["tasks"]:
+                    flags = bench.misses(case, task, case["myNotes"], "stop")
+                    self.assertFalse(flags, flags)
+                    self.assertTrue(bench.misses(case, task, case["title"], "stop"))
+                    bad = case["myNotes"] + "\n- [ ] " + case["myNotes"] + " (1:00)"
+                    self.assertIn("format: expected task list", bench.misses(case, task, bad, "stop"))
+                    self.assertIn("citation: unsupported time", bench.misses(case, task, bad, "stop"))
 
     # spec: summary R2 R15
     def test_no_transcript_uses_the_language_of_my_notes_unless_a_language_is_named(self):
