@@ -33,6 +33,7 @@
     },
     {
       "id": "cursor",
+      "settingsFile": "~/.cursor/mcp.json",
       "kind": "link",
       "bundleIds": ["com.todesktop.230313mzl4w4u92"],
       "link": "cursor://anysphere.cursor-deeplink/mcp/install?name=delia&config={0}",
@@ -42,12 +43,13 @@
     },
     {
       "id": "vscode",
+      "settingsFile": "~/.copilot/mcp-config.json",
       "kind": "link",
       "bundleIds": ["com.microsoft.VSCode"],
       "link": "vscode:mcp/install?{0}",
       "payload": "{\"name\": \"delia\", \"type\": \"stdio\", \"command\": {0}}",
       "encoding": "percent",
-      "copy": "code --add-mcp {0}"
+      "copy": "{\"mcpServers\": {\"delia\": {\"type\": \"stdio\", \"command\": {0}, \"tools\": [\"list_calls\", \"search_calls\", \"read_call\"]}}}"
     },
     {
       "id": "chatgpt-desktop",

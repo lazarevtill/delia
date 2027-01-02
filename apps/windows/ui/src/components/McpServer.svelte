@@ -17,7 +17,7 @@
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
   import { onMount, tick } from "svelte";
-  import { appName, canReplace, manualSetup, setupHint, setupMessage } from "../lib/ai-apps.ts";
+  import { appName, canReplace, manualSetup, setupButtons, setupHint, setupMessage } from "../lib/ai-apps.ts";
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
@@ -112,33 +112,34 @@
       {@const message = setupMessage(row, action, outcome)}
       {@const detail = state.on === true ? undefined : "mcp-enables"}
       {@const fallback = !action && state.on && state.known ? manualSetup(row, outcome) : undefined}
+      {@const recovery = outcome === "notFound" || outcome === "existing" || outcome === "failed" || outcome === "slow" || outcome === "removed"}
       {@const other = row.id === "other-mcp"}
       {@const plugin = row.id === "chatgpt-desktop"}
       {@const hint = setupHint(row)}
       {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : row.id === "codex" ? "mcp-codex" : "mcp-draft"}
       {@const description = hint ? (detail ? detail + " " + hintId : hintId) : detail}
-      {@const copyLabel = plugin ? S.mcpCopyRequestLabel(name) : other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
+      {@const buttons = setupButtons(row)}
       <li>
         <div class="row">
           <span class="name">{name}{#if row.found}<span class="detected">{S.mcpDetected()}</span>{/if}</span>
           <div class="actions">
-            {#if row.kind !== "copy" && row.kind !== "terminal"}
+            {#if buttons.connect}
               <button
                 type="button"
-                aria-label={S.mcpConnectLabel(name)}
-                aria-describedby={description}
+                aria-label={buttons.connect.label}
+                aria-describedby={row.id === "codex" ? detail : description}
                 title={detail ? S.mcpSetupEnablesAccess() : undefined}
                 aria-disabled={!!action}
-                onclick={(event) => showResult(event, actions.connect(row))}>{S.mcpConnect()}</button
+                onclick={(event) => showResult(event, actions.connect(row))}>{buttons.connect.title}</button
               >
             {/if}
             <button
               type="button"
-              aria-label={copyLabel}
+              aria-label={buttons.copy.label}
               aria-describedby={description}
               title={detail ? S.mcpSetupEnablesAccess() : undefined}
               aria-disabled={!!action}
-              onclick={(event) => showResult(event, actions.copy(row))}>{plugin ? S.mcpCopyRequest() : other ? S.mcpCopyEntry() : S.mcpCopy()}</button
+              onclick={(event) => showResult(event, actions.copy(row))}>{buttons.copy.title}</button
             >
           </div>
         </div>
@@ -147,6 +148,9 @@
           {#if message}<p class="line">{message}</p>{/if}
           {#if removed && (outcome !== "removed" || action)}
             <p class="line">{S.mcpRemoved(name)}</p>
+          {/if}
+          {#if !action && (recovery || fallback) && state.on && state.known && state.saving === 0}
+            <span class="access-status">{S.mcpAccessOn()}</span>
           {/if}
         </div>
         {#if fallback}
@@ -170,7 +174,7 @@
             onclick={(event) => showResult(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
           >
         {/if}
-        {#if row.kind === "command" && (outcome === "notFound" || outcome === "existing" || outcome === "failed" || outcome === "slow" || removed)}
+        {#if row.kind === "command" && (recovery || removed)}
           <button
             type="button"
             aria-label={S.mcpChooseLabel(name)}

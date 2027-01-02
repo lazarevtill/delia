@@ -12,8 +12,30 @@ func aiAppsConfig() throws -> AiAppsConfig {
 }
 private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { try #require(config.clients.first { $0.id == id }) }
 
+// spec: mcp R1. Both editors have a JSON fallback.
+@MainActor @Test func setupButtonsNameTheActionAndDestinationBeforeEnablingAccess() throws {
+    let config = try aiAppsConfig()
+    for row in config.clients {
+        let name = aiAppName(row.id), copy = row.copyButton
+        #expect(copy.label.hasPrefix(copy.title) && copy.label.contains(name))
+        switch row.id {
+        case "claude-code", "codex": #expect(copy.title == S.mcpCopyCommand())
+        case "cursor", "vscode", "other-mcp": #expect(copy.title == S.mcpCopyEntry())
+        case "claude-desktop", "chatgpt-desktop": #expect(copy.title == S.mcpCopyRequest())
+        default: Issue.record("Check the copy action for a new assistant")
+        }
+        if let button = row.connectButton {
+            #expect(row.kind != .copy)
+            #expect(button.label.hasPrefix(button.title) && button.label.contains(name))
+            #expect(button.title == (row.kind == .prompt ? S.mcpOpenDraft() : S.mcpConnect()))
+        } else {
+            #expect(row.kind == .copy)
+        }
+    }
+}
+
 // spec: mcp R1. The check is guidance for the two command clients only. It never
-// becomes part of the command on the clipboard, including VS Code's Terminal fallback.
+// becomes part of the command on the clipboard.
 @MainActor @Test func onlyCommandAppsOfferTheConnectionCheck() throws {
     for client in try aiAppsConfig().clients {
         let name = aiAppName(client.id)
@@ -58,9 +80,7 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         #expect(shellWords(text) == row.copy.split(separator: " ").map { $0 == "{0}" ? helper : String($0) }, "\(id)")
     }
     #expect(try command(setupText(client(config, "cursor"), helper: helper), ["mcpServers", "delia"]) == helper)
-    let code = shellWords(setupText(try client(config, "vscode"), helper: helper))
-    #expect(code.count == 3 && code.prefix(2) == ["code", "--add-mcp"])
-    #expect(try command(code.last ?? "") == helper)
+    #expect(try command(setupText(client(config, "vscode"), helper: helper), ["mcpServers", "delia"]) == helper)
     let cursor = try #require(installLink(client(config, "cursor"), helper: helper))
     let encoded = try #require(URLComponents(url: cursor, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "config" }?.value)
     #expect(try command(String(decoding: #require(Data(base64Encoded: encoded)), as: UTF8.self)) == helper)

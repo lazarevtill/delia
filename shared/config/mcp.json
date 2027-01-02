@@ -103,7 +103,7 @@
         "link": "vscode:mcp/install?{0}",
         "payload": "{\"name\": \"delia\", \"type\": \"stdio\", \"command\": {0}}",
         "encoding": "percent",
-        "copy": "{\"servers\": {\"delia\": {\"type\": \"stdio\", \"command\": {0}}}}"
+        "copy": "{\"mcpServers\": {\"delia\": {\"type\": \"stdio\", \"command\": {0}, \"tools\": [\"list_calls\", \"search_calls\", \"read_call\"]}}}"
       },
       {
         "id": "chatgpt-desktop",

@@ -72,14 +72,32 @@ private struct AiAppRow: View {
         [apps.on ? nil : S.mcpSetupEnablesAccess(), setupHint].compactMap { $0 }.joined(separator: " ")
     }
     private var paste: String {
+        if client.settingsFile != nil { return S.mcpPasteFileMac() }
         if client.kind == .copy { return plugin ? S.mcpPastePlugin() : S.mcpPasteOther() }
         if client.kind == .prompt { return S.mcpPasteChat(name) }
         return client.copiesAnEntry ? S.mcpPasteSettings(name) : client.withConnectionCheck(S.mcpPasteTerminal())
     }
+    @ViewBuilder private var pasteHelp: some View {
+        line(paste)
+        if let file = client.settingsFile {
+            Text(verbatim: file).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.assistant-file")
+            if client.id == "vscode" { line(S.mcpCopilotHome()) }
+        }
+    }
     private var message: String? {
-        if running { return apps.copying.contains(client.id) ? S.mcpCopying(name) : S.mcpConnecting(name) }
+        if running {
+            if apps.copying.contains(client.id) { return S.mcpCopying(name) }
+            return client.kind == .prompt ? S.mcpOpeningDraft(name) : S.mcpConnecting(name)
+        }
         if apps.saveFailure == .setup(client.id) { return S.mcpNotSaved() }
         return result
+    }
+    // Access was saved before setup. Keep that fact visible even if the switch has scrolled out of view.
+    private var showAccess: Bool {
+        guard !running, apps.canChange, apps.on, apps.saveFailure != .setup(client.id) else { return false }
+        if case .copyFailed = outcome { return true }
+        return outcome?.offersRecovery == true
     }
     private var result: String? {
         switch outcome {
@@ -90,7 +108,7 @@ private struct AiAppRow: View {
         case .removed: return S.mcpRemoved(name)
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
-        case .copied: return S.mcpCopied() + ". " + paste
+        case .copied: return S.mcpCopied()
         case .copiedEntry: return S.mcpManual()
         case .copyFailed: return S.mcpCopyFailed(name)
         case nil: return nil
@@ -103,8 +121,12 @@ private struct AiAppRow: View {
                 VStack(alignment: .leading, spacing: 6) { title; actions }
             }
             if let setupHint { line(setupHint) }
-            if let message { line(message) }
+            if let message {
+                line(message)
+                if !running && outcome == .copied && apps.saveFailure != .setup(client.id) { pasteHelp }
+            }
             if removed && (outcome != .removed || running) { line(S.mcpRemoved(name)) }
+            if showAccess { line(S.mcpAccessOn()) }
             if !running {
                 if apps.saveFailure == .setup(client.id), outcome?.offersRecovery == true, let result {
                     line(result)
@@ -113,7 +135,7 @@ private struct AiAppRow: View {
                     Text(S.mcpSetupText(name)).font(.caption).foregroundStyle(.secondary)
                     Text(verbatim: text).font(.system(.caption, design: .monospaced))
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    line(entry ? S.mcpManual() : paste)
+                    if entry { line(S.mcpManual()) } else { pasteHelp }
                 }
                 if client.kind == .command && (outcome?.offersRecovery == true || removed) {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
@@ -141,7 +163,15 @@ private struct AiAppRow: View {
             reveal = !running && visible ? text : nil
             guard let text else { return }
             // The controller announces a failed save even if its row has scrolled away.
-            if running || apps.saveFailure != .setup(client.id) { apps.announce(text) }
+            if running || apps.saveFailure != .setup(client.id) {
+                var announcement = text
+                if !running && outcome == .copied {
+                    announcement += ". " + paste
+                    if let file = client.settingsFile { announcement += " " + file }
+                    if client.id == "vscode" { announcement += " " + S.mcpCopilotHome() }
+                }
+                apps.announce(showAccess ? announcement + " " + S.mcpAccessOn() : announcement)
+            }
         }
         .task(id: reveal) {
             guard let text = reveal, let scroller else { return }
@@ -160,23 +190,28 @@ private struct AiAppRow: View {
     private var actions: some View {
         HStack {
             if running { ProgressView().controlSize(.small).accessibilityHidden(true) }
-            if client.kind == .copy {
-                Button(plugin ? S.mcpCopyRequest() : S.mcpCopyEntry()) { apps.copySetup(client.id) }
-                    .accessibilityLabel(plugin ? S.mcpCopyRequestLabel(name) : S.mcpCopyEntryLabel(name))
-                    .help(actionHint)
-                    .accessibilityHint(actionHint)
-            } else {
-                Button(S.mcpConnect()) { apps.connect(client.id) }
-                    .accessibilityLabel(S.mcpConnectLabel(name))
-                    .help(apps.on ? S.mcpConnectLabel(name) : S.mcpSetupEnablesAccess())
-                    .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)
-                Button(S.mcpCopy()) { apps.copySetup(client.id) }
-                    .accessibilityLabel(S.mcpCopyLabel(name))
-                    .help(apps.on ? S.mcpCopyLabel(name) : S.mcpSetupEnablesAccess())
-                    .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)
+            ViewThatFits(in: .horizontal) {
+                HStack { setupButtons }.fixedSize()
+                VStack(alignment: .leading) { setupButtons }
             }
         }
         .disabled(running)
+    }
+
+    @ViewBuilder private var setupButtons: some View {
+        if let connect = client.connectButton {
+            // Only running the copied command can skip the existing-entry check.
+            let hint = client.lookup == nil ? actionHint : (apps.on ? "" : S.mcpSetupEnablesAccess())
+            Button(connect.title) { apps.connect(client.id) }
+                .accessibilityLabel(connect.label)
+                .help(apps.on ? connect.label : S.mcpSetupEnablesAccess())
+                .accessibilityHint(Text(hint), isEnabled: !hint.isEmpty)
+        }
+        let copy = client.copyButton
+        Button(copy.title) { apps.copySetup(client.id) }
+            .accessibilityLabel(copy.label)
+            .help(actionHint.isEmpty ? copy.label : actionHint)
+            .accessibilityHint(Text(actionHint), isEnabled: !actionHint.isEmpty)
     }
     private func line(_ text: String) -> some View { Text(text).font(.callout).fixedSize(horizontal: false, vertical: true) }
 }

@@ -1230,9 +1230,9 @@
       ]
     },
     "changes.assistant-setup": {
-      "en": "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.",
-      "ru": "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.",
-      "es": "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.",
+      "en": "See which AI apps Delia found and choose whether to replace an existing connection.",
+      "ru": "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.",
+      "es": "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente.",
       "platforms": [
         "windows"
       ]
@@ -2350,9 +2350,9 @@
       ]
     },
     "mcp.setup-enables-access": {
-      "en": "Connect and Copy turn on call access.",
-      "ru": "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.",
-      "es": "Conectar y Copiar activan el acceso a las llamadas.",
+      "en": "Connecting, opening a draft or copying setup text turns on call access.",
+      "ru": "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.",
+      "es": "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.",
       "platforms": [
         "windows",
         "mac"
@@ -2417,10 +2417,10 @@
         "mac"
       ]
     },
-    "mcp.copy": {
-      "en": "Copy",
-      "ru": "Копировать",
-      "es": "Copiar",
+    "mcp.copy-command": {
+      "en": "Copy command",
+      "ru": "Скопировать команду",
+      "es": "Copiar comando",
       "platforms": [
         "windows",
         "mac"
@@ -2448,6 +2448,15 @@
       "en": "Connecting to {0}…",
       "ru": "Подключение к {0}…",
       "es": "Conectando con {0}…",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.opening-draft": {
+      "en": "Opening a draft in {0}…",
+      "ru": "Открытие черновика в {0}…",
+      "es": "Abriendo un borrador en {0}…",
       "platforms": [
         "windows",
         "mac"
@@ -2637,10 +2646,28 @@
         "windows"
       ]
     },
-    "mcp.copy-label": {
-      "en": "Copy the setup text for {0}",
-      "ru": "Копировать текст настройки для {0}",
-      "es": "Copiar el texto de configuración de {0}",
+    "mcp.open-draft": {
+      "en": "Open draft",
+      "ru": "Открыть черновик",
+      "es": "Abrir borrador",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.open-draft-label": {
+      "en": "Open draft in {0}",
+      "ru": "Открыть черновик в {0}",
+      "es": "Abrir borrador en {0}",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.copy-command-label": {
+      "en": "Copy command for {0}",
+      "ru": "Скопировать команду для {0}",
+      "es": "Copiar comando para {0}",
       "platforms": [
         "mac",
         "windows"
@@ -2709,9 +2736,9 @@
       ]
     },
     "mcp.paste-terminal": {
-      "en": "Paste it in Terminal and press Return.",
-      "ru": "Вставьте его в Терминал и нажмите Return.",
-      "es": "Pégalo en Terminal y pulsa Return.",
+      "en": "Paste the command in Terminal and press Return.",
+      "ru": "Вставьте команду в Терминал и нажмите Return.",
+      "es": "Pega el comando en Terminal y pulsa Return.",
       "platforms": [
         "mac"
       ]
@@ -2747,6 +2774,38 @@
       "es": "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.",
       "platforms": [
         "windows",
+        "mac"
+      ]
+    },
+    "mcp.paste-vscode": {
+      "en": "In Copilot’s mcp-config.json, add delia under mcpServers. Keep your other settings. The file is in COPILOT_HOME, usually ~/.copilot.",
+      "ru": "В файле mcp-config.json для Copilot добавьте delia в раздел mcpServers. Сохраните остальные настройки. Файл находится в папке COPILOT_HOME, обычно это ~/.copilot.",
+      "es": "En el archivo mcp-config.json de Copilot, añade delia a mcpServers. Conserva los demás ajustes. El archivo está en COPILOT_HOME, normalmente ~/.copilot.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.paste-cursor": {
+      "en": "In ~/.cursor/mcp.json, add delia under mcpServers. Keep your other settings.",
+      "ru": "В файле ~/.cursor/mcp.json добавьте delia в раздел mcpServers. Сохраните остальные настройки.",
+      "es": "En ~/.cursor/mcp.json, añade delia a mcpServers. Conserva los demás ajustes.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.paste-file-mac": {
+      "en": "Add delia under mcpServers in this file without replacing your other settings.",
+      "ru": "В этом файле добавьте delia в раздел mcpServers, сохранив остальные настройки.",
+      "es": "Añade delia a mcpServers en este archivo sin cambiar los demás ajustes.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "mcp.copilot-home": {
+      "en": "If you set COPILOT_HOME, look for the file in that folder.",
+      "ru": "Если вы задали COPILOT_HOME, файл находится в этой папке.",
+      "es": "Si has definido COPILOT_HOME, busca el archivo en esa carpeta.",
+      "platforms": [
         "mac"
       ]
     },
@@ -2827,9 +2886,9 @@
       ]
     },
     "mcp.app.cursor": {
-      "en": "Cursor",
-      "ru": "Cursor",
-      "es": "Cursor",
+      "en": "Grok Build (Cursor)",
+      "ru": "Grok Build (Cursor)",
+      "es": "Grok Build (Cursor)",
       "platforms": [
         "mac",
         "windows"
@@ -2872,9 +2931,9 @@
       ]
     },
     "mcp.draft-hint": {
-      "en": "The draft for Claude includes Delia’s path, which may contain your username.",
-      "ru": "В черновике для Claude указан путь к Delia, в котором может быть ваше имя пользователя.",
-      "es": "El borrador para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.",
+      "en": "The request for Claude includes Delia’s path, which may contain your username.",
+      "ru": "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.",
+      "es": "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.",
       "platforms": [
         "windows",
         "mac"

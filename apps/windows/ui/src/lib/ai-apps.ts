@@ -40,6 +40,21 @@ export function appName(id: string): string {
   return names[id]?.() ?? id;
 }
 
+/** Name the effect before a click enables access. Packaged Linux apps only offer a host command. */
+export function setupButtons(row: AppRow) {
+  const name = appName(row.id);
+  const draft = row.kind === "prompt";
+  const connect = row.kind === "copy" || row.kind === "terminal" ? undefined
+    : draft ? { title: S.mcpOpenDraft(), label: S.mcpOpenDraftLabel(name) }
+    : { title: S.mcpConnect(), label: S.mcpConnectLabel(name) };
+  const copy = draft || row.id === "chatgpt-desktop"
+    ? { title: S.mcpCopyRequest(), label: S.mcpCopyRequestLabel(name) }
+    : row.kind === "command" || row.kind === "terminal"
+      ? { title: S.mcpCopyCommand(), label: S.mcpCopyCommandLabel(name) }
+      : { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(name) };
+  return { connect, copy };
+}
+
 /** Show where to check status without adding anything to the setup command on the clipboard. */
 function withConnectionCheck(row: AppRow, text: string): string {
   if ((row.kind === "command" || row.kind === "terminal") && (row.id === "claude-code" || row.id === "codex")) {
@@ -83,6 +98,8 @@ export function setupHint(row: AppRow): string | undefined {
 
 /** Where a copied text goes: a terminal for a command, a chat for a request, the app's own settings for an entry. */
 export function pasteLine(row: AppRow): string {
+  if (row.id === "vscode") return S.mcpPasteVscode();
+  if (row.id === "cursor") return S.mcpPasteCursor();
   if (row.id === "chatgpt-desktop") return S.mcpPastePlugin();
   if (row.id === "other-mcp") return S.mcpPasteOther();
   if (row.kind === "prompt") {
@@ -249,7 +266,8 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
 
 export function setupMessage(row: AppRow, action?: Action, outcome?: Outcome): string {
   const name = appName(row.id);
-  if (action) return action === "copy" ? S.mcpCopying(name) : S.mcpConnecting(name);
+  if (action === "copy") return S.mcpCopying(name);
+  if (action) return row.kind === "prompt" ? S.mcpOpeningDraft(name) : S.mcpConnecting(name);
   switch (outcome) {
     case "copied": return S.mcpCopied() + ". " + pasteLine(row);
     case "copiedEntry": return S.mcpManual();

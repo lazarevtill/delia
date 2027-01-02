@@ -696,8 +696,10 @@ struct UICheckConfig: Decodable {
         try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }
         let controls = apps.config.clients.flatMap { row -> [String] in
             let name = aiAppName(row.id)
+            if row.kind == .prompt { return [S.mcpOpenDraftLabel(name), S.mcpCopyRequestLabel(name)] }
             if row.pluginManifest != nil { return [S.mcpCopyRequestLabel(name)] }
-            return row.kind == .copy ? [S.mcpCopyEntryLabel(name)] : [S.mcpConnectLabel(name), S.mcpCopyLabel(name)]
+            if row.kind == .copy { return [S.mcpCopyEntryLabel(name)] }
+            return [S.mcpConnectLabel(name), row.copiesAnEntry ? S.mcpCopyEntryLabel(name) : S.mcpCopyCommandLabel(name)]
         }
         try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
         try require(!shows([S.mcpConnectLabel(S.mcpAppOther())]), "ai-apps-copy-only")
@@ -707,11 +709,18 @@ struct UICheckConfig: Decodable {
         try await until("ai-apps-plugin-request") {
             apps.outcomes["chatgpt-desktop"] == .copied && shows([S.mcpPluginHint(), S.mcpPastePlugin()])
         }
+        for client in apps.config.clients {
+            guard let file = client.settingsFile else { continue }
+            try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(aiAppName(client.id))), "ai-apps-file-copy")
+            try await until("ai-apps-file-help") {
+                apps.outcomes[client.id] == .copied && shows([S.mcpPasteFileMac(), file]) && (client.id != "vscode" || shows([S.mcpCopilotHome()]))
+            }
+        }
         let claude = S.mcpAppClaudeDesktop()
-        try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(claude)), "ai-apps-claude")
+        try require(pressAccessibilityElement(settings, label: S.mcpOpenDraftLabel(claude)), "ai-apps-claude")
         try await until("ai-apps-claude-draft") { apps.outcomes["claude-desktop"] == .finishIn && shows([S.mcpSendIn(claude)]) }
-        try require(pressAccessibilityElement(settings, label: S.mcpCopyLabel(claude)), "ai-apps-claude-copy")
-        try await until("ai-apps-claude-chat") { apps.outcomes["claude-desktop"] == .copied && shows([S.mcpCopied() + ". " + S.mcpPasteChat(claude), S.mcpCopyLabel(claude)]) }
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyRequestLabel(claude)), "ai-apps-claude-copy")
+        try await until("ai-apps-claude-chat") { apps.outcomes["claude-desktop"] == .copied && shows([S.mcpCopied(), S.mcpPasteChat(claude), S.mcpCopyRequestLabel(claude)]) }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(claude)), "ai-apps-claude-entry")
         try await until("ai-apps-claude-manual") { apps.outcomes["claude-desktop"] == .copiedEntry && shows([S.mcpManual()]) }
         try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)

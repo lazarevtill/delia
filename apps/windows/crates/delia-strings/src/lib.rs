@@ -1078,9 +1078,9 @@ pub mod s {
     }
 
     pub fn changes_assistant_setup() -> String {
-        let en = "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.";
-        let ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.";
-        let es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.";
+        let en = "See which AI apps Delia found and choose whether to replace an existing connection.";
+        let ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.";
+        let es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente.";
         pick(en, ru, es).to_string()
     }
 
@@ -1715,9 +1715,9 @@ pub mod s {
     }
 
     pub fn mcp_setup_enables_access() -> String {
-        let en = "Connect and Copy turn on call access.";
-        let ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.";
-        let es = "Conectar y Copiar activan el acceso a las llamadas.";
+        let en = "Connecting, opening a draft or copying setup text turns on call access.";
+        let ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.";
+        let es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.";
         pick(en, ru, es).to_string()
     }
 
@@ -1756,10 +1756,10 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
-    pub fn mcp_copy() -> String {
-        let en = "Copy";
-        let ru = "Копировать";
-        let es = "Copiar";
+    pub fn mcp_copy_command() -> String {
+        let en = "Copy command";
+        let ru = "Скопировать команду";
+        let es = "Copiar comando";
         pick(en, ru, es).to_string()
     }
 
@@ -1781,6 +1781,13 @@ pub mod s {
         let en = "Connecting to {0}…";
         let ru = "Подключение к {0}…";
         let es = "Conectando con {0}…";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_opening_draft(a0: &str) -> String {
+        let en = "Opening a draft in {0}…";
+        let ru = "Открытие черновика в {0}…";
+        let es = "Abriendo un borrador en {0}…";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1896,10 +1903,24 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
-    pub fn mcp_copy_label(a0: &str) -> String {
-        let en = "Copy the setup text for {0}";
-        let ru = "Копировать текст настройки для {0}";
-        let es = "Copiar el texto de configuración de {0}";
+    pub fn mcp_open_draft() -> String {
+        let en = "Open draft";
+        let ru = "Открыть черновик";
+        let es = "Abrir borrador";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_open_draft_label(a0: &str) -> String {
+        let en = "Open draft in {0}";
+        let ru = "Открыть черновик в {0}";
+        let es = "Abrir borrador en {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_copy_command_label(a0: &str) -> String {
+        let en = "Copy command for {0}";
+        let ru = "Скопировать команду для {0}";
+        let es = "Copiar comando para {0}";
         fill(pick(en, ru, es), &[a0])
     }
 
@@ -1980,6 +2001,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_paste_vscode() -> String {
+        let en = "In Copilot’s mcp-config.json, add delia under mcpServers. Keep your other settings. The file is in COPILOT_HOME, usually ~/.copilot.";
+        let ru = "В файле mcp-config.json для Copilot добавьте delia в раздел mcpServers. Сохраните остальные настройки. Файл находится в папке COPILOT_HOME, обычно это ~/.copilot.";
+        let es = "En el archivo mcp-config.json de Copilot, añade delia a mcpServers. Conserva los demás ajustes. El archivo está en COPILOT_HOME, normalmente ~/.copilot.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_paste_cursor() -> String {
+        let en = "In ~/.cursor/mcp.json, add delia under mcpServers. Keep your other settings.";
+        let ru = "В файле ~/.cursor/mcp.json добавьте delia в раздел mcpServers. Сохраните остальные настройки.";
+        let es = "En ~/.cursor/mcp.json, añade delia a mcpServers. Conserva los demás ajustes.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_paste_settings(a0: &str) -> String {
         let en = "Paste it into the settings of {0}.";
         let ru = "Вставьте его в настройки {0}.";
@@ -2016,9 +2051,9 @@ pub mod s {
     }
 
     pub fn mcp_app_cursor() -> String {
-        let en = "Cursor";
-        let ru = "Cursor";
-        let es = "Cursor";
+        let en = "Grok Build (Cursor)";
+        let ru = "Grok Build (Cursor)";
+        let es = "Grok Build (Cursor)";
         pick(en, ru, es).to_string()
     }
 
@@ -2051,9 +2086,9 @@ pub mod s {
     }
 
     pub fn mcp_draft_hint() -> String {
-        let en = "The draft for Claude includes Delia’s path, which may contain your username.";
-        let ru = "В черновике для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
-        let es = "El borrador para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
+        let en = "The request for Claude includes Delia’s path, which may contain your username.";
+        let ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
+        let es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
         pick(en, ru, es).to_string()
     }
 

@@ -1,15 +1,44 @@
 // Settings › AI apps (docs/specs/mcp.md R1): each app's name, and the line Connect or Copy leaves under its row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupHint, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
+import { appName, assistantSetup, connectedLine, manualSetup, pasteLine, setupButtons, setupHint, setupMessage, setupState, type AppRow, type Connected, type McpView } from "../src/lib/ai-apps.ts";
 import { S, each } from "../src/lib/strings.ts";
+import mcp from "../../../../shared/config/mcp.json" with { type: "json" };
+import mac from "../../../../shared/config/mcp-mac.json" with { type: "json" };
+
+// spec: mcp R1. The portable Copilot files and the install link use different outer objects.
+test("VS Code manual setup uses the portable Copilot format on every desktop", () => {
+  const helper = "Delia's test/Demo Folder/delia-mcp";
+  for (const clients of [mcp.setup.clients, mac.clients]) {
+    const client = clients.find((entry) => entry.id === "vscode")!;
+    const json = JSON.stringify(helper);
+    assert.deepEqual(JSON.parse(client.payload!.replace("{0}", json)),
+      { name: "delia", type: "stdio", command: helper });
+    assert.deepEqual(JSON.parse(client.copy.replace("{0}", json)), {
+      mcpServers: { delia: { type: "stdio", command: helper, tools: mcp.tools.map(({ name }) => name) } },
+    });
+  }
+});
+
+// spec: mcp R1. Tell the user which personal file to merge into before a manual install.
+test("manual install instructions distinguish the editor files and protect existing entries", () => {
+  each(() => {
+    for (const [id, file] of [["vscode", "mcp-config.json"], ["cursor", ".cursor/mcp.json"]]) {
+      const row: AppRow = { id, kind: "link", found: false, copy: "{}" };
+      const line = pasteLine(row);
+      assert.ok(line.includes(file) && line.includes("mcpServers") && line.includes("delia"), line);
+      assert.equal(manualSetup(row, "copyFailed")!.hint, line);
+    }
+  });
+});
 
 // spec: mcp R1. Someone using voice control can start with the text on the button.
 test("every spoken setup action starts with its visible label and identifies its app in each language", () => {
   const app = S.mcpAppClaudeCode();
   for (const [visible, spoken] of each(() => [
     [S.mcpConnect(), S.mcpConnectLabel(app)],
-    [S.mcpCopy(), S.mcpCopyLabel(app)],
+    [S.mcpOpenDraft(), S.mcpOpenDraftLabel(app)],
+    [S.mcpCopyCommand(), S.mcpCopyCommandLabel(app)],
     [S.mcpCopyEntry(), S.mcpCopyEntryLabel(app)],
     [S.mcpCopyRequest(), S.mcpCopyRequestLabel(app)],
     [S.mcpChoose(), S.mcpChooseLabel(app)],
@@ -18,6 +47,36 @@ test("every spoken setup action starts with its visible label and identifies its
     assert.ok(spoken.startsWith(visible.replace(/…$/, "")), spoken);
     assert.ok(spoken.includes(app), spoken);
   }
+});
+
+// spec: mcp R1. A user can tell what opening a draft or copying a row will do before granting access.
+test("setup names the clipboard contents and distinguishes a draft from an install link", () => {
+  each(() => {
+    const row = (id: string, kind: AppRow["kind"]) => setupButtons({ id, kind, found: false, copy: "" });
+    for (const id of ["claude-code", "codex"]) {
+      const name = appName(id);
+      assert.deepEqual(row(id, "command").connect, { title: S.mcpConnect(), label: S.mcpConnectLabel(name) });
+      for (const kind of ["command", "terminal"] as const) {
+        assert.deepEqual(row(id, kind).copy, { title: S.mcpCopyCommand(), label: S.mcpCopyCommandLabel(name) });
+      }
+      assert.equal(row(id, "terminal").connect, undefined);
+    }
+    for (const id of ["cursor", "vscode", "other-mcp"]) {
+      const buttons = row(id, id === "other-mcp" ? "copy" : "link");
+      assert.deepEqual(buttons.copy, { title: S.mcpCopyEntry(), label: S.mcpCopyEntryLabel(appName(id)) });
+      assert.equal(buttons.connect?.title, id === "other-mcp" ? undefined : S.mcpConnect());
+    }
+    const draft = row("claude-desktop", "prompt");
+    assert.deepEqual(draft.connect, { title: S.mcpOpenDraft(), label: S.mcpOpenDraftLabel(S.mcpAppClaudeDesktop()) });
+    const client: AppRow = { id: "claude-desktop", kind: "prompt", found: true, copy: "" };
+    assert.equal(setupMessage(client, "connect"), S.mcpOpeningDraft(S.mcpAppClaudeDesktop()));
+    assert.equal(setupMessage(client, "copy"), S.mcpCopying(S.mcpAppClaudeDesktop()));
+    const plugin = row("chatgpt-desktop", "copy");
+    assert.equal(plugin.connect, undefined);
+    for (const [buttons, name] of [[draft, S.mcpAppClaudeDesktop()], [plugin, S.mcpAppChatgpt()]] as const) {
+      assert.deepEqual(buttons.copy, { title: S.mcpCopyRequest(), label: S.mcpCopyRequestLabel(name) });
+    }
+  });
 });
 
 // spec: mcp R1
@@ -48,8 +107,9 @@ test("command clients explain how to check Delia without sending any call to the
   }
   for (const id of ["cursor", "vscode", "claude-desktop", "other-mcp"]) {
     const row: AppRow = { id, kind: "link", found: true, copy: "" };
-    assert.doesNotMatch(pasteLine(row), /\/mcp\b/);
-    assert.doesNotMatch(connectedLine(row, "opened")!.text, /\/mcp\b/);
+    // A filename can end in /mcp.json. Only a standalone /mcp is the chat command.
+    assert.doesNotMatch(pasteLine(row), /(?:^|\s)\/mcp\b/);
+    assert.doesNotMatch(connectedLine(row, "opened")!.text, /(?:^|\s)\/mcp\b/);
   }
 });
 
@@ -76,7 +136,8 @@ test("a Connect says what happened, and a program not found offers Choose…", (
 test("a command is pasted in a terminal and an entry in the app's settings", () => {
   const row = (id: string, kind: AppRow["kind"]): AppRow => ({ id, kind, found: true, copy: "" });
   assert.equal(pasteLine(row("claude-code", "command")), S.mcpPasteConsole() + " " + S.mcpCheckConnection(S.mcpAppClaudeCode()));
-  assert.equal(pasteLine(row("cursor", "link")), S.mcpPasteSettings(S.mcpAppCursor()));
+  assert.equal(pasteLine(row("cursor", "link")), S.mcpPasteCursor());
+  assert.equal(pasteLine(row("vscode", "link")), S.mcpPasteVscode());
   assert.equal(pasteLine(row("claude-desktop", "copy")), S.mcpPasteSettings(S.mcpAppClaudeDesktop()));
 });
 

@@ -1202,9 +1202,9 @@ enum S {
     }
 
     static func mcpSetupEnablesAccess() -> String {
-        let en = "Connect and Copy turn on call access."
-        let ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам."
-        let es = "Conectar y Copiar activan el acceso a las llamadas."
+        let en = "Connecting, opening a draft or copying setup text turns on call access."
+        let ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам."
+        let es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración."
         return pick(en, ru, es)
     }
 
@@ -1243,10 +1243,10 @@ enum S {
         return pick(en, ru, es)
     }
 
-    static func mcpCopy() -> String {
-        let en = "Copy"
-        let ru = "Копировать"
-        let es = "Copiar"
+    static func mcpCopyCommand() -> String {
+        let en = "Copy command"
+        let ru = "Скопировать команду"
+        let es = "Copiar comando"
         return pick(en, ru, es)
     }
 
@@ -1268,6 +1268,13 @@ enum S {
         let en = "Connecting to {0}…"
         let ru = "Подключение к {0}…"
         let es = "Conectando con {0}…"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpOpeningDraft(_ a0: String) -> String {
+        let en = "Opening a draft in {0}…"
+        let ru = "Открытие черновика в {0}…"
+        let es = "Abriendo un borrador en {0}…"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -1418,10 +1425,24 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
-    static func mcpCopyLabel(_ a0: String) -> String {
-        let en = "Copy the setup text for {0}"
-        let ru = "Копировать текст настройки для {0}"
-        let es = "Copiar el texto de configuración de {0}"
+    static func mcpOpenDraft() -> String {
+        let en = "Open draft"
+        let ru = "Открыть черновик"
+        let es = "Abrir borrador"
+        return pick(en, ru, es)
+    }
+
+    static func mcpOpenDraftLabel(_ a0: String) -> String {
+        let en = "Open draft in {0}"
+        let ru = "Открыть черновик в {0}"
+        let es = "Abrir borrador en {0}"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpCopyCommandLabel(_ a0: String) -> String {
+        let en = "Copy command for {0}"
+        let ru = "Скопировать команду для {0}"
+        let es = "Copiar comando para {0}"
         return fill(pick(en, ru, es), [a0])
     }
 
@@ -1468,9 +1489,9 @@ enum S {
     }
 
     static func mcpPasteTerminal() -> String {
-        let en = "Paste it in Terminal and press Return."
-        let ru = "Вставьте его в Терминал и нажмите Return."
-        let es = "Pégalo en Terminal y pulsa Return."
+        let en = "Paste the command in Terminal and press Return."
+        let ru = "Вставьте команду в Терминал и нажмите Return."
+        let es = "Pega el comando en Terminal y pulsa Return."
         return pick(en, ru, es)
     }
 
@@ -1486,6 +1507,20 @@ enum S {
         let ru = "Проверьте и отправьте запрос в {0}, а после настройки перезапустите {0}."
         let es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración."
         return fill(pick(en, ru, es), [a0])
+    }
+
+    static func mcpPasteFileMac() -> String {
+        let en = "Add delia under mcpServers in this file without replacing your other settings."
+        let ru = "В этом файле добавьте delia в раздел mcpServers, сохранив остальные настройки."
+        let es = "Añade delia a mcpServers en este archivo sin cambiar los demás ajustes."
+        return pick(en, ru, es)
+    }
+
+    static func mcpCopilotHome() -> String {
+        let en = "If you set COPILOT_HOME, look for the file in that folder."
+        let ru = "Если вы задали COPILOT_HOME, файл находится в этой папке."
+        let es = "Si has definido COPILOT_HOME, busca el archivo en esa carpeta."
+        return pick(en, ru, es)
     }
 
     static func mcpPasteSettings(_ a0: String) -> String {
@@ -1545,9 +1580,9 @@ enum S {
     }
 
     static func mcpAppCursor() -> String {
-        let en = "Cursor"
-        let ru = "Cursor"
-        let es = "Cursor"
+        let en = "Grok Build (Cursor)"
+        let ru = "Grok Build (Cursor)"
+        let es = "Grok Build (Cursor)"
         return pick(en, ru, es)
     }
 
@@ -1580,9 +1615,9 @@ enum S {
     }
 
     static func mcpDraftHint() -> String {
-        let en = "The draft for Claude includes Delia’s path, which may contain your username."
-        let ru = "В черновике для Claude указан путь к Delia, в котором может быть ваше имя пользователя."
-        let es = "El borrador para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario."
+        let en = "The request for Claude includes Delia’s path, which may contain your username."
+        let ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя."
+        let es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario."
         return pick(en, ru, es)
     }
 

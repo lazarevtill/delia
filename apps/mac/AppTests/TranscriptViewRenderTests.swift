@@ -144,8 +144,9 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
     try await settle()
     #expect(copied == !saveFails && apps.on == !saveFails)
     #expect(visible(copy))
-    #expect(visible(saveFails ? S.mcpNotSaved() : S.mcpCopied() + ". " + S.mcpPasteOther()))
+    #expect(visible(saveFails ? S.mcpNotSaved() : S.mcpCopied()))
     if !saveFails {
+        #expect(visible(S.mcpPasteOther()))
         apps.copy = { _ in false }
         #expect(pressAccessibilityElement(window, label: copy))
         try await until { if case .copyFailed = apps.outcomes["other-mcp"] { true } else { false } }
@@ -153,6 +154,7 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
         let row = try #require(apps.rows.first { $0.id == "other-mcp" })
         let entry = setupText(row, helper: apps.helper.path)
         #expect(visible(S.mcpCopyFailed(S.mcpAppOther())))
+        #expect(visible(S.mcpAccessOn()))
         #expect(visible(entry))
         await apps.setSwitch(false)
         try await settle()
@@ -165,7 +167,17 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
         try await until { apps.outcomes["chatgpt-desktop"] == .copied }
         try await settle()
         #expect(visible(plugin) && visible(S.mcpPluginHint()))
-        #expect(visible(S.mcpCopied() + ". " + S.mcpPastePlugin()))
+        #expect(visible(S.mcpCopied()) && visible(S.mcpPastePlugin()))
+
+        for (id, file) in [("vscode", "~/.copilot/mcp-config.json"), ("cursor", "~/.cursor/mcp.json")] {
+            let button = S.mcpCopyEntryLabel(aiAppName(id))
+            try await until { scrollToAccessibilityElement(window, label: button) }
+            try await until { visible(button) }
+            #expect(pressAccessibilityElement(window, label: button))
+            try await until { apps.outcomes[id] == .copied }
+            try await settle()
+            #expect(visible(button) && visible(file))
+        }
     }
 }
 
@@ -192,7 +204,7 @@ func aFailedAddRevealsTheChoiceAndWarningTogether(_ id: String) async throws {
     try await until { apps.outcomes[id] == (codex ? .existing : .failed) }
     try await settle()
     let warnings = codex ? [S.mcpCodexExisting(), S.mcpCodexHint()] : [S.mcpFailed(name), S.mcpReplaceWarning()]
-    for line in warnings + [S.mcpChooseLabel(name), S.mcpReplaceLabel(name)] {
+    for line in warnings + [S.mcpAccessOn(), S.mcpChooseLabel(name), S.mcpReplaceLabel(name)] {
         #expect(visible(line), "\(line)")
     }
     if codex {

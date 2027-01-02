@@ -906,9 +906,9 @@ export const S = {
     return pick(en, ru, es);
   },
   changesAssistantSetup(): string {
-    const en = "You can see which AI apps Delia found and choose whether to replace an existing connection after a failed setup.";
-    const ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение после неудачной настройки.";
-    const es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente cuando falla la configuración.";
+    const en = "See which AI apps Delia found and choose whether to replace an existing connection.";
+    const ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.";
+    const es = "Puedes ver qué aplicaciones de IA encontró Delia y decidir si quieres reemplazar una conexión existente.";
     return pick(en, ru, es);
   },
   changesNarrowWindow(): string {
@@ -1455,9 +1455,9 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpSetupEnablesAccess(): string {
-    const en = "Connect and Copy turn on call access.";
-    const ru = "Кнопки «Подключить» и «Копировать» включают доступ к звонкам.";
-    const es = "Conectar y Copiar activan el acceso a las llamadas.";
+    const en = "Connecting, opening a draft or copying setup text turns on call access.";
+    const ru = "Подключение, открытие черновика и копирование настроек включают доступ к звонкам.";
+    const es = "El acceso a las llamadas se activa al conectar una aplicación, abrir un borrador o copiar la configuración.";
     return pick(en, ru, es);
   },
   mcpSeparateSummaryEngine(): string {
@@ -1490,10 +1490,10 @@ export const S = {
     const es = "Las aplicaciones conectadas pueden enviar lo que lean a su proveedor de IA.";
     return pick(en, ru, es);
   },
-  mcpCopy(): string {
-    const en = "Copy";
-    const ru = "Копировать";
-    const es = "Copiar";
+  mcpCopyCommand(): string {
+    const en = "Copy command";
+    const ru = "Скопировать команду";
+    const es = "Copiar comando";
     return pick(en, ru, es);
   },
   mcpCopied(): string {
@@ -1512,6 +1512,12 @@ export const S = {
     const en = "Connecting to {0}…";
     const ru = "Подключение к {0}…";
     const es = "Conectando con {0}…";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpOpeningDraft(a0: string): string {
+    const en = "Opening a draft in {0}…";
+    const ru = "Открытие черновика в {0}…";
+    const es = "Abriendo un borrador en {0}…";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpCopying(a0: string): string {
@@ -1610,10 +1616,22 @@ export const S = {
     const es = "Conectar {0}";
     return fill(pick(en, ru, es), [a0]);
   },
-  mcpCopyLabel(a0: string): string {
-    const en = "Copy the setup text for {0}";
-    const ru = "Копировать текст настройки для {0}";
-    const es = "Copiar el texto de configuración de {0}";
+  mcpOpenDraft(): string {
+    const en = "Open draft";
+    const ru = "Открыть черновик";
+    const es = "Abrir borrador";
+    return pick(en, ru, es);
+  },
+  mcpOpenDraftLabel(a0: string): string {
+    const en = "Open draft in {0}";
+    const ru = "Открыть черновик в {0}";
+    const es = "Abrir borrador en {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpCopyCommandLabel(a0: string): string {
+    const en = "Copy command for {0}";
+    const ru = "Скопировать команду для {0}";
+    const es = "Copiar comando para {0}";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpChooseLabel(a0: string): string {
@@ -1682,6 +1700,18 @@ export const S = {
     const es = "Revisa y envía la solicitud en {0} y reinicia {0} al terminar la configuración.";
     return fill(pick(en, ru, es), [a0]);
   },
+  mcpPasteVscode(): string {
+    const en = "In Copilot’s mcp-config.json, add delia under mcpServers. Keep your other settings. The file is in COPILOT_HOME, usually ~/.copilot.";
+    const ru = "В файле mcp-config.json для Copilot добавьте delia в раздел mcpServers. Сохраните остальные настройки. Файл находится в папке COPILOT_HOME, обычно это ~/.copilot.";
+    const es = "En el archivo mcp-config.json de Copilot, añade delia a mcpServers. Conserva los demás ajustes. El archivo está en COPILOT_HOME, normalmente ~/.copilot.";
+    return pick(en, ru, es);
+  },
+  mcpPasteCursor(): string {
+    const en = "In ~/.cursor/mcp.json, add delia under mcpServers. Keep your other settings.";
+    const ru = "В файле ~/.cursor/mcp.json добавьте delia в раздел mcpServers. Сохраните остальные настройки.";
+    const es = "En ~/.cursor/mcp.json, añade delia a mcpServers. Conserva los demás ajustes.";
+    return pick(en, ru, es);
+  },
   mcpPasteSettings(a0: string): string {
     const en = "Paste it into the settings of {0}.";
     const ru = "Вставьте его в настройки {0}.";
@@ -1713,9 +1743,9 @@ export const S = {
     return pick(en, ru, es);
   },
   mcpAppCursor(): string {
-    const en = "Cursor";
-    const ru = "Cursor";
-    const es = "Cursor";
+    const en = "Grok Build (Cursor)";
+    const ru = "Grok Build (Cursor)";
+    const es = "Grok Build (Cursor)";
     return pick(en, ru, es);
   },
   mcpAppVscode(): string {
@@ -1743,9 +1773,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   mcpDraftHint(): string {
-    const en = "The draft for Claude includes Delia’s path, which may contain your username.";
-    const ru = "В черновике для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
-    const es = "El borrador para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
+    const en = "The request for Claude includes Delia’s path, which may contain your username.";
+    const ru = "В запросе для Claude указан путь к Delia, в котором может быть ваше имя пользователя.";
+    const es = "La solicitud para Claude incluye la ruta de Delia, que puede contener tu nombre de usuario.";
     return pick(en, ru, es);
   },
   mcpPluginHint(): string {

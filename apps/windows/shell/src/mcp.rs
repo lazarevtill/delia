@@ -967,10 +967,7 @@ mod tests {
                 assert!(text.contains("'/home/Test $user'\"'\"'s/Delia.AppImage'"));
             } else {
                 let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-                let server = value["mcpServers"]["delia"]
-                    .as_object()
-                    .or_else(|| value["servers"]["delia"].as_object())
-                    .unwrap();
+                let server = value["mcpServers"]["delia"].as_object().unwrap();
                 assert_eq!(server["command"], helper.display().to_string());
                 assert_eq!(server["args"][0], "--mcp");
             }
@@ -994,6 +991,11 @@ mod tests {
             assert_ne!(client.kind, Kind::Command);
             if client.program.is_some() {
                 assert_eq!(client.kind, Kind::Terminal);
+            } else {
+                let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                let server = &value["mcpServers"]["delia"];
+                assert_eq!(server["command"], "flatpak");
+                assert_eq!(server["args"][0], "run");
             }
             if let Some(payload) = &client.payload {
                 let payload = payload.replace("{0}", "\"flatpak\"");

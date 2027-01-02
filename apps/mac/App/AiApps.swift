@@ -32,6 +32,8 @@ struct AiClient: Decodable, Sendable {
     let copy: String
     /// A private plugin request to paste into Plugin Creator. Delia never writes the manifest.
     var pluginManifest: String?
+    /// The editor's default personal file, shown for manual setup only.
+    var settingsFile: String?
     var program: String?
     /// Check whether add would overwrite an existing entry. Discard the program's output.
     var lookup: [String]?
@@ -41,8 +43,22 @@ struct AiClient: Decodable, Sendable {
     var link: String?
     var payload: String?
     var encoding: Encoding?
-    /// Its Copy gives an entry for the app's own settings, not a line for Terminal.
-    var copiesAnEntry: Bool { copy.hasPrefix("{") }
+    /// Only the command-line clients use a shell. The other templates contain JSON.
+    var copiesAnEntry: Bool { kind != .command }
+    @MainActor var connectButton: (title: String, label: String)? {
+        let name = aiAppName(id)
+        switch kind {
+        case .prompt: return (S.mcpOpenDraft(), S.mcpOpenDraftLabel(name))
+        case .command, .link: return (S.mcpConnect(), S.mcpConnectLabel(name))
+        case .copy: return nil
+        }
+    }
+    @MainActor var copyButton: (title: String, label: String) {
+        let name = aiAppName(id)
+        if kind == .prompt || pluginManifest != nil { return (S.mcpCopyRequest(), S.mcpCopyRequestLabel(name)) }
+        if copiesAnEntry { return (S.mcpCopyEntry(), S.mcpCopyEntryLabel(name)) }
+        return (S.mcpCopyCommand(), S.mcpCopyCommandLabel(name))
+    }
     func canReplace(_ outcome: AiAppOutcome?) -> Bool {
         kind == .command && (lookup != nil ? outcome == .existing : before != nil && outcome == .failed)
     }
@@ -74,12 +90,11 @@ func jsonString(_ path: String) -> String {
 
 /// The command or settings entry before any instructions are added.
 func setupEntry(_ client: AiClient, helper: String) -> String {
-    let filled = client.copiesAnEntry ? jsonString(helper) : client.kind == .command ? shellQuoted(helper) : shellQuoted(payload(client, helper: helper))
+    let filled = client.copiesAnEntry ? jsonString(helper) : shellQuoted(helper)
     return client.copy.replacingOccurrences(of: "{0}", with: filled)
 }
 
-/// What Copy gives for `client`: `{0}` is the JSON string of the path in an entry, the shell-quoted path in a command, and
-/// the shell-quoted payload in a link app's command.
+/// A request includes the same entry the user can copy for manual setup.
 func setupText(_ client: AiClient, helper: String) -> String {
     let entry = setupEntry(client, helper: helper)
     if let manifest = client.pluginManifest {
