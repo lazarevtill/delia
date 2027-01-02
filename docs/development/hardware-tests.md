@@ -166,7 +166,9 @@ general summary and action list instructions. Scoring rejects unsupported transc
   a specific fact, such as the release date or the budget, and an adjacent time from a point in the
   transcript where the same fact occurs. Several checked facts sharing one time get flagged for review.
   Each task needs one transcript time because these calls have no written notes. Across writing suites,
-  empty or doubled checkboxes and a task written with the wrong list marker also get flagged.
+  empty or doubled checkboxes and a task written with the wrong list marker also get flagged. A visible
+  checkbox that starts with another supported bullet or a list number still gets checked for its owner,
+  task, deadline and time. The unexpected marker counts against format even when the content is right.
   An omission can be a legitimate editorial choice. Check paraphrases,
   tasks, what each time actually supports and whether repeated topics crowd out later decisions by hand.
   This suite can take many minutes per call. For one pass, use the command above with `--profile shipped`,

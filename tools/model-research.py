@@ -420,10 +420,10 @@ def anchor_problems(anchors, lines):
 
 def writing_problems(case, task, text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
-    # A malformed item must not disappear from a count of zero or hide a second task.
+    # R16 renders other bullet styles too. Check their content independently of the stricter R2 prompt.
     marks = [line for line in lines if re.match(r"^(?:(?:[-*+•]|\d+[.)])\s*)?\[[ xX]?\]", line)]
-    if marks != items or any(re.search(r"\[[ xX]?\]", line[len("- [ ] "):]) for line in items):
+    items = [m[1] for line in marks if (m := re.fullmatch(r"(?:[-*+]|[0-9]+[.)])\s+\[ \]\s+(\S.*)", line))]
+    if any(not re.match(r"^- \[ \] \S", line) for line in marks) or any(re.search(r"\[[ xX]?\]", body) for body in items):
         yield "format: malformed task"
     if task == "actions" and not case["tasks"]:
         if len(lines) != 1 or re.search(r"^[-*#•]|[.!?…]\s+\S|\d|\[", text):

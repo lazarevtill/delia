@@ -734,6 +734,18 @@ class ModelResearch(unittest.TestCase):
         self.assertTrue(bench.misses(accepted, "summary", recap + "\n- [ ] " + line, "stop"))
         self.assertTrue(bench.misses(accepted, "summary", recap + "\n" + line + " [ ] Call support.", "stop"))
 
+    # spec: summary R2 R16 R18 R22
+    def test_a_visible_task_with_the_wrong_bullet_is_a_format_problem_and_keeps_its_evidence(self):
+        case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
+        for prefix in ["* ", "+ ", "2) ", "1. ", "-\t", "-  "]:
+            items = f"{prefix}[ ] Sam sends invitations Friday (1:20)\n- [ ] Nora tests the form Thursday (2:40)"
+            flags = list(bench.writing_problems(case, "summary", items))
+            self.assertEqual(flags, ["format: malformed task"], prefix)
+            wrong = items.replace("Friday", "Monday")
+            self.assertTrue(any(p.startswith("content: missing task") for p in bench.writing_problems(case, "summary", wrong)))
+            no_time = items.replace(" (1:20)", "")
+            self.assertIn("citation: missing task time for Sam", list(bench.writing_problems(case, "summary", no_time)))
+
     # spec: summary R2 R22, ask R8
     def test_foreign_headings_and_extra_unsupported_times_never_count_as_success(self):
         case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
