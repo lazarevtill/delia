@@ -37,20 +37,22 @@ export function nextRun(runs: readonly [number, number][], ms: number): number |
   return next === undefined ? "stop" : next[0];
 }
 
-/** R4: the part of the call the selected lines span, from the first's start to the last's end, in the lines'
- * order; none without a selected line. */
+/** R4: span all selected lines, including a longer one that continues beneath the last speaker. */
 export function clipRange(
   lines: readonly { id: string; startMs: number; endMs: number }[],
   selected: ReadonlySet<string>,
 ): { startMs: number; endMs: number } | null {
-  const chosen = lines.filter((line) => selected.has(line.id));
-  if (chosen.length === 0) {
-    return null;
+  let span: { startMs: number; endMs: number } | null = null;
+  for (const line of lines) {
+    if (!selected.has(line.id)) continue;
+    if (span === null) {
+      span = { startMs: line.startMs, endMs: line.endMs };
+    } else {
+      span.startMs = Math.min(span.startMs, line.startMs);
+      span.endMs = Math.max(span.endMs, line.endMs);
+    }
   }
-  return {
-    startMs: Math.min(...chosen.map((l) => l.startMs)),
-    endMs: Math.max(...chosen.map((l) => l.endMs)),
-  };
+  return span;
 }
 
 /** The page's one player: the audio element that plays the shown note, a speaker's runs it plays in turn, and who

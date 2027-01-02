@@ -28,9 +28,12 @@ public struct ClipSpan: Codable, Equatable, Sendable {
 
 /// R4: the span of the lines `selected` names; none without a selected line.
 public func clipSpan(_ lines: [NoteLine], selected: Set<String>) -> ClipSpan? {
-    let chosen = lines.filter { selected.contains($0.id) }
-    guard let start = chosen.map(\.startMs).min(), let end = chosen.map(\.endMs).max() else { return nil }
-    return ClipSpan(startMs: start, endMs: end)
+    var span: ClipSpan?
+    for line in lines where selected.contains(line.id) {
+        span = ClipSpan(startMs: min(span?.startMs ?? line.startMs, line.startMs),
+                        endMs: max(span?.endMs ?? line.endMs, line.endMs))
+    }
+    return span
 }
 
 /// R1: the tracks heard as one: each sample the sum of the tracks' samples at that place, held within full scale, as long

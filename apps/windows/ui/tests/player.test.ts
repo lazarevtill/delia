@@ -30,10 +30,19 @@ test("a speaker's runs play in turn and stop after the last", () => {
 });
 
 // spec: playback R4
-test("a clip spans the selected lines, from the first's start to the last's end", () => {
+test("a clip spans the earliest start and latest end among the selected lines", () => {
   for (const c of fixture.clips) {
     assert.deepEqual(clipRange(fixture.lines, new Set(c.selected)), c.clip, c.name);
   }
+});
+
+// spec: playback R4. Spreading every time into Math.min or Math.max can exceed the browser's argument limit.
+test("selecting a long transcript does not turn every line into a function argument", () => {
+  const lines = Array.from({ length: 160_000 }, (_, i) => ({ id: String(i), startMs: i, endMs: i + 1 }));
+  lines[1].endMs = 200_000;
+  const chosen = new Set(lines.map((line) => line.id));
+  chosen.delete("0");
+  assert.deepEqual(clipRange(lines, chosen), { startMs: 1, endMs: 200_000 });
 });
 
 // spec: playback R3

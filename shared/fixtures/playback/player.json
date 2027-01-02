@@ -19,6 +19,11 @@
       "id": "l3",
       "startMs": 3500,
       "endMs": 6000
+    },
+    {
+      "id": "l4",
+      "startMs": 4200,
+      "endMs": 4700
     }
   ],
   "heard": [
@@ -76,6 +81,14 @@
     }
   ],
   "clips": [
+    {
+      "name": "a short reply ends while the other speaker is still talking",
+      "selected": ["l3", "l4"],
+      "clip": {
+        "startMs": 3500,
+        "endMs": 6000
+      }
+    },
     {
       "name": "two lines, chosen in any order",
       "selected": [
