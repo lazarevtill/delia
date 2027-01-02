@@ -343,15 +343,21 @@ fn complete_observation(whole: bool, stale: bool) -> bool {
     whole && !stale
 }
 
-fn fresh_meetings() -> Option<Vec<String>> {
-    let mut watch = SessionWatch::start(Arc::new(|| {})).ok()?;
-    let observed = watch.holding().ok()?;
-    (complete_observation(observed.whole, observed.stale) || watch.settled()).then(|| {
-        holding(&rules(), &observed.names)
-            .into_iter()
-            .map(str::to_string)
-            .collect()
-    })
+fn fresh_meetings(_source: &SessionWatch) -> impl FnOnce() -> Option<Vec<String>> + Send + use<> {
+    #[cfg(windows)]
+    let carry = _source.carry_reported();
+    move || {
+        let mut watch = SessionWatch::start(Arc::new(|| {})).ok()?;
+        #[cfg(windows)]
+        carry(&mut watch).ok()?;
+        let observed = watch.holding().ok()?;
+        (complete_observation(observed.whole, observed.stale) || watch.settled()).then(|| {
+            holding(&rules(), &observed.names)
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        })
+    }
 }
 
 /// Whether `meeting` still is in the episode that began at `start`; `None` when the last read cannot tell.
@@ -493,14 +499,21 @@ static WAITING: AtomicBool = AtomicBool::new(false);
 pub(crate) fn record_prompted(app: &AppHandle, meeting: String) {
     let handle = app.clone();
     let generation = GENERATION.load(Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, None));
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, None, None));
 }
 
 /// R4: the automatic start of runner `generation`, off the main thread.
-fn record_automatically(app: &AppHandle, offer: AutomaticOffer) {
+fn record_automatically(app: &AppHandle, offer: AutomaticOffer, watch: &SessionWatch) {
     let handle = app.clone();
+    let check = fresh_meetings(watch);
     tauri::async_runtime::spawn_blocking(move || {
-        record(&handle, &offer.meeting, offer.generation, Some(&offer))
+        record(
+            &handle,
+            &offer.meeting,
+            offer.generation,
+            Some(&offer),
+            check(),
+        )
     });
 }
 
@@ -633,10 +646,14 @@ impl PendingAutomatic {
 /// R5: a recording of `meeting` in a note named after it, which then belongs to it while runner `generation` is the
 /// running one; one refused says why. An automatic start records only while its runner is the running one and
 /// `recordMeetings` is on, checked and started inside its runner's fence (R6).
-fn record(app: &AppHandle, meeting: &str, generation: u64, offer: Option<&AutomaticOffer>) {
+fn record(
+    app: &AppHandle,
+    meeting: &str,
+    generation: u64,
+    offer: Option<&AutomaticOffer>,
+    fresh: Option<Vec<String>>,
+) {
     let state = app.state::<NotesState>();
-    // The extra native read is outside the runner fence, including on a retry.
-    let fresh = offer.and_then(|_| fresh_meetings());
     let fence = if let Some(offer) = offer {
         let Some(fence) = current(generation) else {
             return;
@@ -844,7 +861,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             }
             Some(Action::Start(_)) => {
                 if let Some(pending) = &pending_automatic {
-                    record_automatically(app, pending.offer.clone());
+                    record_automatically(app, pending.offer.clone(), &watch);
                 }
             }
             Some(Action::Stop {
@@ -870,13 +887,13 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                     warned: false,
                 };
                 continuation = (request.next.is_some()).then(|| Continuation::new(request.clone()));
-                stop(app, request);
+                stop(app, request, &watch);
             }
             None => {
                 if let Some(pending) = &mut pending_automatic
                     && let Some(offer) = pending.take_due(now, allowed && automatic)
                 {
-                    record_automatically(app, offer);
+                    record_automatically(app, offer, &watch);
                 }
             }
         }
@@ -887,7 +904,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 continuation.changed();
             }
             if let Some(request) = continuation.take_due() {
-                stop(app, request);
+                stop(app, request, &watch);
             }
         }
         // Recording R45: also when an episode holding the microphone becomes a call.
@@ -1114,7 +1131,7 @@ impl Continuation {
     }
 }
 
-fn stop(app: &AppHandle, request: StopRequest) {
+fn stop(app: &AppHandle, request: StopRequest, watch: &SessionWatch) {
     let StopRequest {
         note,
         left,
@@ -1127,9 +1144,10 @@ fn stop(app: &AppHandle, request: StopRequest) {
         warned,
     } = request;
     let handle = app.clone();
+    let check = next.as_ref().map(|_| fresh_meetings(watch));
     tauri::async_runtime::spawn_blocking(move || {
         // Fresh native read is outside the fence and never starts capture.
-        let fresh = next.as_ref().and_then(|_| fresh_meetings());
+        let fresh = check.and_then(|check| check());
         let Some(_fence) = current(generation) else {
             return;
         };

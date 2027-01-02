@@ -45,11 +45,81 @@ type CreatedSession =
     std::result::Result<AgileReference<IAudioSessionControl>, windows::core::HRESULT>;
 
 /// What is known after subscribing and reading one session.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct SessionRead {
     name: Option<String>,
     /// An active session cannot tell us when it ends.
     untold: bool,
+}
+
+/// A session can appear both in enumeration and in a callback, sometimes through
+/// different controls. IDs are in-memory only. Keep the canonical COM identity
+/// when an older or disconnecting control has no instance ID.
+#[derive(Clone)]
+enum SessionKey {
+    Instance(Vec<u16>),
+    Control(IUnknown),
+}
+
+impl SessionKey {
+    fn of(session: &IAudioSessionControl) -> Result<Self> {
+        // SAFETY: Windows owns the session. The returned ID belongs to us until CoTaskMemFree.
+        unsafe {
+            if let Ok(id) = session
+                .cast::<IAudioSessionControl2>()
+                .and_then(|control| control.GetSessionInstanceIdentifier())
+                && !id.is_null()
+            {
+                let value = id.as_wide().to_vec();
+                CoTaskMemFree(Some(id.0.cast()));
+                if !value.is_empty() {
+                    return Ok(Self::Instance(value));
+                }
+            }
+        }
+        session.cast().map(Self::Control)
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Instance(a), Self::Instance(b)) => a == b,
+            (Self::Control(a), Self::Control(b)) => a.as_raw() == b.as_raw(),
+            _ => false,
+        }
+    }
+}
+
+/// Reuse even a failed read, so a duplicate cannot clear a name or revive a dead session.
+#[derive(Default)]
+struct SessionPass(Vec<(SessionKey, Result<Option<SessionRead>>)>);
+
+impl SessionPass {
+    fn get(&self, key: &SessionKey) -> Option<&Result<Option<SessionRead>>> {
+        self.0
+            .iter()
+            .find(|(seen, _)| seen.same(key))
+            .map(|(_, read)| read)
+    }
+
+    fn read(
+        &mut self,
+        key: SessionKey,
+        inspect: impl FnOnce() -> Result<Option<SessionRead>>,
+    ) -> Result<Option<SessionRead>> {
+        if let Some(read) = self.get(&key) {
+            return read.clone();
+        }
+        let read = inspect();
+        self.0.push((key, read.clone()));
+        read
+    }
+}
+
+fn disconnected(error: &windows::core::Error) -> bool {
+    matches!(
+        error.code(),
+        AUDCLNT_E_DEVICE_INVALIDATED | AUDCLNT_E_SERVICE_NOT_RUNNING
+    )
 }
 
 /// Windows may miss a new session at enumeration. Keep its reference across short read failures.
@@ -82,14 +152,7 @@ impl ReportedSession {
                 self.last = read;
                 Ok(true)
             }
-            Err(error)
-                if matches!(
-                    error.code(),
-                    AUDCLNT_E_DEVICE_INVALIDATED | AUDCLNT_E_SERVICE_NOT_RUNNING
-                ) =>
-            {
-                Ok(false)
-            }
+            Err(error) if disconnected(&error) => Ok(false),
             Err(error) => {
                 let since = self.failing_since.get_or_insert_with(|| {
                     log(
@@ -125,6 +188,19 @@ fn refresh_reported(
     retry
 }
 
+/// The admission worker needs the same controls, but only its own fresh readings.
+fn fresh_sessions(
+    sessions: &[ReportedSession],
+    active: &[IAudioSessionControl],
+) -> impl FnOnce() -> Result<Vec<ReportedSession>> + Send + use<> {
+    let references: Result<Vec<_>> = sessions
+        .iter()
+        .map(|session| Ok(session.reference.clone()))
+        .chain(active.iter().map(AgileReference::new))
+        .collect();
+    move || Ok(references?.into_iter().map(ReportedSession::new).collect())
+}
+
 /// A failed subscription on an inactive session would lose the next activation. Give
 /// Windows time to recover, then wait for a real notification from another source.
 #[derive(Default)]
@@ -140,6 +216,54 @@ impl SubscriptionRetry {
     }
 }
 
+/// Each missing subscription gets its own deadline. Sessions for which Windows
+/// provides no stable ID share one bound so changing COM wrappers cannot keep us awake.
+#[derive(Default)]
+struct MissingSubscriptions(HashMap<Option<Vec<u16>>, Instant>);
+
+impl MissingSubscriptions {
+    fn retry(
+        &mut self,
+        missing: impl IntoIterator<Item = Option<Vec<u16>>>,
+        now: Instant,
+        keep: Duration,
+    ) -> bool {
+        let mut previous = std::mem::take(&mut self.0);
+        for id in missing {
+            let since = previous.remove(&id).unwrap_or(now);
+            self.0.entry(id).or_insert(since);
+        }
+        self.0
+            .values()
+            .any(|since| now.duration_since(*since) < keep)
+    }
+}
+
+/// Losing endpoint enumeration briefly should not look like every app let go.
+#[derive(Default)]
+struct EnumerationRecovery {
+    names: Vec<String>,
+    failing: SubscriptionRetry,
+}
+
+impl EnumerationRecovery {
+    fn finish(&mut self, read: Result<Holding>, now: Instant, keep: Duration) -> Result<Holding> {
+        match read {
+            Ok(holding) => {
+                self.names.clone_from(&holding.names);
+                self.failing = SubscriptionRetry::default();
+                Ok(holding)
+            }
+            Err(_) if self.failing.again(true, now, keep) => Ok(Holding {
+                names: self.names.clone(),
+                stale: true,
+                whole: false,
+            }),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 /// What `SessionWatch::holding` read. Stale means the owner must read again
 /// even without a notification, including while a subscription is being retried.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -150,20 +274,68 @@ pub struct Holding {
     pub whole: bool,
 }
 
+type ActiveNames = Vec<(SessionKey, String)>;
+
 /// One read of an active capture device.
 struct DeviceRead {
     id: String,
-    names: Vec<String>,
+    names: ActiveNames,
     whole: bool,
 }
 
-/// Each active capture device's names at its last whole read, by endpoint id, and since when its reads failed.
+struct RememberedName {
+    key: SessionKey,
+    name: String,
+    failing: Option<Instant>,
+}
+
 #[derive(Default)]
-struct LastRead(HashMap<String, (Vec<String>, Option<Instant>)>);
+struct DeviceHistory {
+    names: Vec<RememberedName>,
+    failing: Option<Instant>,
+}
+
+/// Last names and independent failure windows for each device and each active session.
+#[derive(Default)]
+struct LastRead(HashMap<String, DeviceHistory>);
 
 impl LastRead {
-    /// R1: the names of `reads`, taken at `now`: a device not read whole also has those of its last whole read, for at
-    /// most `keep` from the first read that failed. A device not in `reads`, as one unplugged, is forgotten.
+    /// A failed Item or GetId may stand for any previously active endpoint missing from the list.
+    fn include_unidentified(&self, reads: &mut Vec<DeviceRead>, inactive: impl Fn(&str) -> bool) {
+        for id in self.0.keys() {
+            if !reads.iter().any(|read| read.id == *id) && !inactive(id) {
+                reads.push(DeviceRead {
+                    id: id.clone(),
+                    names: vec![],
+                    whole: false,
+                });
+            }
+        }
+    }
+
+    /// A known end wins over the fallback for an unrelated error on the same device.
+    fn forget_ended(&mut self, pass: &SessionPass) {
+        for device in self.0.values_mut() {
+            device
+                .names
+                .retain(|previous| match pass.get(&previous.key) {
+                    Some(Ok(read)) => read.as_ref().is_some_and(|read| read.name.is_some()),
+                    Some(Err(error)) => !disconnected(error),
+                    None => true,
+                });
+        }
+    }
+
+    fn needs_retry(&self, now: Instant, keep: Duration) -> bool {
+        self.0.values().any(|device| {
+            device
+                .failing
+                .is_some_and(|since| now.duration_since(since) < keep)
+        })
+    }
+
+    /// R1: an unplugged device is forgotten. A partial read remembers each session
+    /// from its own first missed read, even when a sibling has failed for much longer.
     fn take(&mut self, reads: Vec<DeviceRead>, now: Instant, keep: Duration) -> Holding {
         let mut before = std::mem::take(&mut self.0);
         let mut holding = Holding {
@@ -171,29 +343,39 @@ impl LastRead {
             ..Holding::default()
         };
         for read in reads {
-            holding.names.extend(read.names.iter().cloned());
-            let last = if read.whole {
-                (read.names, None)
-            } else {
+            let mut next = DeviceHistory::default();
+            if !read.whole {
                 holding.whole = false;
-                let (names, failing) = before.remove(&read.id).unwrap_or_default();
-                let since = failing.unwrap_or(now);
-                holding.stale |= !read.names.is_empty();
-                if now.duration_since(since) < keep {
-                    holding.stale |= !names.is_empty();
-                    holding.names.extend(names.iter().cloned());
-                }
-                (names, Some(since))
-            };
-            self.0.insert(read.id, last);
+                next = before.remove(&read.id).unwrap_or_default();
+                next.failing.get_or_insert(now);
+                next.names.retain_mut(|old| {
+                    !read.names.iter().any(|(key, _)| key.same(&old.key))
+                        && now.duration_since(*old.failing.get_or_insert(now)) < keep
+                });
+                holding.stale |= !next.names.is_empty() || !read.names.is_empty();
+            }
+            next.names
+                .extend(read.names.into_iter().map(|(key, name)| RememberedName {
+                    key,
+                    name,
+                    failing: None,
+                }));
+            holding
+                .names
+                .extend(next.names.iter().map(|entry| entry.name.clone()));
+            self.0.insert(read.id, next);
         }
         holding
     }
 
     /// Whether the last `take`, at `now`, added names of an earlier read.
     fn keeps(&self, now: Instant, keep: Duration) -> bool {
-        self.0.values().any(|(names, failing)| {
-            !names.is_empty() && failing.is_some_and(|since| now.duration_since(since) < keep)
+        self.0.values().any(|device| {
+            device.names.iter().any(|entry| {
+                entry
+                    .failing
+                    .is_some_and(|since| now.duration_since(since) < keep)
+            })
         })
     }
 }
@@ -245,9 +427,13 @@ pub struct SessionWatch {
     sessions: Vec<(IAudioSessionControl, IAudioSessionEvents)>,
     send: mpsc::Sender<CreatedSession>,
     receive: mpsc::Receiver<CreatedSession>,
+    /// Active controls the next admission worker must also check.
+    active: Vec<IAudioSessionControl>,
     /// Only the owner touches the resolved sessions, kept until they expire.
     made: Vec<ReportedSession>,
-    subscription: SubscriptionRetry,
+    subscriptions: MissingSubscriptions,
+    unnamed: SubscriptionRetry,
+    enumeration: EnumerationRecovery,
     last: LastRead,
     settled: bool,
     /// Last, so it drops after everything that lives in the apartment.
@@ -255,6 +441,15 @@ pub struct SessionWatch {
 }
 
 impl SessionWatch {
+    /// Carry only agile references into a new watch on the admission worker.
+    pub fn carry_reported(&self) -> impl FnOnce(&mut Self) -> Result<()> + Send + use<> {
+        let fresh = fresh_sessions(&self.made, &self.active);
+        move |other| {
+            other.made.extend(fresh()?);
+            Ok(())
+        }
+    }
+
     /// Registers for the capture devices' notifications; `waker` is called each time the sessions may have changed.
     /// The sessions' own notifications start at the first `holding`.
     pub fn start(waker: Waker) -> Result<SessionWatch> {
@@ -279,7 +474,10 @@ impl SessionWatch {
                 send,
                 receive,
                 made: Vec::new(),
-                subscription: SubscriptionRetry::default(),
+                active: Vec::new(),
+                subscriptions: MissingSubscriptions::default(),
+                unnamed: SubscriptionRetry::default(),
+                enumeration: EnumerationRecovery::default(),
                 last: LastRead::default(),
                 settled: false,
                 _mta: mta,
@@ -292,6 +490,13 @@ impl SessionWatch {
     /// after the read always calls the waker. A device Windows could not be asked about whole keeps the names of its
     /// last whole read (`LastRead`), so a read that failed is never a let-go; one no longer active is left out.
     pub fn holding(&mut self) -> Result<Holding> {
+        self.settled = false;
+        let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
+        let current = self.read_current(keep);
+        self.enumeration.finish(current, Instant::now(), keep)
+    }
+
+    fn read_current(&mut self, keep: Duration) -> Result<Holding> {
         self.release();
         // Each active device: its endpoint id, the names read and whether every question about it was answered.
         let mut reads: Vec<DeviceRead> = Vec::new();
@@ -351,6 +556,24 @@ impl SessionWatch {
                 }
             }
         }
+        if unnamed {
+            self.last.include_unidentified(&mut reads, |id| {
+                let id: Vec<_> = id.encode_utf16().chain([0]).collect();
+                // SAFETY: the endpoint ID stays NUL-terminated throughout this apartment's lookup.
+                unsafe {
+                    match self
+                        .enumerator
+                        .GetDevice(PCWSTR(id.as_ptr()))
+                        .and_then(|device| device.GetState())
+                    {
+                        Ok(state) => state != DEVICE_STATE_ACTIVE,
+                        Err(error) => {
+                            error.code() == windows::Win32::Foundation::ERROR_NOT_FOUND.to_hresult()
+                        }
+                    }
+                }
+            });
+        }
         // The sessions reported made, which the enumeration may have missed; an expired one goes.
         let mut retry = false;
         for created in self.receive.try_iter() {
@@ -366,64 +589,75 @@ impl SessionWatch {
                 }
             }
         }
-        let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
         let own = std::process::id();
-        let mut seen: Vec<IUnknown> = Vec::new();
-        let mut missed_activation = false;
+        let mut pass = SessionPass::default();
+        let mut missing = Vec::new();
         // Read once, and only when a WebView2 process holds the microphone.
         let parents = OnceCell::new();
-        let mut inspect = |session: IAudioSessionControl| -> Result<Option<SessionRead>> {
-            // A session listed and reported made is one object: COM gives it one IUnknown.
-            let identity = session.cast::<IUnknown>()?;
-            if seen.contains(&identity) {
-                return Ok(Some(SessionRead::default()));
-            }
-            seen.push(identity);
-            let events: IAudioSessionEvents = States {
-                waker: Arc::clone(&self.waker),
-            }
-            .into();
-            // SAFETY: COM calls on a session of this apartment. Keep every registered client.
-            unsafe {
-                let told = session.RegisterAudioSessionNotification(&events).is_ok();
-                if told {
-                    self.sessions.push((session.clone(), events));
+        let mut inspect = |key: SessionKey, session: IAudioSessionControl| {
+            pass.read(key.clone(), || {
+                let events: IAudioSessionEvents = States {
+                    waker: Arc::clone(&self.waker),
                 }
-                // Read after registration to cover changes during registration.
-                let state = session.GetState()?;
-                if state == AudioSessionStateExpired {
-                    return Ok(None);
+                .into();
+                // SAFETY: COM calls on a session of this apartment. Keep every registered client.
+                unsafe {
+                    let told = session.RegisterAudioSessionNotification(&events).is_ok();
+                    if told {
+                        self.sessions.push((session.clone(), events));
+                    }
+                    // Read after registration to cover changes during registration.
+                    let state = session.GetState()?;
+                    if state == AudioSessionStateExpired {
+                        return Ok(None);
+                    }
+                    if state != AudioSessionStateActive {
+                        if !told {
+                            missing.push(match key {
+                                SessionKey::Instance(id) => Some(id),
+                                SessionKey::Control(_) => None,
+                            });
+                        }
+                        return Ok(Some(SessionRead::default()));
+                    }
+                    let pid = session.cast::<IAudioSessionControl2>()?.GetProcessId()?;
+                    let parent = |pid| parents.get_or_init(parents_now).get(&pid).copied();
+                    let name = if pid == 0 || pid == own {
+                        None
+                    } else {
+                        host(pid, process_name, parent, started)
+                            .filter(|(pid, _)| *pid != own)
+                            .map(|(_, name)| name)
+                    };
+                    if name.is_some() {
+                        self.active.push(session);
+                    }
+                    Ok(Some(SessionRead {
+                        name,
+                        untold: !told,
+                    }))
                 }
-                if state != AudioSessionStateActive {
-                    missed_activation |= !told;
-                    return Ok(Some(SessionRead::default()));
-                }
-                let pid = session.cast::<IAudioSessionControl2>()?.GetProcessId()?;
-                let parent = |pid| parents.get_or_init(parents_now).get(&pid).copied();
-                let name = if pid == 0 || pid == own {
-                    None
-                } else {
-                    host(pid, process_name, parent, started)
-                        .filter(|(pid, _)| *pid != own)
-                        .map(|(_, name)| name)
-                };
-                Ok(Some(SessionRead {
-                    name,
-                    untold: !told,
-                }))
-            }
+            })
         };
         for (session, at) in found {
-            match inspect(session) {
+            let Ok(key) = SessionKey::of(&session) else {
+                reads[at].whole = false;
+                continue;
+            };
+            match inspect(key.clone(), session) {
                 Ok(Some(read)) => {
                     reads[at].whole &= !read.untold;
-                    reads[at].names.extend(read.name);
+                    if let Some(name) = read.name {
+                        reads[at].names.push((key, name));
+                    }
                 }
                 Ok(None) => {}
                 Err(_) => reads[at].whole = false,
             }
         }
-        retry |= refresh_reported(&mut self.made, Instant::now(), keep, inspect);
+        retry |= refresh_reported(&mut self.made, Instant::now(), keep, |session| {
+            inspect(SessionKey::of(&session)?, session)
+        });
         let made_untold = self
             .made
             .iter()
@@ -437,6 +671,17 @@ impl SessionWatch {
                 self.settled &= answered.settles(&read.id, read.whole, now, keep);
             }
         }
+        for (key, result) in &pass.0 {
+            if let Err(error) = result
+                && !disconnected(error)
+            {
+                missing.push(match key {
+                    SessionKey::Instance(id) => Some(id.clone()),
+                    SessionKey::Control(_) => None,
+                });
+            }
+        }
+        self.last.forget_ended(&pass);
         let mut holding = self.last.take(reads, now, keep);
         self.settled &= !self.last.keeps(now, keep);
         holding.names.extend(
@@ -445,7 +690,9 @@ impl SessionWatch {
                 .filter_map(|session| session.last.name.clone()),
         );
         holding.stale |= made_untold || retry;
-        holding.stale |= self.subscription.again(missed_activation, now, keep);
+        holding.stale |= self.last.needs_retry(now, keep);
+        holding.stale |= self.unnamed.again(unnamed, now, keep);
+        holding.stale |= self.subscriptions.retry(missing, now, keep);
         holding.whole &= !retry && !unnamed && !made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
@@ -460,6 +707,7 @@ impl SessionWatch {
 
     /// Unregisters every session's and manager's client.
     fn release(&mut self) {
+        self.active.clear();
         // SAFETY: each client was registered with the object it is unregistered from; Windows waits for a notification
         // in progress before it answers.
         unsafe {
@@ -784,6 +1032,37 @@ mod tests {
 
     // spec: detection R1, R7
     #[test]
+    fn the_fresh_check_reads_the_reported_session_again_on_its_own_thread() {
+        // SAFETY: both threads resolve only this test's own session, without any device.
+        let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
+        let state = Arc::new(AtomicI32::new(AudioSessionStateActive.0));
+        let control: IAudioSessionControl = TestSession(state.clone()).into();
+        let mut session =
+            super::ReportedSession::new(super::AgileReference::new(&control).unwrap());
+        session.last.name = Some("old".into());
+        let snapshot = super::fresh_sessions(&[session], &[control]);
+        state.store(AudioSessionStateInactive.0, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
+            let mut sessions = snapshot().unwrap();
+            assert_eq!(sessions.len(), 2);
+            let mut session = sessions.pop().unwrap();
+            assert!(session.last.name.is_none());
+            assert!(
+                session
+                    .read(Instant::now(), Duration::ZERO, |control| {
+                        assert_eq!(unsafe { control.GetState()? }, AudioSessionStateInactive);
+                        Ok(Some(super::SessionRead::default()))
+                    })
+                    .unwrap()
+            );
+        })
+        .join()
+        .unwrap();
+    }
+
+    // spec: detection R1, R7
+    #[test]
     fn a_reported_session_survives_a_short_error_but_not_expiry_or_a_permanent_failure() {
         // SAFETY: the MTA is kept alive until the test's local COM objects drop.
         let _mta = super::Mta(unsafe { super::CoIncrementMTAUsage() }.unwrap());
@@ -808,6 +1087,166 @@ mod tests {
         assert!(!create().read(now, keep, probe).unwrap());
         state.store(super::AUDCLNT_E_DEVICE_INVALIDATED.0, Ordering::SeqCst);
         assert!(!create().read(now, keep, probe).unwrap());
+    }
+
+    // spec: detection R7
+    #[test]
+    fn each_failed_subscription_has_its_own_retry_window() {
+        let mut missing = super::MissingSubscriptions::default();
+        let now = Instant::now();
+        let keep = Duration::from_secs(3);
+        let a = Some(vec![1]);
+        let b = Some(vec![2]);
+        assert!(missing.retry([a.clone()], now, keep));
+        assert!(!missing.retry([a.clone()], now + keep, keep));
+        assert!(missing.retry([a.clone(), b.clone()], now + keep, keep));
+        assert!(!missing.retry([a.clone(), b], now + keep * 2, keep));
+        assert!(!missing.retry([], now + keep * 2, keep));
+        assert!(missing.retry([a], now + keep * 2, keep));
+    }
+
+    // spec: detection R1 R3 R7
+    #[test]
+    fn an_unreadable_new_endpoint_retries_for_a_while_without_vetoing_other_offers() {
+        let (now, keep) = (Instant::now(), Duration::from_secs(3));
+        let mut last = LastRead::default();
+        let read = || DeviceRead {
+            id: "usb".into(),
+            names: vec![],
+            whole: false,
+        };
+        last.take(vec![read()], now, keep);
+        assert!(last.needs_retry(now, keep));
+        assert!(!last.keeps(now, keep));
+        last.take(vec![read()], now + keep, keep);
+        assert!(!last.needs_retry(now + keep, keep));
+        last.take(vec![], now + keep, keep);
+        last.take(vec![read()], now + keep, keep);
+        assert!(last.needs_retry(now + keep, keep));
+    }
+
+    // spec: detection R1 R3 R7
+    #[test]
+    fn a_session_keeps_its_name_if_a_different_failure_used_up_the_devices_window() {
+        let (now, keep) = (Instant::now(), Duration::from_secs(3));
+        let mut last = LastRead::default();
+        let read = |active| DeviceRead {
+            id: "usb".into(),
+            names: if active {
+                vec![(super::SessionKey::Instance(vec![1]), "A".into())]
+            } else {
+                vec![]
+            },
+            whole: false,
+        };
+        last.take(vec![read(true)], now, keep);
+        last.take(vec![read(true)], now + keep, keep);
+        let failing = now + keep * 2;
+        let held = last.take(vec![read(false)], failing, keep);
+        assert_eq!(held.names, ["A"]);
+        assert!(held.stale && last.keeps(failing, keep));
+        assert!(
+            last.take(vec![read(false)], failing + keep, keep)
+                .names
+                .is_empty()
+        );
+        assert!(!last.keeps(failing + keep, keep));
+    }
+
+    // spec: detection R1 R7
+    #[test]
+    fn an_unnamed_endpoint_may_be_the_previous_one_unless_windows_confirms_removal() {
+        let (now, keep) = (Instant::now(), Duration::from_secs(3));
+        let mut last = LastRead::default();
+        let read = || DeviceRead {
+            id: "usb".into(),
+            names: vec![(super::SessionKey::Instance(vec![1]), "A".into())],
+            whole: true,
+        };
+        last.take(vec![read()], now, keep);
+        let mut missing = vec![];
+        last.include_unidentified(&mut missing, |_| false);
+        let held = last.take(missing, now, keep);
+        assert_eq!(held.names, ["A"]);
+        assert!(held.stale && last.keeps(now, keep));
+        let mut known = vec![read()];
+        last.include_unidentified(&mut known, |_| panic!("already listed"));
+        last.take(known, now, keep);
+        let mut gone = vec![];
+        last.include_unidentified(&mut gone, |id| id == "usb");
+        assert!(last.take(gone, now, keep).names.is_empty());
+    }
+
+    // spec: detection R1 R3 R7
+    #[test]
+    fn endpoint_enumeration_failure_cannot_end_a_call_or_grant_an_offer() {
+        let (now, keep) = (Instant::now(), Duration::from_secs(3));
+        let mut recovery = super::EnumerationRecovery::default();
+        let call = Holding {
+            names: vec!["app".into()],
+            whole: true,
+            stale: false,
+        };
+        recovery.finish(Ok(call), now, keep).unwrap();
+        let failure = || Err(E_FAIL.into());
+        let held = recovery.finish(failure(), now, keep).unwrap();
+        assert_eq!(held.names, ["app"]);
+        assert!(held.stale && !held.whole);
+        assert!(recovery.finish(failure(), now + keep, keep).is_err());
+        recovery
+            .finish(Ok(Holding::default()), now + keep, keep)
+            .unwrap();
+        assert!(
+            recovery
+                .finish(failure(), now + keep, keep)
+                .unwrap()
+                .names
+                .is_empty()
+        );
+    }
+
+    // spec: detection R1 R7
+    #[test]
+    fn a_listed_and_reported_session_shares_a_single_read_even_on_failure_or_expiry() {
+        let key = super::SessionKey::Instance(vec![42]);
+        let mut pass = super::SessionPass::default();
+        assert!(pass.read(key.clone(), || Err(E_FAIL.into())).is_err());
+        assert!(pass.read(key.clone(), || panic!("second read")).is_err());
+        let mut ended = super::SessionPass::default();
+        assert!(ended.read(key.clone(), || Ok(None)).unwrap().is_none());
+        assert!(
+            ended
+                .read(key.clone(), || panic!("second read"))
+                .unwrap()
+                .is_none()
+        );
+        let mut last = LastRead::default();
+        let (now, keep) = (Instant::now(), Duration::from_secs(3));
+        last.take(
+            vec![DeviceRead {
+                id: "usb".into(),
+                names: vec![
+                    (key, "A".into()),
+                    (super::SessionKey::Instance(vec![1]), "B".into()),
+                ],
+                whole: true,
+            }],
+            now,
+            keep,
+        );
+        last.forget_ended(&pass);
+        assert_eq!(last.0["usb"].names.len(), 2);
+        last.forget_ended(&ended);
+        let partial = last.take(
+            vec![DeviceRead {
+                id: "usb".into(),
+                names: vec![],
+                whole: false,
+            }],
+            now,
+            keep,
+        );
+        assert_eq!(partial.names, ["B"]);
     }
 
     // spec: detection R7
@@ -941,7 +1380,15 @@ mod tests {
     fn a_device_windows_does_not_answer_for_keeps_its_last_names_for_a_while() {
         let read = |id: &str, names: &[&str], whole| DeviceRead {
             id: id.into(),
-            names: names.iter().map(|name| name.to_string()).collect(),
+            names: names
+                .iter()
+                .map(|name| {
+                    (
+                        super::SessionKey::Instance(name.encode_utf16().collect()),
+                        name.to_string(),
+                    )
+                })
+                .collect(),
             whole,
         };
         let holding = |names: &[&str], stale, whole| Holding {
@@ -1029,7 +1476,15 @@ mod tests {
         // Nor do names of an earlier read bring one.
         let read = |names: &[&str], whole| DeviceRead {
             id: "usb".into(),
-            names: names.iter().map(|name| name.to_string()).collect(),
+            names: names
+                .iter()
+                .map(|name| {
+                    (
+                        super::SessionKey::Instance(name.encode_utf16().collect()),
+                        name.to_string(),
+                    )
+                })
+                .collect(),
             whole,
         };
         let mut last = LastRead::default();
