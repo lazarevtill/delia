@@ -92,4 +92,4 @@ The native DEB, Flatpak and extracted AppImage render their bundled frontend and
 
 ## GLib security regression
 
-Run `python3 apps/linux/scripts/check-glib.py` with GLib development libraries and pkg-config. Cargo selects official GLib 0.18.5 with upstream's two-line RUSTSEC-2024-0429 fix; source hashes and six optimized iterator regressions verify the backport. The version metadata still says 0.18.5, so a version-only Dependabot alert may remain. This is not a claim that the upstream 0.18.5 release is fixed. [Patch provenance](../../apps/windows/vendor/glib/PATCH.md) records the exact change. Tauri 2.13's supported GLib upgrade has been eligible since December 12 under the 14-day rule and is not taken yet; this Moderate advisory does not use the high/critical age exception.
+Run `python3 apps/linux/scripts/check-glib.py` with GLib development libraries and pkg-config. Cargo builds the workspace’s upstream GLib 0.22.11 with optimizations. The script verifies the artifact’s registry and version against `shared/config/libraries.json` before running six iterator regressions for [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html).

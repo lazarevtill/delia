@@ -9247,6 +9247,230 @@
       "platforms": [
         "windows"
       ]
+    },
+    "installer.add-or-reinstall": {
+      "en": "Reinstall",
+      "ru": "Переустановить",
+      "es": "Reinstalar",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.already-installed": {
+      "en": "Already installed",
+      "ru": "Уже установлено",
+      "es": "Ya está instalado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.already-installed-long": {
+      "en": "{0} {1} is installed. Recordings, notes and settings stay unless you choose to delete them.",
+      "ru": "Уже установлено приложение {0} {1}. Записи, заметки и настройки останутся, если вы не выберете их удаление.",
+      "es": "Ya tienes {0} {1}. Las grabaciones, notas y ajustes se conservan salvo que elijas borrarlos.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.app-running": {
+      "en": "Close {0} and try again.",
+      "ru": "Закройте {0} и повторите попытку.",
+      "es": "Cierra {0} y vuelve a intentarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.no-permission-to-close-app": {
+      "en": "The installer needs permission to close {0}. Close it yourself and try again.",
+      "ru": "Установщику не хватает прав, чтобы закрыть {0}. Закройте приложение и повторите попытку.",
+      "es": "El instalador no tiene permiso para cerrar {0}. Cierra la aplicación y vuelve a intentarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.app-running-ok-kill": {
+      "en": "{0} is running. Choose OK to force it to close, or Cancel to finish your work first.",
+      "ru": "Приложение {0} работает. Нажмите ОК, чтобы закрыть его принудительно, или «Отмена», чтобы сначала закончить работу.",
+      "es": "{0} está en ejecución. Pulsa Aceptar para forzar el cierre o Cancelar para terminar tu trabajo primero.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.choose-maintenance-option": {
+      "en": "Choose what to do next.",
+      "ru": "Выберите действие.",
+      "es": "Elige qué hacer a continuación.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.choose-how-to-install": {
+      "en": "Choose how to install {0}.",
+      "ru": "Выберите способ установки {0}.",
+      "es": "Elige cómo instalar {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.create-desktop": {
+      "en": "Create a desktop shortcut",
+      "ru": "Создать ярлык на рабочем столе",
+      "es": "Crear un acceso directo en el escritorio",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.dont-uninstall": {
+      "en": "Install over the current version",
+      "ru": "Установить поверх текущей версии",
+      "es": "Instalar sobre la versión actual",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.dont-uninstall-downgrade": {
+      "en": "Installing over a newer version is disabled",
+      "ru": "Нельзя установить поверх более новой версии",
+      "es": "No se puede instalar sobre una versión más reciente",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.failed-to-kill-app": {
+      "en": "Could not close {0}. Close it and try again.",
+      "ru": "Не удалось закрыть {0}. Закройте приложение и повторите попытку.",
+      "es": "No se pudo cerrar {0}. Cierra la aplicación y vuelve a intentarlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.installing-webview2": {
+      "en": "Installing WebView2…",
+      "ru": "Установка WebView2…",
+      "es": "Instalando WebView2…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.newer-version-installed": {
+      "en": "A newer {0} is installed. Keep it if possible. Recordings, notes and settings stay unless you opt to delete them.",
+      "ru": "Установлена более новая версия {0}. Лучше оставить её. Записи, заметки и настройки удалятся только по вашему выбору.",
+      "es": "Hay una versión más reciente de {0}. Conviene mantenerla. Solo se borrarán tus grabaciones, notas y ajustes si lo eliges.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.older": {
+      "en": "older",
+      "ru": "более ранняя",
+      "es": "anterior",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.older-or-unknown-version-installed": {
+      "en": "Your {0} version is {1}. Recordings, notes and settings stay unless you choose to delete them.",
+      "ru": "Установлена {1} версия {0}. Записи, заметки и настройки останутся, если вы не выберете их удаление.",
+      "es": "Tienes una versión {1} de {0}. Las grabaciones, notas y ajustes se conservan salvo que elijas borrarlos.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.silent-downgrades": {
+      "en": "An older version can’t be installed silently. Open the installer to continue.",
+      "ru": "Тихая установка более ранней версии отключена. Откройте установщик, чтобы продолжить.",
+      "es": "No se puede instalar una versión anterior en modo silencioso. Abre el instalador para continuar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.unable-to-uninstall": {
+      "en": "Could not uninstall the app.",
+      "ru": "Не удалось удалить приложение.",
+      "es": "No se pudo desinstalar la aplicación.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.uninstall-app": {
+      "en": "Uninstall {0}",
+      "ru": "Удалить {0}",
+      "es": "Desinstalar {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.uninstall-before-installing": {
+      "en": "Uninstall the current version first",
+      "ru": "Сначала удалить текущую версию",
+      "es": "Desinstalar primero la versión actual",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.unknown": {
+      "en": "unknown",
+      "ru": "неизвестная",
+      "es": "desconocida",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-abort-error": {
+      "en": "Could not install WebView2, which the app needs. Run the installer again.",
+      "ru": "Не удалось установить WebView2. Без него приложение не работает. Запустите установщик ещё раз.",
+      "es": "No se pudo instalar WebView2. La aplicación lo necesita. Vuelve a abrir el instalador.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-download-error": {
+      "en": "Could not download WebView2 ({0}).",
+      "ru": "Не удалось скачать WebView2 ({0}).",
+      "es": "No se pudo descargar WebView2 ({0}).",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-download-success": {
+      "en": "WebView2 installer downloaded",
+      "ru": "Установщик WebView2 скачан",
+      "es": "Instalador de WebView2 descargado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-downloading": {
+      "en": "Downloading the WebView2 installer…",
+      "ru": "Загрузка установщика WebView2…",
+      "es": "Descargando el instalador de WebView2…",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-install-error": {
+      "en": "Could not install WebView2 (code {0}).",
+      "ru": "Не удалось установить WebView2 (код {0}).",
+      "es": "No se pudo instalar WebView2 (código {0}).",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.webview2-install-success": {
+      "en": "WebView2 installed",
+      "ru": "WebView2 установлен",
+      "es": "WebView2 instalado",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "installer.delete-app-data": {
+      "en": "Delete this app’s recordings, notes, settings and models",
+      "ru": "Удалить записи, заметки, настройки и модели приложения",
+      "es": "Borrar grabaciones, notas, ajustes y modelos de la aplicación",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

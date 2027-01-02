@@ -21,7 +21,7 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 | `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
 | `apps/windows/rust-toolchain.toml`, `apps/windows/.nvmrc`, `apps/windows/Cargo.lock`, `apps/windows/package-lock.json` | Toolchain pins and resolved dependencies. [Dependencies](dependencies.md). |
 | `apps/linux/` | Full Linux checks, verified archive staging, native desktop builds, private audio/keyring checks, native packages, AppImage and Flatpak tooling. `check-backend.sh` remains the smaller library-only check. The Rust/Svelte implementation stays in `apps/windows/`. [Linux](../platforms/linux.md). |
-| `apps/linux/scripts/check-glib.py`, `apps/linux/tests/variant_str_iter.rs`, `apps/windows/vendor/glib` | Optimized regression against the workspace's actual GLib and the verified official source with the upstream security backport. [Provenance](../../apps/windows/vendor/glib/PATCH.md), [Linux](../platforms/linux.md#glib-security-regression). |
+| `apps/linux/scripts/check-glib.py`, `apps/linux/tests/variant_str_iter.rs` | [Optimized GLib tests](../platforms/linux.md#glib-security-regression) against the workspace’s locked crate. |
 
 ## Mac
 

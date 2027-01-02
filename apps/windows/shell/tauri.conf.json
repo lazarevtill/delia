@@ -34,10 +34,11 @@
     },
     "windows": {
       "nsis": {
-        "languages": ["English", "Russian"],
+        "languages": ["English", "Russian", "Spanish"],
         "customLanguageFiles": {
           "English": "./installer-text/English.nsh",
-          "Russian": "./installer-text/Russian.nsh"
+          "Russian": "./installer-text/Russian.nsh",
+          "Spanish": "./installer-text/Spanish.nsh"
         },
         "installerHooks": "./installer-hooks.nsh"
       }

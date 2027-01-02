@@ -70,11 +70,11 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: Microsoft Visual Studio distributable code
 - Shipped as `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the Windows installer's `llama` folder, for llama.cpp's files, as Microsoft's Visual C++ Redistributable (x64) brings them
 
-### glib (Rust bindings) 0.18.5 with upstream security backport
+### glib (Rust bindings) 0.22.11
 
 - URL: https://github.com/gtk-rs/gtk-rs-core
 - License: MIT
-- Vendored for the Linux GTK dependency chain with upstream commit b5a4071e439bef2b5eea76c3aa25e5ae84839e34 for RUSTSEC-2024-0429; LICENSE and COPYRIGHT are retained in apps/windows/vendor/glib
+- Linked into the Linux desktop through GTK. See shared/licenses/glib-LICENSE.txt and shared/licenses/glib-COPYRIGHT.txt
 
 ### Unicode CLDR Windows time zones 49
 

@@ -43,10 +43,10 @@
   },
   {
     "name": "glib (Rust bindings)",
-    "version": "0.18.5 with upstream security backport",
+    "version": "0.22.11",
     "license": "MIT",
     "url": "https://github.com/gtk-rs/gtk-rs-core",
-    "shipped": "Vendored for the Linux GTK dependency chain with upstream commit b5a4071e439bef2b5eea76c3aa25e5ae84839e34 for RUSTSEC-2024-0429; LICENSE and COPYRIGHT are retained in apps/windows/vendor/glib"
+    "shipped": "Linked into the Linux desktop through GTK. See shared/licenses/glib-LICENSE.txt and shared/licenses/glib-COPYRIGHT.txt"
   },
   {
     "name": "Unicode CLDR Windows time zones",

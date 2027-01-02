@@ -13,7 +13,7 @@ Run every command from the repository root. The tool uses only the Python standa
 | `python tools/delia.py check` | Runs the seven shared repository checks, not app builds or test suites. Also run the tool tests before a commit. |
 | `python tools/delia.py docs` | Runs the docs check alone. |
 | `python tools/delia.py docs --write` | Regenerates `docs/README.md`, then runs the docs check. |
-| `python tools/delia.py strings` | Writes the three generated string files from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
+| `python tools/delia.py strings` | Writes the app accessors and Windows installer translations from `shared/strings/catalog.json`. If the catalog has errors, it prints them and writes nothing. See [Strings](strings.md). |
 | `python tools/delia.py notice` | Writes `NOTICE.md` from the license header, `shared/config/ported.json`, `shared/config/libraries.json`, `shared/config/models.json` and, when present, `shared/config/models-mac.json`. If a manifest has errors, it prints them and writes nothing. |
 | `python tools/delia.py models <set> [--dir DIR] [--manifest FILE]` | Fetches every file of one model set from `FILE`, defaulting to the manifest of the app the platform runs, `shared/config/models-mac.json` on macOS and `shared/config/models.json` on Windows/Linux, into `DIR`, else the folder `DELIA_MODELS_DIR` names, else `models/` in the data folder (on Linux, an absolute `$XDG_DATA_HOME/cloud.lazarev.delia/`, otherwise `~/.local/share/cloud.lazarev.delia/`): each file to a `.part` that is renamed into place only when its size and sha256 match the manifest, and skipped when it is already there with both. A failed file is reported and its `.part` is deleted; a cleanup failure is reported too. The remaining files are attempted and any failure makes the exit code 1. Invalid paths or colliding destination/staging names stop the command before any write. Used by the hardware tests and the bench; no app downloads through it ([Hardware tests](hardware-tests.md)). |
 | `python tools/delia.py energy <run capture> <its baseline capture>...` | Joules per subsystem of `delia-speech-bench` runs from `powermetrics` captures, in pairs: each run's own quiet baseline, scaled to the run's length, is subtracted and named, and the median of the runs' net totals is printed last ([Hardware tests](hardware-tests.md)). |
@@ -96,7 +96,7 @@ It reads every `.md` file under `docs/` except `docs/README.md`. The extension i
 
 ## The strings check
 
-It reads `shared/strings/catalog.json` and the three generated files named in [Strings](strings.md). Each error is one line that names the key or the file. It reports:
+It reads `shared/strings/catalog.json` and the generated files named in [Strings](strings.md). Each error is one line that names the key or the file. It reports:
 
 - A catalog that cannot be read, is not valid JSON, repeats a key, or does not declare `"languages": ["en", "ru", "es"]` and a `"strings"` object.
 - A key that is not lowercase dotted words, or whose accessor name is reserved or is also another key's.
@@ -106,7 +106,8 @@ It reads `shared/strings/catalog.json` and the three generated files named in [S
 - A text with a lone surrogate, half of a UTF-16 pair that a JSON escape can write and UTF-8 cannot hold, a control character, a brace that is not a placeholder, or placeholders that skip a number.
 - A key whose Russian or Spanish placeholders differ from its English ones.
 - A generated file that is missing, or that differs from what the generator writes. The comparison is by bytes, so a file with CRLF line endings is stale.
-- A key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
+- An unknown or missing installer message, incorrect NSIS arguments, or NSIS syntax inside a translation.
+- An app key with no literal accessor match in a source file under apps/: `S.<name>` in a `.ts`, `.svelte` or `.swift` file, or `s::<name>(` in a `.rs` file. The generated files and the build folders `node_modules`, `target`, `dist`, `.build`, `.svelte-kit`, `DerivedData` and `__pycache__` do not count.
 - A generated file when `shared/strings/catalog.json` is missing. With neither the catalog nor a generated file, the check passes.
 
 After catalog errors, the other strings rules do not run; fix the catalog first. Accessor matching scans raw source across apps, including comments and tests, without platform-specific use scanning. It does not detect hardcoded UI text or prove that a call is reachable. Generation validates before writing, but an I/O failure can leave only some output files updated.

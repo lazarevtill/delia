@@ -14,7 +14,8 @@ def main():
         raise SystemExit("Run this regression on Linux with the GLib development libraries installed.")
     root = Path(__file__).resolve().parents[3]
     workspace = root / "apps/windows"
-    config = json.loads((root / "shared/config/vendor-glib.json").read_text(encoding="utf-8"))
+    libraries = json.loads((root / "shared/config/libraries.json").read_text(encoding="utf-8"))
+    glib_version, = [item["version"] for item in libraries if item["name"] == "glib (Rust bindings)"]
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(root / "_prive/linux/target"))
     pinned = re.search(r'^channel = "([^"]+)"$', (workspace / "rust-toolchain.toml").read_text(), re.M).group(1)
@@ -23,17 +24,17 @@ def main():
         raise SystemExit("Use the Rust version pinned in apps/windows/rust-toolchain.toml.")
     host = re.search(r"^host: (.+)$", version, re.M).group(1)
     built = subprocess.run(
-        ["cargo", "build", "--release", "--locked", "--target", host, "-p", config["name"], "--message-format=json"],
+        ["cargo", "build", "--release", "--locked", "--target", host, "-p", "glib", "--message-format=json"],
         cwd=workspace, env=env, text=True, stdout=subprocess.PIPE, check=True,
     )
     rows = [json.loads(line) for line in built.stdout.splitlines() if line.strip()]
-    artifacts = [row for row in rows if row.get("reason") == "compiler-artifact" and row["target"]["name"] == config["name"]]
+    artifacts = [row for row in rows if row.get("reason") == "compiler-artifact" and row["target"]["name"] == "glib"]
     if len(artifacts) != 1:
         raise SystemExit("Expected exactly one GLib library artifact.")
     artifact = artifacts[0]
-    expected = (root / config["path"] / "Cargo.toml").resolve()
-    if Path(artifact["manifest_path"]).resolve() != expected or not artifact["package_id"].startswith("path+"):
-        raise SystemExit("Cargo did not select the verified local GLib patch.")
+    expected = f"registry+https://github.com/rust-lang/crates.io-index#glib@{glib_version}"
+    if artifact["package_id"] != expected:
+        raise SystemExit("Cargo did not select the locked upstream GLib release in the notices.")
     library = Path(next(name for name in artifact["filenames"] if name.endswith(".rlib")))
     binary = library.parent / "delia-variant-str-iter-tests"
     command = [
@@ -51,7 +52,7 @@ def main():
     subprocess.run(command, cwd=workspace, env=env, check=True)
     # A regression must fail the check, without leaving a crash dump on the host.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    print("Testing the workspace's patched GLib with optimization enabled.", flush=True)
+    print(f"Testing the workspace's GLib {glib_version} with optimization enabled.", flush=True)
     subprocess.run([str(binary), "--test-threads=1"], cwd=workspace, env=env, check=True)
     return 0
 

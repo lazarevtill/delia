@@ -75,3 +75,13 @@ jobs:
       - name: Check assistant setup in a disposable WebView2 profile
         timeout-minutes: 4
         run: python ../../tools/check-desktop-ui.py
+      - name: Compile the unsigned debug installer and its translated pages
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          npm run tauri bundle -- --debug --bundles nsis --no-sign --verbose 2>&1 | tee "$RUNNER_TEMP/nsis.log"
+          if grep -Ei 'warning.*LangString.*not set' "$RUNNER_TEMP/nsis.log"; then
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          test -s "target/debug/bundle/nsis/Delia_${version}_x64-setup.exe"

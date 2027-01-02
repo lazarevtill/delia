@@ -23,7 +23,7 @@ Search the catalog before adding a key. A shared key can change both apps; use t
 
 ## The accessors
 
-A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `trayOpen` in TypeScript and Swift and `tray_open` in Rust. The function takes one string for each placeholder, in order, and returns the text in the current language. A key with no placeholder is a function with no arguments.
+An app key becomes one function. Dots and hyphens are word breaks: `tray.open` is `trayOpen` in TypeScript and Swift and `tray_open` in Rust. The function takes one string for each placeholder, in order, and returns the text in the current language. A key with no placeholder is a function with no arguments.
 
 | App | Generated file | Call |
 |---|---|---|
@@ -40,6 +40,8 @@ A key becomes one function. Dots and hyphens are word breaks: `tray.open` is `tr
 
 `apps/mac/scripts/privacy-strings.py` maps `capture.mic-usage`, `capture.system-usage` and `calendar.usage-mac` to NSMicrophoneUsageDescription, NSAudioCaptureUsageDescription and NSCalendarsFullAccessUsageDescription. It writes `InfoPlist.strings` in `apps/mac/App/Generated/en.lproj`, `ru.lproj` and `es.lproj`, one for each language of the catalog, and writes the English values into project.yml as the fallback. These descriptions are catalog data, not duplicated handwritten English.
 
+The Windows installer uses the `installer.*` keys. These have `platforms` set to `["windows"]` and generate only `LangString` symbols in the English, Russian and Spanish files under `apps/windows/shell/installer-text/`. The `NSIS_ARGS` table in `tools/delialib/strings.py` maps the numbered arguments to Tauri’s product, version and error values. Keep dollar signs, backslashes and straight double quotes out of these translations. Regenerate all three files together.
+
 ## The language
 
 Accessors choose a language at each call: Russian when it starts with `ru`, Spanish when it starts with `es`, otherwise English.
@@ -52,9 +54,9 @@ Accessors choose a language at each call: Russian when it starts with `ru`, Span
 ## Adding or changing a string
 
 1. Edit `shared/strings/catalog.json`.
-2. Run `python tools/delia.py strings`. It writes the three generated files, or prints the catalog errors and writes nothing. Never edit a generated file by hand.
+2. Run `python tools/delia.py strings`. It writes the app accessors and Windows installer translations, or prints the catalog errors and writes nothing. Never edit a generated file by hand.
 3. On Mac, run `python3 apps/mac/scripts/privacy-strings.py`, then `xcodegen --spec apps/mac/project.yml`; the privacy generator also updates project.yml.
-4. Use the accessor in the source.
+4. For app keys, use the accessor in the source.
 5. Run `python tools/delia.py check`. [The delia.py tool](tools.md) lists what the strings check reports.
 
 ## Plain words on the Mac

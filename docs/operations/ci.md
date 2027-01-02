@@ -19,7 +19,7 @@ One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15
 1. `python -m unittest discover -s tools/tests`
 2. `python tools/delia.py check`
 
-A separate `glib-regression` job on `ubuntu-24.04` installs the system GLib development libraries and the repository's pinned Rust toolchain, then runs `python3 apps/linux/scripts/check-glib.py`. It builds the actual workspace-selected GLib in release mode and tests every affected string-iterator operation for RUSTSEC-2024-0429. It opens no window or device. The Python suite also verifies the vendored source's provenance and the Cargo override. This is a targeted regression, not a complete advisory audit or a Linux app build.
+A separate `glib-regression` job on `ubuntu-24.04` installs the system GLib development libraries and the repository's pinned Rust toolchain, then runs `python3 apps/linux/scripts/check-glib.py`. It builds the actual workspace-selected GLib in release mode and tests every affected string-iterator operation for RUSTSEC-2024-0429. It opens no window or device. The Python suite verifies that the lockfile has just one registry copy matching the notices.
 
 ### Linux
 
@@ -34,8 +34,7 @@ Node comes from `apps/windows/.nvmrc` through `actions/setup-node`, and Rust, wi
 3. Download the llama.cpp zip that `archive` of `shared/config/llama-server.json` names into `$RUNNER_TEMP/LLAMA_SERVER_ARCHIVE_DIR`, and Microsoft's VC++ redistributable that `vcRuntime.redist` names into `$RUNNER_TEMP/VC_REDIST_DIR`, check each one's sha256 and set each variable to its folder ([Build](build.md#the-llamacpp-archive)).
 4. `node scripts/check-all.mjs`, the same command as a local run: `python tools/delia.py check` and the tool tests (`python -m unittest discover -s tools/tests`), `npm ci`, `npm test`, `npx svelte-check`, `cargo fmt --all --check`, clippy with warnings as errors, `cargo test --workspace --locked`, which must pass at least one test in every crate, and the debug build of `delia.exe`, stopping at the first that fails.
 5. `python ../../tools/check-desktop-ui.py` with a disposable WebView2 profile.
-
-The debug build makes a broken Tauri configuration or icon fail the run.
+6. `npm run tauri bundle -- --debug --bundles nsis --no-sign` compiles the debug installer, including the three translations and local hooks. The job fails on missing LangString warnings or an absent or empty installer. It stays on the runner.
 
 #### The Rust build cache
 

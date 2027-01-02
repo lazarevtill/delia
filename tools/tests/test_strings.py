@@ -63,6 +63,30 @@ class StringsTree(unittest.TestCase):
 
 
 class Generated(StringsTree):
+    def test_installer_messages_have_fixed_arguments_and_cannot_add_nsis_syntax(self):
+        entries = {}
+        for key, args in strings.NSIS_ARGS.items():
+            text = "Text " + " ".join(f"{{{i}}}" for i in reversed(range(len(args))))
+            entries[key] = {**dict.fromkeys(strings.LANGUAGES, text), "platforms": ["windows"]}
+        self.generate(entries)
+        self.assertEqual(strings.check(self.root), [])
+        for path in strings.NSIS_FILES.values():
+            self.assertIn(b"Text ${VERSION} ${PRODUCTNAME}", self.read(path))
+        for path in strings.GENERATED:
+            self.assertNotIn(b"nstaller", self.read(path))
+
+        key = "installer.webview2-install-error"
+        for invalid in ("", "no code", "{0} {1}", '" {0}', "$0 {0}", "\\n {0}"):
+            with self.subTest(invalid=invalid):
+                entries[key]["ru"] = invalid
+                self.catalog(entries)
+                self.assertTrue(any(key in error for error in strings.write(self.root)))
+        del entries[key]
+        self.catalog(entries)
+        self.assertIn(f"{key}: missing NSIS message", strings.check(self.root))
+        for path in strings.NSIS_FILES.values():
+            self.assertIn(b"Text $Webview2InstallExitCode", self.read(path))
+
     def test_linux_copy_changes_only_the_shared_desktop_accessors(self):
         # spec: setup R24. Linux never tells a user to open Windows Settings.
         entry = dict(SAMPLE["setup.progress"])
