@@ -129,10 +129,20 @@ func installLink(_ client: AiClient, helper: String) -> URL? {
 private let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 private func payload(_ client: AiClient, helper: String) -> String { (client.payload ?? "").replacingOccurrences(of: "{0}", with: jsonString(helper)) }
 
-/// Fires `stop` once `seconds` have passed: the clock a program's and the login shell's time limit run on.
-typealias TimeLimit = @Sendable (_ seconds: Double, _ stop: @escaping @Sendable () -> Void) -> Void
+/// Stop waiting as soon as the program or shell has finished.
+typealias CancelLimit = @Sendable () -> Void
+/// Fire `stop` after `seconds` unless the operation cancels its timer first.
+typealias TimeLimit = @Sendable (_ seconds: Double, _ stop: @escaping @Sendable () -> Void) -> CancelLimit
 /// The app's clock for time limits; a test gives its own, which fires when the test says.
-let wallClock: TimeLimit = { seconds, stop in DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: stop) }
+let wallClock: TimeLimit = { seconds, stop in
+    let deadline = SuspendingClock.now.advanced(by: .seconds(seconds))
+    let timer = Task.detached {
+        do { try await Task.sleep(until: deadline, clock: .suspending) }
+        catch { return }
+        stop()
+    }
+    return { timer.cancel() }
+}
 
 /// How a program Delia ran ended: with its status, or stopped at its time limit.
 enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
@@ -474,6 +484,8 @@ func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL
                 groups: ProcessGroups) async -> RunEnd {
     guard let pid = groups.start({ spawn(program, arguments, path: path, folder: folder, output: nil) }) else { return .ended(-1) }
     let race = Race()
+    var cancel: CancelLimit?
+    defer { cancel?() }
     return await withCheckedContinuation { continuation in
         race.start(continuation)
         Thread.detachNewThread {
@@ -483,7 +495,7 @@ func runProgram(_ program: URL, _ arguments: [String], path: String, folder: URL
             while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
             race.finish(.ended(info.si_code == CLD_EXITED ? info.si_status : -1)) { groups.end(pid) }
         }
-        limit(seconds) { race.finish(.timedOut) { groups.end(pid) } }
+        cancel = limit(seconds) { race.finish(.timedOut) { groups.end(pid) } }
     }
 }
 
@@ -501,13 +513,7 @@ func readLoginPath(_ shell: URL, line: String, seconds: Double, limit: TimeLimit
     let started = groups.start { spawn(shell, ["-l", "-i", "-c", line], path: nil, folder: folder, output: ends[1]) }
     Darwin.close(ends[1])
     guard let pid = started else { return nil }
-    let reading = Reading(closing: Data(close.utf8), limit: bytes)
-    let printed = await withCheckedContinuation { continuation in
-        reading.start(continuation)
-        reader.readabilityHandler = { reading.add($0.availableData) }
-        limit(seconds) { reading.add(nil) }
-    }
-    reader.readabilityHandler = nil
+    let printed = await groups.readShellOutput(reader, closing: Data(close.utf8), bytes: bytes, seconds: seconds, limit: limit)
     groups.end(pid)
     guard let printed else { return nil }
     let text = String(decoding: printed, as: UTF8.self)
@@ -545,7 +551,34 @@ private func spawn(_ program: URL, _ arguments: [String], path: String?, folder:
 /// reaped only here, after its group got SIGKILL, so a group id is never another process's. Once Quit ends them all,
 /// nothing starts.
 final class ProcessGroups: Sendable {
-    private let state = Mutex<(live: Set<pid_t>, closed: Bool)>(([], false))
+    private struct State {
+        var live = Set<pid_t>()
+        var readers: [ObjectIdentifier: Reading] = [:]
+        var closed = false
+    }
+    private let state = Mutex(State())
+
+    /// Quit does not have to wait for EOF. Another writer can still have the pipe open after the shell exits.
+    func readShellOutput(_ reader: FileHandle, closing: Data, bytes: Int, seconds: Double, limit: TimeLimit) async -> Data? {
+        let reading = Reading(closing: closing, limit: bytes), id = ObjectIdentifier(reading)
+        var cancel: CancelLimit?
+        defer {
+            cancel?()
+            reader.readabilityHandler = nil
+            state.withLock { $0.readers[id] = nil }
+        }
+        return await withCheckedContinuation { continuation in
+            reading.start(continuation)
+            let registered = state.withLock { groups in
+                guard !groups.closed else { return false }
+                groups.readers[id] = reading
+                return true
+            }
+            guard registered else { return reading.add(nil) }
+            reader.readabilityHandler = { reading.add($0.availableData) }
+            cancel = limit(seconds) { [weak reading] in reading?.add(nil) }
+        }
+    }
     /// Starts a group with `spawn` and keeps it, under the lock Quit takes, so Quit never comes between the two; nil, with
     /// nothing started, once Quit has, and nil when it cannot start.
     // shortcut: posix_spawn runs under the registry lock, so Quit waits for a spawn that stalls on a hung filesystem; move the exec into a registered launcher child if that is ever seen
@@ -567,12 +600,13 @@ final class ProcessGroups: Sendable {
     /// Quit: every live group gets SIGKILL and the registry closes, under one lock, so nothing starts after; then their
     /// leaders are reaped.
     func endAll() {
-        let ending = state.withLock { groups in
+        let (ending, readers) = state.withLock { groups in
             groups.closed = true
             for pid in groups.live { _ = kill(-pid, SIGKILL) }
-            defer { groups.live = [] }
-            return Array(groups.live)
+            defer { groups.live = []; groups.readers = [:] }
+            return (groups.live, groups.readers.values)
         }
+        for reading in readers { reading.add(nil) }
         ending.forEach(reap)
     }
     private func reap(_ pid: pid_t) { var status: Int32 = 0; while waitpid(pid, &status, 0) == -1, errno == EINTR {} }
@@ -592,7 +626,7 @@ private final class Race: Sendable {
     }
 }
 
-/// What the login shell printed, until the closing marker, the end of its output (an empty read) or the time limit (nil);
+/// What the login shell printed, until the closing marker, the end of its output (an empty read) or timeout or Quit (nil);
 /// nil past `limit` bytes. The marker is looked for only in each new read and the bytes before it that could start it.
 private final class Reading: Sendable {
     private let closing: Data, limit: Int
@@ -603,7 +637,8 @@ private final class Reading: Sendable {
         state.withLock { read in
             guard let waiting = read.waiting else { return }
             func finish(_ answer: Data?) { waiting.resume(returning: answer); read.waiting = nil }
-            guard let chunk, !chunk.isEmpty else { return finish(read.printed) }
+            guard let chunk else { return finish(nil) }
+            guard !chunk.isEmpty else { return finish(read.printed) }
             let from = max(0, read.printed.count - (closing.count - 1))
             read.printed.append(chunk)
             if read.printed.count > limit { finish(nil) }

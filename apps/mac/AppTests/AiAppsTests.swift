@@ -3,6 +3,7 @@
 import AppKit
 import DeliaStore
 import Foundation
+import Synchronization
 import Testing
 
 /// The checkout's `mcp-mac.json`, as the host copies it.
@@ -276,7 +277,10 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
         apps.accountShell = { nil }; apps.systemShells = { [] }; apps.appURL = { _ in nil }; apps.onReadOnlyVolume = { _ in false }
         apps.open = { [weak self] in self?.opened.append($0); return true }; apps.reveal = { [weak self] in self?.revealed.append($0) }
         apps.copy = { [weak self] in self?.copied.append($0); return true }; apps.choose = { _ in nil }
-        apps.limit = { [limits] seconds, stop in limits.value.append((seconds, stop)) }
+        apps.limit = { [limits] seconds, stop in
+            limits.value.append((seconds, stop))
+            return {}
+        }
     }
     /// Fires the `index`th time limit set.
     func fire(_ index: Int) { limits.value[index].stop() }
@@ -599,6 +603,38 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(bench.apps.outcomes["claude-code"] != .added)
 }
 
+// spec: mcp R1. The shell can be gone while another writer still holds its output open.
+// Exercise both sides of the race with registration, without relying on process scheduling.
+@Test(.timeLimit(.minutes(1))) func quitFinishesShellReadsBeforeLateOutputOrEOF() async throws {
+    for closed in [false, true] {
+        let groups = ProcessGroups(), pipe = Pipe()
+        let writer = pipe.fileHandleForWriting
+        if closed { groups.endAll() }
+        let answer = await groups.readShellOutput(pipe.fileHandleForReading, closing: Data("end".utf8), bytes: 64, seconds: 30) { _, _ in
+            groups.endAll()
+            try? writer.write(contentsOf: Data("late end".utf8))
+            return {}
+        }
+        try writer.close()
+        #expect(answer == nil)
+    }
+}
+
+// spec: mcp R1. A successful lookup and command must both disarm their clocks even if they finish immediately.
+@Test(.timeLimit(.minutes(1))) func completedAssistantWorkDisarmsItsTimeouts() async throws {
+    let groups = ProcessGroups(), pipe = Pipe(), cancellations = Mutex(0)
+    let clock: TimeLimit = { _, _ in { cancellations.withLock { $0 += 1 } } }
+    let bytes = Data("done".utf8)
+    try pipe.fileHandleForWriting.write(contentsOf: bytes)
+    let text = await groups.readShellOutput(pipe.fileHandleForReading, closing: bytes, bytes: bytes.count, seconds: 30, limit: clock)
+    #expect(text == bytes)
+    #expect(cancellations.withLock { $0 } == 1)
+    let result = await runProgram(URL(filePath: "/usr/bin/true"), [], path: "/usr/bin", folder: FileManager.default.temporaryDirectory,
+                                  seconds: 30, limit: clock, groups: groups)
+    #expect(result == .ended(0))
+    #expect(cancellations.withLock { $0 } == 2)
+}
+
 // Quit while a client's command runs, one that never ends, ignores TERM and leaves a child: it and its child are stopped
 // at once, long before `commandSeconds`, and the add after it is stopped as it starts.
 // spec: mcp R1
@@ -829,7 +865,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(folders.value == [FileManager.default.homeDirectoryForCurrentUser])
     // The limits' clock is the wall clock: it fires once its seconds have passed, never before.
     let clock = try #require(clocks.value.first), fired = Shared<ContinuousClock.Instant?>(nil), start = ContinuousClock.now
-    clock(0.1) { fired.value = .now }
+    _ = clock(0.1) { fired.value = .now }
     try await waitUntil { fired.value != nil }
     #expect(try #require(fired.value) - start >= .milliseconds(100))
 }
