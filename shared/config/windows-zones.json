@@ -1,7 +1,7 @@
 {
   "version": "49",
   "published": "2026-10-22",
-  "checked": "2026-12-04",
+  "checked": "2027-01-02",
   "url": "https://raw.githubusercontent.com/unicode-org/cldr/release-49/common/supplemental/windowsZones.xml",
   "sha256": "5f902f94106a396cb7774f0b0e1ca4dfecb686494045350c0b4935d378e3913b",
   "license": "Unicode-3.0",

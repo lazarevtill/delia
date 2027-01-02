@@ -1,11 +1,11 @@
 {
-  "version": "8.5.76",
-  "published": "2026-10-26T03:43:45.082Z",
-  "checked": "2026-12-04",
+  "version": "8.5.77",
+  "published": "2026-11-25T01:40:13.459Z",
+  "checked": "2027-01-02",
   "archive": {
-    "url": "https://registry.npmjs.org/@fluentui/font-icons-mdl2/-/font-icons-mdl2-8.5.76.tgz",
-    "size": 446541,
-    "integrity": "sha512-lC5WfGQq2qUu8tGUyu0TK84N+K4qxjdF6jJgocJni4UhFMr7xBCljl/AhSFY+hUlbnMF8qw0SY/FhFYlF/f4fA=="
+    "url": "https://registry.npmjs.org/@fluentui/font-icons-mdl2/-/font-icons-mdl2-8.5.77.tgz",
+    "size": 446612,
+    "integrity": "sha512-ExHAmf8WdouyDT8gZDYFQLiUv4632898OLe4V0ilGYvpf8EP3GQPpxUTIa0Q9lEQ3z90BMyiXEAwVUtU0TNjBA=="
   },
   "files": {
     "fabric-icons-0-467ee27f.woff": {

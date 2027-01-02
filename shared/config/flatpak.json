@@ -1,17 +1,17 @@
 {
   "branch": "51",
-  "checked": "2026-12-04",
+  "checked": "2027-01-02",
   "remote": "https://flathub.org/repo/flathub.flatpakrepo",
   "runtime": "org.gnome.Platform",
   "sdk": "org.gnome.Sdk",
   "architectures": {
     "x86_64": {
-      "runtime": "f48b9eb43a30cfe42ddc485a32b4417f278f6ced5d4326fb9327ac450a0971bb",
-      "sdk": "ecfd231a03528bf17e91e931a77cbdeb4907e7673ecf3d84f584fd991e7cf721"
+      "runtime": "18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a",
+      "sdk": "a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f"
     },
     "aarch64": {
-      "runtime": "d41853524e6e5fd9d4bf3205b5f5fa87e6560a306d1da4ea07107966eb430922",
-      "sdk": "0ce3cc9f101747347fda140a9c13eeb1a9b17977bc50184ea34f863a46c9666d"
+      "runtime": "84e184cec0a7d6fcb48298ab5e8621d11e15a94d14596438c2ffcaeeb97da911",
+      "sdk": "4aa4205ad30b0b3c0b345671038e1d7cb5987256a452ba2f58f3cc9b38acfb47"
     }
   }
 }

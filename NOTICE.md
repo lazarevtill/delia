@@ -100,7 +100,7 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: MIT
 - Launcher in Linux AppImage artifacts; pinned alongside appimagetool in shared/config/appimage.json
 
-### Fluent UI MDL2 icon fonts 8.5.76
+### Fluent UI MDL2 icon fonts 8.5.77
 
 - URL: https://github.com/microsoft/fluentui
 - License: MIT
