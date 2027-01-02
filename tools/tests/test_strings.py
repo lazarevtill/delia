@@ -156,6 +156,16 @@ class Generated(StringsTree):
         asked, shell = ts.index("if (asked !== null) {"), ts.index("const shell = ")
         self.assertLess(asked, shell)
 
+    # spec: setup R24
+    def test_typescript_exports_each_label_without_shadowing_keywords_or_the_language_source(self):
+        self.generate({key: {"en": "Open", "ru": "Открыть", "es": "Abrir", "platforms": ["windows"]}
+                       for key in ("default", "navigator", "asked")})
+        ts = self.read(TS).decode("utf-8")
+        for name in ("default", "navigator", "asked"):
+            self.assertIn(f"function _{name}(): string", ts)
+            self.assertIn(f"export {{ _{name} as {name} }}", ts)
+        self.assertNotIn("export const S =", ts)
+
     def test_files_are_lf_utf8_with_the_header(self):
         self.generate()
         self.use_every_key()

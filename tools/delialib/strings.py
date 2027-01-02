@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 CATALOG = "shared/strings/catalog.json"
-TS = "apps/windows/ui/src/lib/strings.ts"
+TS = "apps/windows/ui/src/lib/catalog.ts"
 RUST = "apps/windows/crates/delia-strings/src/lib.rs"
 SWIFT = "apps/mac/App/Generated/Strings.swift"
 GENERATED = (TS, RUST, SWIFT)
@@ -373,18 +373,21 @@ RUST_TEST = [
 
 
 def _ts(items):
-    out = [HEADER, "", TS_PRELUDE, "export const S = {"]
+    # Export each accessor separately so the bundler can drop unused translations.
+    # The internal prefix keeps catalog names distinct from keywords and globals.
+    out = [HEADER, "", TS_PRELUDE.rstrip()]
     for key, texts, count in items:
+        name = camel(key)
         params = _arguments(count, lambda i: f"a{i}: string")
         value = f"fill(pick(en, ru, es), [{_arguments(count, lambda i: f'a{i}')}])" if count else "pick(en, ru, es)"
-        out += [f"  {camel(key)}({params}): string {{"]
+        out += [f"function _{name}({params}): string {{"]
         if "linux" in texts:
-            out += ['    const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";']
-            out += [f"    const {lang} = linux ? {_lit(texts['linux'][lang])} : {_lit(texts[lang])};" for lang in LANGUAGES]
+            out += ['  const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";']
+            out += [f"  const {lang} = linux ? {_lit(texts['linux'][lang])} : {_lit(texts[lang])};" for lang in LANGUAGES]
         else:
-            out += [f"    const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
-        out += [f"    return {value};", "  },"]
-    return out + ["};"]
+            out += [f"  const {lang} = {_lit(texts[lang])};" for lang in LANGUAGES]
+        out += [f"  return {value};", "}", f"export {{ _{name} as {name} }};"]
+    return out
 
 
 def _swift(items):

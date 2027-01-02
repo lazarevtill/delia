@@ -27,13 +27,13 @@ An app key becomes one function. Dots and hyphens are word breaks: `tray.open` i
 
 | App | Generated file | Call |
 |---|---|---|
-| Windows front end | `apps/windows/ui/src/lib/strings.ts` | `S.notesStageMicrophone(done, total)` |
+| Windows and Linux front end | `apps/windows/ui/src/lib/catalog.ts` | `S.notesStageMicrophone(done, total)` |
 | Windows shell and `delia-mcp.exe` | `apps/windows/crates/delia-strings/src/lib.rs`, the shell's `strings` | `s::notes_stage_microphone(done, total)` |
 | Mac | `apps/mac/App/Generated/Strings.swift` | `S.notesStageMicrophone(done, total)` |
 
-- TypeScript exports `S` as a `const` object, Swift declares `enum S` with static functions, and Rust declares `pub mod s`.
+- In the desktop interface import `S` and `each` from `lib/strings.ts`. It re-exports the generated TypeScript module as `S`. Each accessor has a named export so Vite can omit translations unused by the interface. Swift declares `enum S` with static functions and Rust declares `pub mod s`.
 - Generation filters entries by platform: TypeScript and Rust include `windows`, and Swift includes `mac`. Unscoped entries keep their previous output byte for byte; adding a Mac-only entry leaves both Windows generated files byte-identical.
-- When filtering leaves a platform with no entries, its generated file still contains the full helper prelude and an empty accessor container. On Mac, the Python regressions parse the Swift output from both Mac-only and Windows-only catalogs with `swiftc -parse`.
+- When filtering leaves a platform with no entries, its generated file still contains the full helper prelude. On Mac, the Python regressions parse the Swift output from both Mac-only and Windows-only catalogs with `swiftc -parse`.
 - Each accessor holds the three texts. A placeholder is replaced in one pass, so an argument that contains `{1}` is shown as it is.
 - `lang`, `pick`, `fill` and `each` are the helpers inside the generated code, and the Rust file adds `choose`; no key may produce one of those names.
 - The Rust file calls the hand-written `apps/windows/crates/delia-strings/src/locale.rs` adapter. That adapter uses `windows-sys` with `Win32_Globalization` only on Windows, and locale environment variables on Linux. The generated accessor module carries `#[rustfmt::skip]`, because the generator owns its layout.
