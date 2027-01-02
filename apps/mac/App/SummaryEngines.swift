@@ -139,13 +139,20 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
               host == engineHost(preset.baseUrl), URL(string: engine.base)?.scheme?.lowercased() == "https" else { return nil }
         return URL(string: page)
     }
+    func modelChoices(for engine: EngineView) -> [String] {
+        guard let provider = preset(engine.id), let models = provider.responseModels,
+              (try? engineBase(engine.base).get()) == provider.baseUrl else { return [] }
+        return models
+    }
     func suggestedModel(for engine: EngineView) -> String? {
         guard keyPage(for: engine) != nil, let provider = preset(engine.id) else { return nil }
+        if provider.responseModels != nil && modelChoices(for: engine).isEmpty { return nil }
         return provider.firstModel ?? provider.model
     }
     private func view(_ id: String) -> EngineView {
         let set = settings.value.summaryEngines[id], preset = preset(id)
-        return view(id, base: set?.baseUrl ?? preset?.baseUrl ?? "", model: set?.model ?? preset?.model ?? "")
+        let model = whiteSpaceTrimmed(set?.model ?? preset?.model ?? "")
+        return view(id, base: set?.baseUrl ?? preset?.baseUrl ?? "", model: model)
     }
     /// R16: engine `id` as it would be with the address and AI `base` and `model`, as the page shows them before they are
     /// saved: where its requests would go, and whether a key is saved for that address's host.
@@ -155,8 +162,10 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
                               keySaved: false, onDevice: true)
         }
         let host = engineHost(base)
-        let endpoint = (try? engineBase(base).get()).map {
-            wireRequest(EngineRequest(system: "", user: ""), engine: preset.protocol, base: $0, model: model, key: nil, config: config).url
+        let endpoint = (try? engineBase(base).get()).map { address in
+            let name = whiteSpaceTrimmed(model)
+            let wire = preset.wireProtocol(base: address, model: name)
+            return wireRequest(EngineRequest(system: "", user: ""), engine: wire, base: address, model: name, key: nil, config: config).url
         } ?? ""
         return EngineView(id: id, base: base, model: model, endpoint: endpoint, host: host, needsKey: preset.key == "required",
                           keySaved: host != nil && keyHosts[id] == host, onDevice: false)
@@ -320,7 +329,8 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         case .failure(let error): return .failure(.url(error))
         case .success(let base):
             guard let host = engineHost(base) else { return .failure(.url(.invalid)) }
-            return .success(.server(id: id, protocol: preset.protocol, base: base, model: shown.model, host: host,
+            let wire = preset.wireProtocol(base: base, model: shown.model)
+            return .success(.server(id: id, protocol: wire, base: base, model: shown.model, host: host,
                                     needsKey: preset.key == "required", maxRequestChars: preset.maxRequestChars))
         }
     }
@@ -443,7 +453,8 @@ func engineName(_ id: String) -> String {
     case "llamacpp": S.summaryEngineLlamacpp()
     case "ollama": S.summaryEngineOllama()
     case "lmstudio": S.summaryEngineLmstudio()
-    default: S.summaryEngineCustomMac()
+    case "responses": S.summaryEngineResponses()
+    default: S.summaryEngineCustom()
     }
 }
 /// Where an engine's requests go, as a person knows it: a service by its name, a server the user runs by its address's host,

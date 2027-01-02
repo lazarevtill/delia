@@ -3,7 +3,7 @@
 
 use delia_net::summary::{
     AnthropicConfig, Failure, Protocol, answer, anthropic_request, base_url, edited_base,
-    openai_request,
+    openai_request, responses_request,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -112,6 +112,14 @@ fn every_request_case_goes_on_the_wire_as_the_fixture_says() {
                 text(&case["system"]),
                 text(&case["user"]),
             ),
+            "responses" => responses_request(
+                text(&case["base"]),
+                text(&case["openaiPath"]),
+                text(&case["model"]),
+                key,
+                text(&case["system"]),
+                text(&case["user"]),
+            ),
             other => panic!("{name}: unknown protocol {other}"),
         };
         let expected = &case["expected"];
@@ -143,6 +151,7 @@ fn every_answer_case_gives_the_text_or_the_failure_the_fixture_says() {
         let protocol = match text(&case["protocol"]) {
             "anthropic" => Protocol::Anthropic,
             "openai" => Protocol::OpenAi,
+            "responses" => Protocol::Responses,
             other => panic!("{name}: unknown protocol {other}"),
         };
         // A string body is sent as it is, as a server that answers with no JSON does.

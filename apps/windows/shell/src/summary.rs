@@ -10,7 +10,8 @@ use crate::summary_run::Host;
 use delia_core::log::log;
 use delia_net::summary::{
     AnthropicConfig, Failure, Protocol, SendError, SendLimits, UrlError, WireRequest, answer,
-    anthropic_request, auto_on, base_url, edited_base, host, openai_request, send,
+    anthropic_request, auto_on, base_url, edited_base, host, openai_request, responses_request,
+    send,
 };
 use delia_store::settings::{AutoChoice, EngineChoice, Settings, save_settings};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ struct Preset {
     id: String,
     /// A model filled only on a first explicit choice, and the provider's own page for creating a key.
     first_model: Option<String>,
+    #[serde(default)]
+    response_models: Vec<String>,
     key_page: Option<String>,
     protocol: String,
     base_url: String,
@@ -70,8 +73,10 @@ struct FallbackJson {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct OpenAiJson {
     path: String,
+    responses_path: String,
 }
 
 #[derive(Deserialize)]
@@ -103,15 +108,21 @@ fn preset(id: &str) -> Result<&'static Preset, String> {
 }
 
 impl Preset {
-    fn protocol(&self) -> Protocol {
+    /// R5: the same model on a custom gateway may require Chat Completions.
+    fn protocol(&self, base: &str, model: &str) -> Protocol {
+        if self.base_url == base && self.response_models.iter().any(|name| name == model) {
+            return Protocol::Responses;
+        }
         match self.protocol.as_str() {
             "anthropic" => Protocol::Anthropic,
+            "responses" => Protocol::Responses,
             _ => Protocol::OpenAi,
         }
     }
 
-    fn path(&self) -> &'static str {
-        match self.protocol() {
+    fn path(&self, base: &str, model: &str) -> &'static str {
+        match self.protocol(base, model) {
+            Protocol::Responses => &CONFIG.openai.responses_path,
             Protocol::Anthropic => &CONFIG.anthropic.path,
             Protocol::OpenAi => &CONFIG.openai.path,
         }
@@ -155,7 +166,7 @@ impl Engine {
     pub(crate) fn endpoint(&self) -> Option<String> {
         base_url(&self.base)
             .ok()
-            .map(|base| format!("{base}{}", self.preset.path()))
+            .map(|base| format!("{base}{}", self.preset.path(&base, &self.model)))
     }
 
     /// R12 R13: the fields at the click must still describe the saved engine after any waits.
@@ -232,7 +243,7 @@ pub(crate) fn engine(settings: &Settings, id: &str) -> Result<Engine, String> {
     Ok(Engine {
         preset,
         base: choice.map_or(preset.base_url.clone(), |c| c.base_url.clone()),
-        model: choice.map_or(preset.model.clone(), |c| c.model.clone()),
+        model: choice.map_or_else(|| preset.model.clone(), |c| c.model.trim().to_owned()),
     })
 }
 
@@ -248,10 +259,20 @@ pub struct EngineView {
     key_needed: bool,
     key_page_host: Option<String>,
     suggested_model: Option<&'static str>,
+    response_options: Option<ResponseOptions>,
     endpoint: Option<String>,
     auto: bool,
     /// R29: the engine on this PC, which has no address, AI or key to change.
     on_this_pc: bool,
+}
+
+/// The two possible endpoints for the provider's own address, before edits are saved.
+#[derive(Serialize)]
+struct ResponseOptions {
+    base: &'static str,
+    choices: &'static [String],
+    responses: String,
+    chat: String,
 }
 
 /// The engines, the one chosen, and why automatic summaries are paused, if they are (R26).
@@ -322,6 +343,12 @@ fn engine_views(settings: &Settings) -> Result<Vec<EngineView>, String> {
                     .key_page
                     .as_ref()
                     .map(|_| p.first_model.as_deref().unwrap_or(&p.model)),
+                response_options: (!p.response_models.is_empty()).then(|| ResponseOptions {
+                    base: &p.base_url,
+                    choices: &p.response_models,
+                    responses: format!("{}{}", p.base_url, CONFIG.openai.responses_path),
+                    chat: format!("{}{}", p.base_url, CONFIG.openai.path),
+                }),
                 on_this_pc: p.program,
             })
         })
@@ -747,7 +774,16 @@ fn exchange(
     request_seconds: u64,
     grammar: Option<String>,
 ) -> Result<String, (&'static str, String)> {
-    let request: WireRequest = match engine.preset.protocol() {
+    let protocol = engine.preset.protocol(base, &engine.model);
+    let request: WireRequest = match protocol {
+        Protocol::Responses => responses_request(
+            base,
+            &CONFIG.openai.responses_path,
+            &engine.model,
+            key,
+            system,
+            user,
+        ),
         Protocol::Anthropic => {
             let a = &CONFIG.anthropic;
             anthropic_request(
@@ -785,14 +821,8 @@ fn exchange(
         None => send(&request, &limits),
     }
     .map_err(|e| (e.code(), send_words(e)))?;
-    let text = answer(
-        engine.preset.protocol(),
-        status,
-        &body,
-        key,
-        CONFIG.detail_chars,
-    )
-    .map_err(|f| (f.code, failure_words(&f)))?;
+    let text = answer(protocol, status, &body, key, CONFIG.detail_chars)
+        .map_err(|f| (f.code, failure_words(&f)))?;
     // R6, R9: refused, never rewritten, so no page shows the key and no file keeps it.
     if key.is_some_and(|k| !k.is_empty() && text.contains(k)) {
         return Err(("keyInAnswer", s::summary_error_key_in_answer()));
@@ -981,6 +1011,47 @@ mod tests {
         }
     }
 
+    // spec: summary R5 R12
+    #[test]
+    fn a_padded_saved_model_uses_the_previewed_api_without_rewriting_settings() {
+        let mut settings = Settings::default();
+        settings.summary_engines.insert(
+            "openai".into(),
+            EngineChoice {
+                base_url: "https://api.openai.com/v1/".into(),
+                model: " gpt-6-luna  ".into(),
+            },
+        );
+        let saved = engine(&settings, "openai").unwrap();
+        assert_eq!(saved.model, "gpt-6-luna");
+        assert_eq!(
+            saved.endpoint().as_deref(),
+            Some("https://api.openai.com/v1/responses")
+        );
+        assert_eq!(settings.summary_engines["openai"].model, " gpt-6-luna  ");
+    }
+
+    // spec: summary R5 R12
+    #[test]
+    fn responses_has_a_separate_empty_address_and_leaves_other_gateways_alone() {
+        let settings = Settings::default();
+        let explicit = engine(&settings, "responses").unwrap();
+        assert!(
+            explicit.base.is_empty() && explicit.model.is_empty() && explicit.endpoint().is_none()
+        );
+        let base = "http://localhost:11434/v1";
+        let (settings, _) = edited(&settings, "responses", base, "local").unwrap();
+        assert_eq!(
+            engine(&settings, "responses").unwrap().endpoint().unwrap(),
+            format!("{base}/responses")
+        );
+        assert_eq!(
+            engine(&settings, "ollama").unwrap().endpoint().unwrap(),
+            format!("{base}/chat/completions")
+        );
+        assert!(engine(&settings, "custom").unwrap().base.is_empty());
+    }
+
     // spec: summary R9 R12
     #[test]
     fn only_an_engine_the_config_names_is_taken() {
@@ -994,7 +1065,8 @@ mod tests {
                 "llamacpp",
                 "ollama",
                 "lmstudio",
-                "custom"
+                "custom",
+                "responses"
             ]
         );
         assert!(preset("ollama").is_ok());
@@ -1308,6 +1380,26 @@ mod tests {
         assert!(chosen().model.is_empty());
         super::choose_engine(&host, Some("openai".into())).unwrap();
         assert_eq!(chosen().model, "gpt-6-luna");
+        assert_eq!(
+            chosen().endpoint().as_deref(),
+            Some("https://api.openai.com/v1/responses")
+        );
+        let mut draft = chosen();
+        for model in ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra"] {
+            draft.model = model.into();
+            assert_eq!(draft.endpoint(), chosen().endpoint());
+        }
+        draft.model = "gpt-3.5-turbo".into();
+        assert_eq!(
+            draft.endpoint().as_deref(),
+            Some("https://api.openai.com/v1/chat/completions")
+        );
+        draft.model = "gpt-6-luna".into();
+        draft.base = "https://gateway.example.com/v1".into();
+        assert_eq!(
+            draft.endpoint().as_deref(),
+            Some("https://gateway.example.com/v1/chat/completions")
+        );
         let address = "https://gateway.example.com/v1";
         state.settings.lock().unwrap().summary_engines.insert(
             "openai".into(),

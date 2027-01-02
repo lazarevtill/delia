@@ -33,7 +33,7 @@ private final class Keychains: Sendable {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try engines(dir)
     #expect(runtime.engines.chosen.id == "apple" && runtime.engines.chosen.onDevice)
-    #expect(runtime.engines.list.map(\.id) == ["apple", "anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
+    #expect(runtime.engines.list.map(\.id) == ["apple", "anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom", "responses"])
     try await runtime.appSettings.update { $0.summaryEngine = "mistral" }
     let again = try engines(dir)
     #expect(again.appSettings.value.summaryEngine == "mistral", "never a file set aside")
@@ -117,6 +117,17 @@ private final class Keychains: Sendable {
     #expect(engines.chosen.model.isEmpty)
     #expect(await engines.choose("openai"))
     #expect(engines.chosen.model == "gpt-6-luna")
+    #expect(engines.chosen.endpoint == "https://api.openai.com/v1/responses")
+    let models = engines.modelChoices(for: engines.chosen)
+    #expect(models == ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"])
+    let gateway = engines.view("openai", base: "https://gateway.example.com/v1", model: "gpt-6.3-astra")
+    #expect(engines.modelChoices(for: gateway).isEmpty && gateway.endpoint == "https://gateway.example.com/v1/chat/completions")
+    #expect(engines.modelChoices(for: engines.view("openai", base: engines.chosen.base + "/proxy", model: "")).isEmpty)
+    guard case .server(_, let wire, _, _, _, _, _) = try engines.snapshot().get() else {
+        Issue.record("The selected engine did not produce a server request")
+        return
+    }
+    #expect(wire == .responses)
     #expect(runtime.appSettings.value.summaryEngines["openai"]?.model == engines.chosen.model)
     #expect(await engines.setAuto("openai", on: false))
     let custom = "https://gateway.example.com/v1"
@@ -124,6 +135,41 @@ private final class Keychains: Sendable {
     #expect(await engines.choose("apple"))
     #expect(await engines.choose("openai"))
     #expect(engines.chosen.base == custom && engines.chosen.model.isEmpty && !engines.auto(engines.chosen))
+}
+
+// spec: summary R5 R12. Opening an older settings file must show the endpoint the next request will use.
+@MainActor @Test(.timeLimit(.minutes(1))) func aPaddedSavedModelUsesThePreviewedAPIWithoutRewritingSettings() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try engines(dir), service = runtime.engines
+    let saved = EngineSetting(baseUrl: "https://api.openai.com/v1/", model: " gpt-6-luna  ")
+    try await runtime.appSettings.update { $0.summaryEngine = "openai"; $0.summaryEngines["openai"] = saved }
+    #expect(service.chosen.endpoint == "https://api.openai.com/v1/responses")
+    guard case .server(_, let wire, _, let model, _, _, _) = try service.snapshot().get() else {
+        Issue.record("Missing server")
+        return
+    }
+    #expect(wire == .responses && model == "gpt-6-luna")
+    #expect(runtime.appSettings.value.summaryEngines["openai"] == saved)
+}
+
+// spec: summary R5 R6 R12 R13. A server with the newer API uses its own settings and only the fixed test text.
+@MainActor @Test(.timeLimit(.minutes(1))) func anExplicitResponsesServerChecksOnlyItsOwnAddress() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let engine = FakeEngine { _ in (200, "OK") }, service = try engines(dir, engine).engines
+    let before = try shown(service, "ollama")
+    #expect(await service.choose("responses"))
+    #expect(service.chosen.base.isEmpty && !service.chosen.keySaved)
+    #expect(await service.save("responses", base: before.base, model: "local"))
+    #expect(engine.sent.isEmpty)
+    await service.check("responses", base: before.base, model: "local").value
+    #expect(service.answer == "OK" && engine.sent.count == 1)
+    let request = try #require(engine.sent.first)
+    #expect(request.url.absoluteString == before.base + "/responses")
+    let body = try #require(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+    #expect(Set(body.keys) == ["model", "instructions", "input", "store"])
+    #expect(body["store"] as? Bool == false && body["input"] as? String == service.config.check.user)
+    #expect(try shown(service, "ollama") == before)
+    #expect(try shown(service, "custom").base.isEmpty)
 }
 
 // spec: summary R12 R16: "Requests go to" shows the address a request is sent to

@@ -39,9 +39,15 @@ final class FakeEngine: Sendable {
         } onCancel: {
             state.withLock { s in s.cancellable ? s.waiting.removeValue(forKey: id) : nil }?.resume()
         }
-        let messages = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["messages"] as? [[String: String]]
-        let (status, text) = reply(messages?.last?["content"] ?? "")
-        let answer: [String: Any] = status == 200 ? ["choices": [["message": ["content": text], "finish_reason": "stop"]]] : ["error": ["message": text]]
+        let request = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let messages = request?["messages"] as? [[String: String]]
+        let (status, text) = reply(request?["input"] as? String ?? messages?.last?["content"] ?? "")
+        let answer: [String: Any]
+        if status != 200 { answer = ["error": ["message": text]] }
+        else if url.lastPathComponent == "responses" {
+            answer = ["status": "completed", "output": [["type": "message", "role": "assistant", "status": "completed",
+                                                         "content": [["type": "output_text", "text": text]]]]]
+        } else { answer = ["choices": [["message": ["content": text], "finish_reason": "stop"]]] }
         return .success((status, try! JSONSerialization.data(withJSONObject: answer)))
     }
 }

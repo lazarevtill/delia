@@ -249,11 +249,12 @@ impl RequestStop {
     }
 }
 
-/// The two protocols an engine speaks.
+/// The wire formats an engine speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {
     Anthropic,
     OpenAi,
+    Responses,
 }
 
 /// `anthropic` of `shared/config/summary.json`.
@@ -322,6 +323,30 @@ pub fn openai_request(
     system: &str,
     user: &str,
 ) -> WireRequest {
+    let body = json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    });
+    bearer_request(base, path, key, body)
+}
+
+/// R5: one stateless text request to the provider, without tools, a conversation or stored state.
+pub fn responses_request(
+    base: &str,
+    path: &str,
+    model: &str,
+    key: Option<&str>,
+    system: &str,
+    user: &str,
+) -> WireRequest {
+    let body = json!({"model": model, "instructions": system, "input": user, "store": false});
+    bearer_request(base, path, key, body)
+}
+
+fn bearer_request(base: &str, path: &str, key: Option<&str>, body: Value) -> WireRequest {
     let mut headers = vec![("content-type", "application/json".to_string())];
     if let Some(key) = key {
         headers.push(("authorization", format!("Bearer {key}")));
@@ -329,14 +354,52 @@ pub fn openai_request(
     WireRequest {
         url: format!("{base}{path}"),
         headers,
-        body: json!({
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        }),
+        body,
     }
+}
+
+/// R6: use only completed, final assistant messages. A response may also contain reasoning and
+/// progress messages before its answer. Never save a partial, filtered or refused answer.
+fn response_text(response: &Value) -> Result<String, &'static str> {
+    match response["status"].as_str() {
+        Some("incomplete") if response["incomplete_details"]["reason"] == "content_filter" => {
+            return Err("refused");
+        }
+        Some("incomplete") => return Err("cut"),
+        Some("failed") => return Err("server"),
+        Some("completed") => {}
+        _ => return Err("invalid"),
+    }
+    let mut messages = Vec::new();
+    for item in response["output"].as_array().ok_or("invalid")? {
+        match item["type"].as_str() {
+            Some("reasoning") => continue,
+            Some("message") if item["role"] == "assistant" => {}
+            _ => return Err("invalid"),
+        }
+        match item["status"].as_str() {
+            Some("incomplete") => return Err("cut"),
+            Some("completed") => {}
+            _ => return Err("invalid"),
+        }
+        let blocks = item["content"].as_array().ok_or("invalid")?;
+        if item["phase"] == "commentary" {
+            continue;
+        }
+        if !item["phase"].is_null() && item["phase"] != "final_answer" {
+            return Err("invalid");
+        }
+        let mut text = String::new();
+        for block in blocks {
+            match block["type"].as_str() {
+                Some("refusal") => return Err("refused"),
+                Some("output_text") => text.push_str(block["text"].as_str().ok_or("invalid")?),
+                _ => return Err("invalid"),
+            }
+        }
+        messages.push(text);
+    }
+    Ok(messages.join("\n"))
 }
 
 /// Why an answer is not a summary (R6), with what the engine said about it, if anything.
@@ -403,6 +466,7 @@ pub fn answer(
             };
             (text, stop)
         }
+        Protocol::Responses => (response_text(&json).map_err(fail)?, None),
         Protocol::OpenAi => {
             let choice = &json["choices"][0];
             if choice["message"]["refusal"]

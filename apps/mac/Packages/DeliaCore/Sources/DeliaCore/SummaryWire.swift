@@ -4,8 +4,8 @@
 
 import Foundation
 
-/// R4, R5: the two protocols an engine speaks.
-public enum EngineProtocol: String, Codable, Sendable { case anthropic, openai }
+/// R4, R5: the wire formats an engine speaks.
+public enum EngineProtocol: String, Codable, Sendable { case anthropic, openai, responses }
 
 /// `shared/config/summary.json`.
 public struct SummaryConfig: Sendable, Decodable {
@@ -15,12 +15,19 @@ public struct SummaryConfig: Sendable, Decodable {
         public var id: String, `protocol`: EngineProtocol, baseUrl: String, model: String, key: String, maxRequestChars: Int
         /// A model filled only on a first explicit choice, and the provider's page for creating a key.
         public var firstModel: String?, keyPage: String?
+        public var responseModels: [String]?
+
+        /// Gate Responses on both the preset address and a supported model. An edited gateway
+        /// can use the same model names and support only Chat Completions.
+        public func wireProtocol(base: String, model: String) -> EngineProtocol {
+            base == baseUrl && responseModels?.contains(model) == true ? .responses : self.protocol
+        }
     }
     public struct Anthropic: Sendable, Decodable {
         public struct Fallback: Sendable, Decodable { public var beta: String, value: String, models: [String] }
         public var path: String, version: String, maxTokens: Int, effort: String, fallback: Fallback
     }
-    public struct OpenAI: Sendable, Decodable { public var path: String }
+    public struct OpenAI: Sendable, Decodable { public var path, responsesPath: String }
     public struct Mailto: Sendable, Decodable { public var maxChars: Int, subjectLabels: [String] }
     public struct Check: Sendable, Decodable { public var system: String, user: String }
     /// R27: the title request: its system text, `{0}` a language of `languages` by its code, the labels and the limit of
@@ -130,6 +137,12 @@ public func wireRequest(_ request: EngineRequest, engine: EngineProtocol, base: 
         body["messages"] = [["role": "user", "content": request.user]]
         if !anthropic.effort.isEmpty { body["output_config"] = ["effort": anthropic.effort] }
         if anthropic.fallback.models.contains(model) { headers["anthropic-beta"] = anthropic.fallback.beta; body["fallbacks"] = anthropic.fallback.value }
+    case .responses:
+        path = config.openai.responsesPath
+        if let key { headers["authorization"] = "Bearer " + key }
+        body["instructions"] = request.system
+        body["input"] = request.user
+        body["store"] = false
     case .openai:
         path = config.openai.path
         if let key { headers["authorization"] = "Bearer " + key }
@@ -185,6 +198,11 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
         case "max_tokens": return fail(.cut)
         default: break
         }
+    case .responses:
+        switch responseText(object) {
+        case .success(let answer): text = answer
+        case .failure(let reason): return fail(reason)
+        }
     case .openai:
         let choice = (object["choices"] as? [Any])?.first as? [String: Any], message = choice?["message"] as? [String: Any]
         if let refusal = message?["refusal"] as? String, !whiteSpaceTrimmed(refusal).isEmpty { return fail(.refused) }
@@ -198,6 +216,40 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
     }
     let trimmed = whiteSpaceTrimmed(text)
     return trimmed.isEmpty ? fail(.empty) : .success(trimmed)
+}
+
+/// R6: accept only final assistant text from a completed response. Reasoning and progress
+/// messages can precede the answer. Never save a partial, filtered or refused answer.
+private func responseText(_ response: [String: Any]) -> Result<String, EngineFailure> {
+    switch response["status"] as? String {
+    case "incomplete":
+        let reason = (response["incomplete_details"] as? [String: Any])?["reason"] as? String
+        return .failure(reason == "content_filter" ? .refused : .cut)
+    case "failed": return .failure(.server)
+    case "completed": break
+    default: return .failure(.invalid)
+    }
+    guard let output = response["output"] as? [[String: Any]] else { return .failure(.invalid) }
+    var messages: [String] = []
+    for item in output {
+        guard let type = item["type"] as? String else { return .failure(.invalid) }
+        if type == "reasoning" { continue }
+        guard type == "message", item["role"] as? String == "assistant" else { return .failure(.invalid) }
+        if item["status"] as? String == "incomplete" { return .failure(.cut) }
+        guard item["status"] as? String == "completed", let blocks = item["content"] as? [[String: Any]] else { return .failure(.invalid) }
+        if let phase = item["phase"], !(phase is NSNull) {
+            if phase as? String == "commentary" { continue }
+            guard phase as? String == "final_answer" else { return .failure(.invalid) }
+        }
+        var text = ""
+        for block in blocks {
+            if block["type"] as? String == "refusal" { return .failure(.refused) }
+            guard block["type"] as? String == "output_text", let value = block["text"] as? String else { return .failure(.invalid) }
+            text += value
+        }
+        messages.append(text)
+    }
+    return .success(messages.joined(separator: "\n"))
 }
 
 /// R28: `run.scripts` of `shared/config/llama-server.json`, the letters of each script by its name.

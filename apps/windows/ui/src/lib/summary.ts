@@ -14,6 +14,7 @@ export interface EngineView {
   keySaved?: boolean | null;
   keyPageHost?: string | null;
   suggestedModel?: string | null;
+  responseOptions?: { base: string; choices: string[]; responses: string; chat: string } | null;
   endpoint: string | null;
   auto: boolean;
   /** R29: the engine on this PC, which has no address, AI or key to change. */
@@ -41,6 +42,17 @@ export function displayedKey(engine: EngineView, address: string): "saved" | "no
   }
   const host = hostOf(address);
   return engine.keySaved && host !== null && host === hostOf(engine.baseUrl) ? "saved" : "none";
+}
+
+/** R5 R16: preview the endpoint for a draft without sending or saving anything. Keep a
+ * gateway's own endpoint, even if the model name is the same as a provider's. */
+export function modelPreview(engine: EngineView, address: string, model: string) {
+  const options = engine.responseOptions;
+  const base = address.trim().replace(/^https:/i, "https:").replace(/\/+$/, "");
+  if (options && base === options.base) {
+    return { choices: options.choices, endpoint: options.choices.includes(model.trim()) ? options.responses : options.chat };
+  }
+  return { choices: [], endpoint: address === engine.baseUrl ? engine.endpoint : null };
 }
 
 /** R12: a key made at the provider's site belongs to that provider, never a custom gateway. */
@@ -218,6 +230,8 @@ export function engineName(id: string): string {
       return S.summaryEngineOllama();
     case "lmstudio":
       return S.summaryEngineLmstudio();
+    case "responses":
+      return S.summaryEngineResponses();
     case "custom":
       return S.summaryEngineCustom();
     default:

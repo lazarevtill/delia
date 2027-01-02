@@ -56,6 +56,7 @@ import Testing
         let use = S.summaryUseModel("gpt-6-luna")
         try await waitUntil { shows(window, use) && field(window, S.summaryModelMac()) == "" }
         try await idle(runtime)
+        #expect(shows(window, S.summaryOpenaiOptions()) && shows(window, S.summaryOpenaiCost()))
         #expect(pressAccessibilityElement(window, label: use))
         try await waitUntil { field(window, S.summaryModelMac()) == "gpt-6-luna" }
         #expect(runtime.engines.chosen.model.isEmpty && engine.sent.isEmpty)
@@ -73,7 +74,7 @@ import Testing
         try await idle(runtime)
         #expect(button(window, S.summaryAdvancedMac()) == S.settingsCollapsedMac(), "VoiceOver hears that it is closed")
         #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
-        try await waitUntil { shows(window, S.summaryEndpoint("https://api.openai.com/v1/chat/completions")) }
+        try await waitUntil { shows(window, S.summaryEndpoint("https://api.openai.com/v1/responses")) }
         #expect(button(window, S.summaryAdvancedMac()) == S.settingsExpandedMac())
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gateway.example.com/v1"))
         try await waitUntil { shows(window, S.summaryEndpoint("https://gateway.example.com/v1/chat/completions")) }

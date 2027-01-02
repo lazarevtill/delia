@@ -2632,6 +2632,18 @@ export const S = {
     const es = "Ninguno";
     return pick(en, ru, es);
   },
+  summaryOpenaiOptions(): string {
+    const en = "OpenAI choices";
+    const ru = "Варианты OpenAI";
+    const es = "Opciones de OpenAI";
+    return pick(en, ru, es);
+  },
+  summaryOpenaiCost(): string {
+    const en = "Luna costs the least, while Astra handles harder tasks at a higher price.";
+    const ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.";
+    const es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.";
+    return pick(en, ru, es);
+  },
   summaryUseModel(a0: string): string {
     const en = "Use {0}";
     const ru = "Использовать {0}";
@@ -2693,9 +2705,15 @@ export const S = {
     return pick(en, ru, es);
   },
   summaryEngineCustom(): string {
-    const en = "Another OpenAI-compatible server";
-    const ru = "Другой сервер, совместимый с OpenAI";
-    const es = "Otro servidor compatible con OpenAI";
+    const en = "Chat Completions server";
+    const ru = "Сервер Chat Completions";
+    const es = "Servidor de Chat Completions";
+    return pick(en, ru, es);
+  },
+  summaryEngineResponses(): string {
+    const en = "Responses API server";
+    const ru = "Сервер Responses API";
+    const es = "Servidor de Responses API";
     return pick(en, ru, es);
   },
   summaryBaseUrl(): string {

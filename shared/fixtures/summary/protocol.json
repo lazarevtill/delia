@@ -161,6 +161,31 @@
           ]
         }
       }
+    },
+    {
+      "name": "openai-responses-without-stored-state",
+      "rules": [
+        "R5"
+      ],
+      "protocol": "responses",
+      "base": "https://api.openai.com/v1",
+      "model": "gpt-6-luna",
+      "key": null,
+      "system": "Write meeting notes.",
+      "user": "Transcript:\nMe (0:00): Ship Friday.",
+      "openaiPath": "/responses",
+      "expected": {
+        "url": "https://api.openai.com/v1/responses",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "gpt-6-luna",
+          "instructions": "Write meeting notes.",
+          "input": "Transcript:\nMe (0:00): Ship Friday.",
+          "store": false
+        }
+      }
     }
   ],
   "responses": [
@@ -647,6 +672,453 @@
       ],
       "expected": {
         "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-only-final-answer",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "reasoning",
+            "summary": []
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Preparing a draft"
+              }
+            ],
+            "phase": "commentary"
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": " ## Notes\n"
+              },
+              {
+                "type": "output_text",
+                "text": "Ship Friday.\n"
+              }
+            ],
+            "phase": "final_answer"
+          }
+        ],
+        "error": null,
+        "incomplete_details": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "## Notes\nShip Friday."
+      }
+    },
+    {
+      "name": "responses-plain-messages",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": " Решение"
+              }
+            ]
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "В пятницу. "
+              }
+            ],
+            "phase": null
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "Решение\nВ пятницу."
+      }
+    },
+    {
+      "name": "responses-refusal-after-text",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "A partial answer"
+              },
+              {
+                "type": "refusal",
+                "refusal": "Unable to continue"
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "refused",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-truncated",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "incomplete",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              }
+            ]
+          }
+        ],
+        "incomplete_details": {
+          "reason": "max_output_tokens"
+        }
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-filtered",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "incomplete",
+        "output": [],
+        "incomplete_details": {
+          "reason": "content_filter"
+        }
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "refused",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-failed",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "failed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              }
+            ]
+          }
+        ],
+        "error": {
+          "message": "Try again"
+        }
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "server",
+        "detail": "Try again"
+      }
+    },
+    {
+      "name": "responses-unfinished-message",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "incomplete",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-in-progress",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "in_progress",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-commentary-only",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Still working"
+              }
+            ],
+            "phase": "commentary"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "empty",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-only-whitespace",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "  \n "
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "empty",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-missing-output",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output_text": "SDK shortcut"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-malformed-text",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              },
+              {
+                "type": "output_text"
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-unknown-phase",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial"
+              }
+            ],
+            "phase": "unrecognized"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-wrong-role",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "system",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Private instructions"
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
         "detail": null
       }
     }

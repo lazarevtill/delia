@@ -3086,6 +3086,20 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_openai_options() -> String {
+        let en = "OpenAI choices";
+        let ru = "Варианты OpenAI";
+        let es = "Opciones de OpenAI";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_openai_cost() -> String {
+        let en = "Luna costs the least, while Astra handles harder tasks at a higher price.";
+        let ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.";
+        let es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_use_model(a0: &str) -> String {
         let en = "Use {0}";
         let ru = "Использовать {0}";
@@ -3157,9 +3171,16 @@ pub mod s {
     }
 
     pub fn summary_engine_custom() -> String {
-        let en = "Another OpenAI-compatible server";
-        let ru = "Другой сервер, совместимый с OpenAI";
-        let es = "Otro servidor compatible con OpenAI";
+        let en = "Chat Completions server";
+        let ru = "Сервер Chat Completions";
+        let es = "Servidor de Chat Completions";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_engine_responses() -> String {
+        let en = "Responses API server";
+        let ru = "Сервер Responses API";
+        let es = "Servidor de Responses API";
         pick(en, ru, es).to_string()
     }
 

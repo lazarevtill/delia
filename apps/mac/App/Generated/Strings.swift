@@ -3007,6 +3007,20 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryOpenaiOptions() -> String {
+        let en = "OpenAI choices"
+        let ru = "Варианты OpenAI"
+        let es = "Opciones de OpenAI"
+        return pick(en, ru, es)
+    }
+
+    static func summaryOpenaiCost() -> String {
+        let en = "Luna costs the least, while Astra handles harder tasks at a higher price."
+        let ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже."
+        let es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor."
+        return pick(en, ru, es)
+    }
+
     static func summaryUseModel(_ a0: String) -> String {
         let en = "Use {0}"
         let ru = "Использовать {0}"
@@ -3063,17 +3077,24 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryEngineCustom() -> String {
+        let en = "Chat Completions server"
+        let ru = "Сервер Chat Completions"
+        let es = "Servidor de Chat Completions"
+        return pick(en, ru, es)
+    }
+
+    static func summaryEngineResponses() -> String {
+        let en = "Responses API server"
+        let ru = "Сервер Responses API"
+        let es = "Servidor de Responses API"
+        return pick(en, ru, es)
+    }
+
     static func summaryEngineSectionOwnMac() -> String {
         let en = "Your own AI server"
         let ru = "Свой сервер ИИ"
         let es = "Tu propio servidor de IA"
-        return pick(en, ru, es)
-    }
-
-    static func summaryEngineCustomMac() -> String {
-        let en = "Another server"
-        let ru = "Другой сервер"
-        let es = "Otro servidor"
         return pick(en, ru, es)
     }
 

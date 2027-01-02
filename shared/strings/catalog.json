@@ -5015,6 +5015,24 @@
         "windows"
       ]
     },
+    "summary.openai-options": {
+      "en": "OpenAI choices",
+      "ru": "Варианты OpenAI",
+      "es": "Opciones de OpenAI",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.openai-cost": {
+      "en": "Luna costs the least, while Astra handles harder tasks at a higher price.",
+      "ru": "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.",
+      "es": "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "summary.use-model": {
       "en": "Use {0}",
       "ru": "Использовать {0}",
@@ -5111,25 +5129,27 @@
       ]
     },
     "summary.engine.custom": {
-      "en": "Another OpenAI-compatible server",
-      "ru": "Другой сервер, совместимый с OpenAI",
-      "es": "Otro servidor compatible con OpenAI",
+      "en": "Chat Completions server",
+      "ru": "Сервер Chat Completions",
+      "es": "Servidor de Chat Completions",
       "platforms": [
-        "windows"
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.engine.responses": {
+      "en": "Responses API server",
+      "ru": "Сервер Responses API",
+      "es": "Servidor de Responses API",
+      "platforms": [
+        "windows",
+        "mac"
       ]
     },
     "summary.engine.section-own-mac": {
       "en": "Your own AI server",
       "ru": "Свой сервер ИИ",
       "es": "Tu propio servidor de IA",
-      "platforms": [
-        "mac"
-      ]
-    },
-    "summary.engine.custom-mac": {
-      "en": "Another server",
-      "ru": "Другой сервер",
-      "es": "Otro servidor",
       "platforms": [
         "mac"
       ]

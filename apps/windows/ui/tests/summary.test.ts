@@ -8,6 +8,8 @@ import {
   displayedKey,
   readKeyStatus,
   offersKeyPage,
+  engineName,
+  modelPreview,
   saveEngineFields,
   keepsFields,
   latestRead,
@@ -21,6 +23,34 @@ import {
 } from "../src/lib/summary.ts";
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 import { each, S } from "../src/lib/strings.ts";
+
+// spec: summary R5 R12. The two compatible server choices have distinct names in each language.
+test("local gateways can choose Responses without changing Chat Completions", () => {
+  each(() => {
+    assert.ok(engineName("responses").includes("Responses"));
+    assert.ok(engineName("custom").includes("Chat Completions"));
+    assert.notEqual(engineName("responses"), engineName("custom"));
+  });
+});
+
+// spec: summary R5 R12 R16. A draft model changes the preview before Save, without changing the saved engine.
+test("the direct OpenAI address offers current choices and previews their actual protocol", () => {
+  const base = "https://api.example.com/v1";
+  const choices = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"];
+  const responses = base + "/responses", chat = base + "/chat/completions";
+  const original = { ...engine("openai", base, false), model: "old", endpoint: chat, responseOptions: { base, choices, responses, chat } };
+  for (const choice of choices) {
+    assert.deepEqual(modelPreview(original, " " + base + "/ ", choice), { choices, endpoint: responses });
+  }
+  assert.deepEqual(modelPreview(original, base, "old"), { choices, endpoint: chat });
+  for (const other of [base + "/proxy", "https://gateway.example.com/v1", "", "http://api.example.com/v1"]) {
+    assert.deepEqual(modelPreview(original, other, choices[0]), { choices: [], endpoint: null });
+  }
+  const gateway = { ...original, baseUrl: "https://gateway.example.com/v1", endpoint: "https://gateway.example.com/v1/chat/completions" };
+  assert.deepEqual(modelPreview(gateway, gateway.baseUrl, choices[0]), { choices: [], endpoint: gateway.endpoint });
+  assert.equal(original.model, "old");
+  assert.equal(original.endpoint, chat);
+});
 
 // spec: summary R9 R12. An unavailable store must not suggest the user has no saved key.
 test("the key status distinguishes a pending read, unavailable, saved for this host and missing", () => {

@@ -28,6 +28,7 @@
     keepsFields,
     latestRead,
     offersKeyPage,
+    modelPreview,
     saveEngineFields,
   } from "../lib/summary.ts";
 
@@ -260,6 +261,7 @@
       {/if}
     {/if}
     {@const provider = offersKeyPage(engine, baseUrl)}
+    {@const preview = modelPreview(engine, baseUrl, model)}
     {@const canSave = !busy && (hasKeyDraft || baseUrl !== engine.baseUrl || model !== engine.model)}
     {@const keyStatus = displayedKey(engine, baseUrl)}
     {#if !engine.onThisPc}
@@ -276,14 +278,34 @@
           {S.summaryModel()}
           <input type="text" bind:this={modelField} bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
         </label>
-        {#if provider && engine.suggestedModel && !model.trim()}
+        {#if preview.choices.length}
+          <div class="field">
+            <select
+              aria-label={S.summaryOpenaiOptions()}
+              aria-describedby="summary-model-cost"
+              onkeydown={openOnKey}
+              disabled={busy}
+              onchange={(event) => {
+                useModel(event.currentTarget.value);
+                event.currentTarget.value = "";
+              }}
+            >
+              <option value="" disabled selected>{S.summaryOpenaiOptions()}</option>
+              {#each preview.choices as choice (choice)}
+                <option value={choice}>{choice}</option>
+              {/each}
+            </select>
+            <p class="detail" id="summary-model-cost">{S.summaryOpenaiCost()}</p>
+          </div>
+        {/if}
+        {#if provider && engine.suggestedModel && !model.trim() && (!engine.responseOptions || preview.choices.length)}
           {@const suggested = engine.suggestedModel}
           <button type="button" disabled={busy} onclick={() => useModel(suggested)}>
             {S.summaryUseModel(suggested)}
           </button>
         {/if}
-        {#if engine.endpoint && baseUrl === engine.baseUrl}
-          <p class="detail">{S.summaryEndpoint(engine.endpoint)}</p>
+        {#if preview.endpoint}
+          <p class="detail">{S.summaryEndpoint(preview.endpoint)}</p>
         {/if}
       </details>
       {#if !fields && baseUrl !== engine.baseUrl}

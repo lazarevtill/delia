@@ -191,7 +191,10 @@ private func replay(_ f: RequestFixture) throws {
         if let anthropic = c["anthropic"] {
             config.anthropic = try JSONDecoder().decode(SummaryConfig.Anthropic.self, from: JSONSerialization.data(withJSONObject: anthropic))
         }
-        if let path = c["openaiPath"] as? String { config.openai.path = path }
+        if let path = c["openaiPath"] as? String {
+            if c["protocol"] as? String == "responses" { config.openai.responsesPath = path }
+            else { config.openai.path = path }
+        }
         let engine = try #require((c["protocol"] as? String).flatMap(EngineProtocol.init))
         let wire = wireRequest(EngineRequest(system: try #require(c["system"] as? String), user: try #require(c["user"] as? String)),
                                engine: engine, base: try #require(c["base"] as? String), model: try #require(c["model"] as? String),
@@ -202,6 +205,27 @@ private func replay(_ f: RequestFixture) throws {
         let body = try #require(JSONSerialization.jsonObject(with: wire.body) as? NSDictionary)
         #expect(body == expected["body"] as? NSDictionary, "\(name)")
     }
+}
+
+// spec: summary R5 R12
+@Test func responsesStayWithTheProviderAndModelsThatSupportThem() throws {
+    let config = try shippedConfig()
+    let openai = try #require(config.presets.first { $0.id == "openai" })
+    let explicit = try #require(config.presets.first { $0.id == "responses" })
+    #expect(explicit.baseUrl.isEmpty && explicit.model.isEmpty && explicit.key == "optional")
+    #expect(explicit.wireProtocol(base: "http://127.0.0.1:11434/v1", model: "local") == .responses)
+    let models = try #require(openai.responseModels)
+    #expect(config.openai.responsesPath == "/responses")
+    #expect(models.first == openai.firstModel && models.contains("gpt-6.3-astra"))
+    for model in models {
+        #expect(openai.wireProtocol(base: openai.baseUrl, model: model) == .responses)
+        #expect(openai.wireProtocol(base: "https://gateway.example.com/v1", model: model) == .openai)
+        #expect(openai.wireProtocol(base: openai.baseUrl + "/other", model: model) == .openai)
+        for preset in config.presets where preset.id != openai.id {
+            #expect(preset.wireProtocol(base: openai.baseUrl, model: model) == preset.protocol)
+        }
+    }
+    #expect(openai.wireProtocol(base: openai.baseUrl, model: "gpt-3.5-turbo") == .openai)
 }
 
 // spec: summary R6
@@ -272,7 +296,7 @@ private func replay(_ f: RequestFixture) throws {
 // spec: summary R2 R12 R23 R24 R27
 @Test func theShippedConfigReadsWhole() throws {
     let config = try shippedConfig()
-    #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom"])
+    #expect(config.presets.map(\.id) == ["anthropic", "openai", "litellm", "llamacpp", "ollama", "lmstudio", "custom", "responses"])
     #expect(config.prompt.templates.map(\.id) == ["general", "one-on-one", "standup"] && config.prompt.followUps.map(\.id) == ["actions", "email"])
     #expect(config.prompt.speakers?.id == "speakers" && config.prompt.speakers?.instructions.contains("None") == true && config.speakerNameMaxChars == 60)
     #expect(config.customTemplates == TemplateLimits(maxTemplates: 50, maxNameChars: 60, maxInstructionsChars: 8000))

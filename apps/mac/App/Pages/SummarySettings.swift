@@ -163,6 +163,20 @@ struct SummariesSection: View {
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
                 TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { drafts.typed = (engine.id, fields(engine).base, $0) }))
                     .textFieldStyle(.roundedBorder).focused($editingModel).accessibilityIdentifier("external.model")
+                let choices = engines.modelChoices(for: preview)
+                if !choices.isEmpty {
+                    Menu(S.summaryOpenaiOptions()) {
+                        ForEach(choices, id: \.self) { model in
+                            Button(model) {
+                                drafts.typed = (engine.id, shown.base, model)
+                                editingModel = true
+                            }
+                        }
+                    }
+                    .accessibilityHint(S.summaryOpenaiCost())
+                    Text(S.summaryOpenaiCost()).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if whiteSpaceTrimmed(shown.model).isEmpty, let model = engines.suggestedModel(for: preview) {
                     Button(S.summaryUseModel(model)) {
                         drafts.typed = (engine.id, shown.base, model)
