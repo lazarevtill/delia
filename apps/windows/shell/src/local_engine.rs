@@ -990,7 +990,8 @@ pub(crate) mod tests {
         assert_eq!(arguments(&program, 51234, 16, false), shipped);
         // On the processor: no layers on the graphics chip, and no device for them.
         let mut processor: Vec<String> = shipped.map(String::from).to_vec();
-        processor[20] = "0".into();
+        let layers = shipped.iter().position(|arg| *arg == "-ngl").unwrap() + 1;
+        processor[layers] = "0".into();
         processor.extend(["--device".to_string(), "none".to_string()]);
         assert_eq!(arguments(&program, 51234, 16, true), processor);
         let command = command(&program, &arguments(&program, 51234, 16, false), "k3y");
