@@ -40,34 +40,33 @@ test("Copilot Global uses the CLI's three-tool filter and keeps an existing serv
   });
 });
 
-// spec: mcp R1. Ask real Windows shells to pass the copied arguments to a local stand-in, never a real client.
-if (process.platform === "win32") {
-  test("PowerShell and cmd preserve Copilot's tool list, separator and quoted helper path", () => {
-    const setup = desktop.texts.find((client) => client.id === "copilot")!;
-    const template = mcp.setup.clients.find((client) => client.id === "copilot")!.copy;
-    assert.equal(template.replace("{0}", desktop.helper), setup.copy);
-    assert.match(setup.copy, /^copilot mcp add --tools list_calls,search_calls,read_call delia -- "[A-Za-z0-9:.\\ ]+"$/);
-    const cwd = mkdtempSync(join(tmpdir(), "Delia command "));
-    try {
-      writeFileSync(join(cwd, "args.cjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
-      writeFileSync(join(cwd, "probe.cmd"), '@echo off\r\n@"%DELIA_TEST_NODE%" args.cjs %*\r\n');
-      const env = { ...process.env, DELIA_TEST_NODE: process.execPath };
-      for (const invocation of [".\\probe.cmd", "node args.cjs"]) {
-        const command = setup.copy.replace(/^copilot/, invocation);
-        for (const [file, flags] of [
-          ["cmd.exe", ["/d", "/c"]],
-          ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"]],
-        ] as const) {
-          const run = spawnSync(file, [...flags, command], { cwd, env, windowsVerbatimArguments: file === "cmd.exe", encoding: "utf8" });
-          assert.equal(run.status, 0, file + " " + run.stderr);
-          assert.deepEqual(JSON.parse(run.stdout), setup.arguments, file + " " + invocation);
-        }
+// spec: mcp R1. Check the command on every platform. On Windows, pass it to a local stand-in through both shells.
+test("the Copilot command preserves the tool list, separator and quoted helper path for PowerShell and cmd", () => {
+  const setup = desktop.texts.find((client) => client.id === "copilot")!;
+  const template = mcp.setup.clients.find((client) => client.id === "copilot")!.copy;
+  assert.equal(template.replace("{0}", desktop.helper), setup.copy);
+  assert.match(setup.copy, /^copilot mcp add --tools list_calls,search_calls,read_call delia -- "[A-Za-z0-9:.\\ -]+"$/);
+  if (process.platform !== "win32") return;
+  const cwd = mkdtempSync(join(tmpdir(), "Delia command "));
+  try {
+    writeFileSync(join(cwd, "args.cjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
+    writeFileSync(join(cwd, "probe.cmd"), '@echo off\r\n@"%DELIA_TEST_NODE%" args.cjs %*\r\n');
+    const env = { ...process.env, DELIA_TEST_NODE: process.execPath };
+    for (const invocation of [".\\probe.cmd", "node args.cjs"]) {
+      const command = setup.copy.replace(/^copilot/, invocation);
+      for (const [file, flags] of [
+        ["cmd.exe", ["/d", "/c"]],
+        ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"]],
+      ] as const) {
+        const run = spawnSync(file, [...flags, command], { cwd, env, windowsVerbatimArguments: file === "cmd.exe", encoding: "utf8" });
+        assert.equal(run.status, 0, file + " " + run.stderr);
+        assert.deepEqual(JSON.parse(run.stdout), setup.arguments, file + " " + invocation);
       }
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
     }
-  });
-}
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 // spec: mcp R1
 test("the older editor profile action is distinct from portable Copilot setup", () => {
