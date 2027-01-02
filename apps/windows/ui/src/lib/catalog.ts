@@ -1974,9 +1974,9 @@ function _mcpCheckConnection(a0: string): string {
 }
 export { _mcpCheckConnection as mcpCheckConnection };
 function _mcpCheckClaude(a0: string): string {
-  const en = "Start {0} in a folder you already trust. In a new chat, type /mcp and look for Delia.";
-  const ru = "Запустите {0} в папке, которой вы уже доверяете. В новом чате введите /mcp и найдите Delia в списке.";
-  const es = "Abre {0} en una carpeta de confianza. En un chat nuevo, escribe /mcp y busca Delia en la lista.";
+  const en = "Start {0} in a folder you already trust, then type /mcp in a new chat to find Delia.";
+  const ru = "Запустите {0} в папке, которой вы уже доверяете, и введите /mcp в новом чате, чтобы найти Delia.";
+  const es = "Abre {0} en una carpeta de confianza y escribe /mcp en un chat nuevo para buscar Delia.";
   return fill(pick(en, ru, es), [a0]);
 }
 export { _mcpCheckClaude as mcpCheckClaude };
