@@ -188,6 +188,23 @@ private actor FakeBenchEngine: SpeechEngine {
     #expect(throws: BenchError.self) { try BenchArguments(reference + ["--hypotheses", "/h", "--variant", "v3"]) }
 }
 
+// spec: speech R1
+@Test func referencePinsMustBeSingleMatchingStableVersions() throws {
+    let f = try Fixture(); defer { f.remove() }
+    let config = f.root.appending(path: "speech.json")
+    let file = f.root.appending(path: "gigaam-reference-requirements.txt")
+    let package = "sherpa-onnx==1.2.3 --hash=sha256:00"
+    let core = "sherpa-onnx-core==1.2.3 --hash=sha256:00"
+    try "# pins\n\(core)\n\(package)\n".write(to: file, atomically: true, encoding: .utf8)
+    #expect(try referenceWheelVersion(configURL: config) == "1.2.3")
+    for lines in [[package], [core], [package, core, core], [package, core, "sherpa-onnx== 2.0.0"],
+                  [package, "sherpa-onnx-core==1.2.4"], ["sherpa-onnx== 1.2.3", core],
+                  ["sherpa-onnx==1.2.3rc1", core], ["sherpa-onnx==", core]] {
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        #expect(throws: BenchError.self) { try referenceWheelVersion(configURL: config) }
+    }
+}
+
 @Test func exportedReferenceChunksUseTheGigaamPlanAndRetainTheLastPartialChunk() throws {
     let f = try Fixture(); defer { f.remove() }
     let pcm = [Int16](repeating: 321, count: 400001)
@@ -210,9 +227,10 @@ private actor FakeBenchEngine: SpeechEngine {
         #expect(try fileSHA256(URL(filePath: chunk.wav)) == chunk.sha256)
     }
     #expect(jobs.items[0].chunks.last!.samples < config.chunkPlan(.gigaam).maxSamples)
+    let version = try referenceWheelVersion(configURL: configURL)
     let hypotheses: [String: Any] = ["jobs": jobsURL.path, "jobsSha256": try fileSHA256(jobsURL),
         "manifestSha256": jobs.manifestSha256, "inputHashes": jobs.inputHashes, "speechConfigSha256": jobs.speechConfigSha256,
-        "testedSHA": jobs.testedSHA, "modelSet": "gigaam-v3-e2e-rnnt", "wheelVersion": "1.13.8",
+        "testedSHA": jobs.testedSHA, "modelSet": "gigaam-v3-e2e-rnnt", "wheelVersion": version, "coreWheelVersion": version,
         "items": jobs.items.map { item in
             ["id": item.id, "text": item.chunks.map { $0.sequence == 0 ? "еж" : "" }.joined(separator: " "), "chunks": item.chunks.map { chunk in
                 ["sequence": chunk.sequence, "offset": chunk.offset, "samples": chunk.samples,
@@ -225,7 +243,7 @@ private actor FakeBenchEngine: SpeechEngine {
         return try scoreHypotheses(set, hypothesesURL: path, configURL: configURL)
     }
     #expect(try score(hypotheses).items.count == 2)
-    for key in ["jobsSha256", "manifestSha256", "speechConfigSha256", "testedSHA"] {
+    for key in ["jobsSha256", "manifestSha256", "speechConfigSha256", "testedSHA", "wheelVersion", "coreWheelVersion"] {
         var bad = hypotheses; bad[key] = "wrong"
         #expect(throws: (any Error).self) { try score(bad) }
     }

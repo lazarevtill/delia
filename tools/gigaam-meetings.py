@@ -81,7 +81,7 @@ def atomic_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
-def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_version=None, processors=None):
+def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_version=None, core_version=None, processors=None):
     jobs_path, models, output = map(absolute, (jobs_path, models, output))
     if output.exists() or output.is_symlink():
         raise FileExistsError("output already exists")
@@ -133,14 +133,22 @@ def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_
         if path.stat().st_size != row["size"]:
             raise ValueError("model size mismatch")
         model_hashes[name] = row["sha256"]
-    if wheel_version is None:
-        wheel_version = importlib.metadata.version("sherpa-onnx")
     requirements = (checkout / "shared/config/gigaam-reference-requirements.txt").read_text(encoding="utf-8")
-    pins = re.findall(r"^sherpa-onnx==(\S+)", requirements, re.MULTILINE)
-    if len(pins) != 1:
-        raise ValueError("the reference requirements pin no single sherpa-onnx")
-    if wheel_version != pins[0]:
-        raise ValueError(f"the reference requires sherpa-onnx=={pins[0]}")
+
+    def verify_version(package, installed):
+        pins = re.findall(rf"^{re.escape(package)}==(\S*)", requirements, re.MULTILINE)
+        if len(pins) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pins[0]):
+            raise ValueError(f"the reference requirements pin no single {package}")
+        if installed is None:
+            installed = importlib.metadata.version(package)
+        if installed != pins[0]:
+            raise ValueError(f"the reference requires {package}=={pins[0]}")
+        return installed
+
+    wheel_version = verify_version("sherpa-onnx", wheel_version)
+    core_version = verify_version("sherpa-onnx-core", core_version)
+    if core_version != wheel_version:
+        raise ValueError("sherpa-onnx-core must match the reference wheel")
     if recognizer_factory is None:
         import sherpa_onnx
         recognizer_factory = sherpa_onnx.OfflineRecognizer.from_transducer
@@ -165,7 +173,8 @@ def run(jobs_path, models, model_set, output, *, recognizer_factory=None, wheel_
         items.append({"id": item["id"], "text": " ".join(c["text"] for c in chunks), "chunks": chunks})
     result = {k: jobs[k] for k in ("testedSHA", "manifestSha256", "speechConfigSha256", "inputHashes")}
     result.update(jobs=str(jobs_path), jobsSha256=jobs_hash, modelSet=model_set, wheelVersion=wheel_version,
-                  pythonVersion=sys.version, modelManifest=str(manifest), modelManifestSha256=sha256(manifest),
+                  coreWheelVersion=core_version, pythonVersion=sys.version,
+                  modelManifest=str(manifest), modelManifestSha256=sha256(manifest),
                   modelHashes=model_hashes, items=items)
     atomic_json(output, result)
     return result

@@ -117,12 +117,12 @@ Apple's on-device model and macOS Calendar in `apps/mac/App` use only the instal
 
 ## GigaAM reference environment
 
-The isolated Python environment uses [sherpa-onnx 1.13.8](https://pypi.org/project/sherpa-onnx/1.13.8/) and its only declared dependency, [sherpa-onnx-core 1.13.8](https://pypi.org/project/sherpa-onnx-core/1.13.8/). Their macOS arm64 wheels were uploaded on 2026-09-10 at 15:19:02 UTC (CPython 3.14) and 14:20:49 UTC (core). PyPI release metadata and downloaded hashes were checked on 2026-11-05: these are the newest stable wheels at least 14 days old. The 2.0.0 and 2.0.1 arm64 wheels were uploaded on October 23 and 27; they are eligible since 2026-11-09 but are not adopted here: the environment only produces the Russian reference hypotheses, which 1.13.8 reproduced exactly, and nothing ties it to the Mac diarizer's library. FluidAudio 0.18.2 has a separate owner-authorized age exception; the standing high/critical security exception is described above.
+The reference decoder uses [sherpa-onnx 2.0.4](https://pypi.org/project/sherpa-onnx/2.0.4/) and [sherpa-onnx-core 2.0.4](https://pypi.org/project/sherpa-onnx-core/2.0.4/). PyPI published the macOS arm64 wheels on 2026-12-09. Release metadata, both SHA-256 hashes, a local install with hash checking, dependency resolution and the import were checked on 2027-01-02 with CPython 3.14.10. The decoder and Swift scorer read both pins from `shared/config/gigaam-reference-requirements.txt` and require matching stable versions.
 
 | Name | Pinned version | Why | Checked |
 |---|---|---|---|
-| sherpa-onnx, reference wheel | 1.13.8 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.14, macOS 11+ arm64 wheel; import verified on Python 3.14 / arm64. | 2026-11-05 |
-| sherpa-onnx-core, reference wheel | 1.13.8 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2026-11-05 |
+| sherpa-onnx, reference wheel | 2.0.4 | `tools/gigaam-meetings.py` decodes Delia's exported GigaAM chunks using `OfflineRecognizer.from_transducer`, `nemo_transducer`, CPU and greedy search. CPython 3.14, macOS 11+ arm64 wheel; import verified on Python 3.14 / arm64. | 2027-01-02 |
+| sherpa-onnx-core, reference wheel | 2.0.4 | Native runtime required by that wheel; Python 3, macOS 11+ arm64 wheel. Neither wheel is linked to the Mac app or its Swift packages. | 2027-01-02 |
 
 The complete dependency closure is locked with wheel SHA-256 values in `shared/config/gigaam-reference-requirements.txt`. The [hardware recipe](../development/hardware-tests.md) uses `--only-binary=:all: --require-hashes`; no source build or unconstrained dependency resolution is permitted. Python's standard library reads PCM16, so NumPy is not needed by this runner.
 

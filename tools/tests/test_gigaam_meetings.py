@@ -77,14 +77,35 @@ class GigaamMeetings(unittest.TestCase):
         self.jobs_path.write_text(json.dumps(self.jobs))
         fake = fake or FakeRecognizer()
         runner.run(self.jobs_path, self.models, "gigaam-v3-e2e-rnnt", self.output,
-                   recognizer_factory=lambda **kw: (fake.kwargs.update(kw) or fake), wheel_version="1.13.8", processors=2)
+                   recognizer_factory=lambda **kw: (fake.kwargs.update(kw) or fake),
+                   wheel_version="1.13.8", core_version="1.13.8", processors=2)
         return fake, json.loads(self.output.read_text())
 
+    # spec: speech R1
     def test_the_wheel_must_be_the_version_the_requirements_pin(self):
         self.requirements.write_text("sherpa-onnx==2.0.1 --hash=sha256:00\n")
         with self.assertRaisesRegex(ValueError, "sherpa-onnx==2.0.1"):
             self.run_jobs()
         self.assertFalse(self.output.exists())
+
+    # spec: speech R1
+    def test_a_different_native_core_is_not_the_pinned_reference(self):
+        self.requirements.write_text("sherpa-onnx==1.13.8 --hash=sha256:00\nsherpa-onnx-core==2.0.4 --hash=sha256:00\n")
+        with self.assertRaisesRegex(ValueError, "sherpa-onnx-core"):
+            self.run_jobs()
+        self.assertFalse(self.output.exists())
+
+    # spec: speech R1
+    def test_reject_ambiguous_or_malformed_pins_before_decoding(self):
+        pins = self.requirements.read_text()
+        for bad in (pins + "sherpa-onnx== 2.0.0\n", pins + "sherpa-onnx-core==\n",
+                    pins.replace("==1.", "== 1."), pins.replace("1.13.8", "1.13.8rc1")):
+            with self.subTest(pins=bad):
+                self.output.unlink(missing_ok=True)
+                self.requirements.write_text(bad)
+                with self.assertRaisesRegex(ValueError, "single sherpa-onnx"):
+                    self.run_jobs()
+                self.assertFalse(self.output.exists())
 
     # spec: speech R1 R2 R3 R4
     def test_chunk_order_padding_new_streams_silence_and_provenance(self):
@@ -103,6 +124,7 @@ class GigaamMeetings(unittest.TestCase):
         self.assertEqual(result["testedSHA"], self.jobs["testedSHA"])
         self.assertEqual(result["jobsSha256"], sha(self.jobs_path))
         self.assertEqual(result["wheelVersion"], "1.13.8")
+        self.assertEqual(result["coreWheelVersion"], "1.13.8")
         self.assertEqual([c["samples"] for c in result["items"][0]["chunks"]], [3, 1])
 
     # spec: speech R6

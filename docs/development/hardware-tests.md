@@ -407,7 +407,7 @@ All raw paths must be absolute before URLs are constructed. Meeting mode omits t
 
 Parakeet loads and warms once. Every item runs in manifest order through the reader-based Delia transcriber with the engine's own chunk plan; each read checks utility QoS and Swift priority. JSON retains manifest, WAV and text SHA-256 values. Each item records normalized reference words, word distance and WER. Manifest `words` remains metadata: the denominator comes from DeliaCore's `normalizedWords`. Each language's WER is its sum of errors divided by its sum of normalized reference words. `threeLanguageMean` is the equal-weight arithmetic mean of English, Spanish and Russian WER; German and French are reported when present but never change that mean. `wordWeightedWER` pools all reference words. WERs in JSON are fractions; multiply by 100 for displayed percentages and percentage-point comparisons. Never average the 57 item percentages to select a variant.
 
-The GigaAM export uses `config.chunkPlan(.gigaam)` and `planChunks(total:plan:read:)` on Russian items. It writes each non-silent chunk as unpadded PCM16 next to the jobs JSON in `<jobs stem>.chunks/`; jobs retain sequence, offset, real sample count, configured minimum decode samples, chunk hashes, source input hashes and speech-config hash. A silent item has an empty chunk list. `tools/gigaam-meetings.py` verifies those hashes and model pins before loading, pads only to the exported minimum, uses a fresh stream for every chunk, and joins the chunk texts in order. The worker count comes from shared speech config and is capped by logical processors. A failed validation or decode exits nonzero with no hypotheses artifact. The runner retains every chunk, including the last partial one, plus the wheel version, model set and tested SHA; it never scores. Swift rejects missing, duplicate, extra or failed hypotheses and mismatched jobs/input/config/chunk hashes before scoring with DeliaCore.
+The GigaAM export uses `config.chunkPlan(.gigaam)` and `planChunks(total:plan:read:)` on Russian items. It writes each non-silent chunk as unpadded PCM16 next to the jobs JSON in `<jobs stem>.chunks/`; jobs retain sequence, offset, real sample count, configured minimum decode samples, chunk hashes, source input hashes and speech-config hash. A silent item has an empty chunk list. `tools/gigaam-meetings.py` verifies those hashes and model pins before loading, pads only to the exported minimum, uses a fresh stream for every chunk, and joins the chunk texts in order. The worker count comes from shared speech config and is capped by logical processors. A failed validation or decode exits nonzero with no hypotheses artifact. The runner retains every chunk, including the last partial one, plus both wheel versions, the model set and the tested SHA; it never scores. Swift rejects missing, duplicate, extra or failed hypotheses and mismatched jobs/input/config/chunk hashes before scoring with DeliaCore.
 
 The model `gigaam-v3-e2e-rnnt` uses the pin in `shared/config/gigaam-reference-models.json`, which no app downloads. The informational `gigaam-v3-rnnt` pin is separate in `_prive/gate/gigaam-rnnt-models.json`, created with the following recipe before its fetch. It never enters the app manifest or decides the Russian branch:
 
@@ -436,14 +436,9 @@ else:
 PY
 ```
 
-Use the committed lock `shared/config/gigaam-reference-requirements.txt` on CPython 3.14 / Apple Silicon. It pins the complete wheel dependency closure:
+Use the committed lock `shared/config/gigaam-reference-requirements.txt` on CPython 3.14 / Apple Silicon. It pins the complete dependency set with SHA-256 hashes. Before decoding, the runner checks the installed versions of both sherpa-onnx and sherpa-onnx-core. The Swift scorer checks their recorded versions against the same lock. Regenerate hypotheses when that lock changes.
 
-```text
-sherpa-onnx==1.13.8 --hash=sha256:7fa6ec595a8b4bba2b91e6f8e58647777050ac4eb9845f5a5026c20636c0e2be
-sherpa-onnx-core==1.13.8 --hash=sha256:9312bbd46c93e31cecd3abda9cc8e71881d86cc3da3c35c7445ab04025b9fc3e
-```
-
-The environment remains under `_prive/`; no activation or product sherpa build is needed. From the repository root:
+The following commands run from the repository root with a virtual environment under `_prive/`. They need no shell activation or product sherpa build.
 
 ```bash
 set -euo pipefail

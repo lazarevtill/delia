@@ -518,7 +518,29 @@ struct ReferenceHypotheses: Decodable {
     let testedSHA: String
     let modelSet: String
     let wheelVersion: String
+    let coreWheelVersion: String
     let items: [Item]
+}
+
+/// Read the same exact pins that the isolated reference decoder checks before loading a model.
+func referenceWheelVersion(configURL: URL) throws -> String {
+    let file = configURL.deletingLastPathComponent().appending(path: "gigaam-reference-requirements.txt")
+    let lines = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline)
+    func version(_ package: String) throws -> String {
+        let prefix = package + "=="
+        let pins = lines.filter { $0.hasPrefix(prefix) }
+        guard pins.count == 1,
+              let value = pins[0].dropFirst(prefix.count).split(
+                  maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isWhitespace
+              ).first,
+              value.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil else {
+            throw BenchError(description: "missing or invalid reference pin for \(package)")
+        }
+        return String(value)
+    }
+    let wheel = try version("sherpa-onnx")
+    guard try version("sherpa-onnx-core") == wheel else { throw BenchError(description: "reference wheel pins differ") }
+    return wheel
 }
 
 func scoreHypotheses(_ set: MeetingSet, hypothesesURL: URL, configURL: URL) throws -> MeetingScores {
@@ -526,7 +548,8 @@ func scoreHypotheses(_ set: MeetingSet, hypothesesURL: URL, configURL: URL) thro
     guard hypotheses.jobs.hasPrefix("/") else { throw BenchError(description: "jobs path must be absolute") }
     let jobsURL = URL(filePath: hypotheses.jobs)
     let jobs = try JSONDecoder().decode(ReferenceJobs.self, from: Data(contentsOf: jobsURL))
-    guard jobs.schema == 1, hypotheses.wheelVersion == "1.13.8",
+    guard jobs.schema == 1, hypotheses.wheelVersion == (try referenceWheelVersion(configURL: configURL)),
+        hypotheses.coreWheelVersion == hypotheses.wheelVersion,
         ["gigaam-v3-e2e-rnnt", "gigaam-v3-rnnt"].contains(hypotheses.modelSet),
         hypotheses.jobsSha256 == (try fileSHA256(jobsURL)), hypotheses.testedSHA == jobs.testedSHA,
         hypotheses.manifestSha256 == set.manifestSha256, jobs.manifestSha256 == set.manifestSha256,
@@ -645,6 +668,8 @@ func runMeetings(_ arguments: BenchArguments, config: SpeechConfig, modelsManife
         result["hypotheses"] = hypotheses; result["hypothesesSha256"] = try fileSHA256(url)
         let reference = try JSONDecoder().decode(ReferenceHypotheses.self, from: Data(contentsOf: url))
         result["modelSet"] = reference.modelSet; result["referenceTestedSHA"] = reference.testedSHA
+        result["wheelVersion"] = reference.wheelVersion
+        result["coreWheelVersion"] = reference.coreWheelVersion
         result["informational"] = reference.modelSet == "gigaam-v3-rnnt"
     } else {
         let start = now(), swapBefore = try swapUsed()
