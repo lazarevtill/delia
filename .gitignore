@@ -2,7 +2,6 @@ _prive/
 target/
 node_modules/
 dist/
-!apps/windows/vendor/deepmerge/dist/
 *.xcodeproj/
 .build/
 DerivedData/

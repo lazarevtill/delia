@@ -13,5 +13,6 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "include": ["ui/src/**/*.ts", "ui/src/**/*.svelte", "ui/tests/**/*.ts", "vite.config.ts"]
 }

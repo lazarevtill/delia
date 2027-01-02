@@ -488,7 +488,7 @@ Run these from `apps/windows/`. Node comes from `apps/windows/.nvmrc` and Rust f
 |---|---|
 | `node scripts/check-all.mjs` | Runs every check of the repository and the app, in CI's order, and stops at the first that fails, or when a crate passed no test ([Build](../operations/build.md)). Run it before every pull request: CI runs only the Linux checks on its own ([CI](../operations/ci.md)). |
 | `npm ci` | Installs the npm packages pinned in `apps/windows/package-lock.json`. |
-| `npm test` | Runs the files named in the `test` script of `apps/windows/package.json` with `node --test`: the front-end tests, the test of `scripts/test-counts.mjs` and the test of the vendored deepmerge patch, `scripts/deepmerge.test.mjs`. A test file not named there never runs. |
+| `npm test` | Runs the files named in the `test` script of `apps/windows/package.json` with `node --test`: the front-end tests, the test of `scripts/test-counts.mjs` and the plugin and lockfile tests in `scripts/svelte-plugin.test.mjs`. A test file not named there never runs. |
 | `npx svelte-check` | Type-checks the front end and its tests. |
 | `npm run build` | Builds the front end into `dist` in `apps/windows/`. |
 | `cargo test --workspace --locked` | Runs the Rust tests of every crate and the shell. |

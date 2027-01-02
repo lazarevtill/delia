@@ -14,9 +14,8 @@ Start with the [architecture](overview.md) for flow, then use this map to naviga
 | `apps/windows/ui` | Svelte pages, Record control, setup and note view helpers, URL state, typed event shapes and generated strings. Tests cover helpers and event shapes. [Windows](../platforms/windows.md), [Strings](../development/strings.md). |
 | `apps/windows/scripts/check-all.mjs` | Shared checks, npm install and tests, type checks, Rust formatting, linting, tests and debug build. [Build](../operations/build.md). |
 | `apps/windows/scripts/test-counts.mjs` | Parses Cargo test output and metadata to reject a workspace package with no passed test. `apps/windows/scripts/test-counts.test.mjs` tests the parser. |
-| `apps/windows/scripts/deepmerge.test.mjs` | Tests the local deepmerge patch, both bundles and its resolution by the Svelte plugin. [Dependencies](dependencies.md). |
+| `apps/windows/scripts/svelte-plugin.test.mjs` | Checks the installed Svelte plugin’s option merging and guards against reintroducing deepmerge. [Dependencies](dependencies.md). |
 | `apps/windows/scripts/ui-check.mjs` | WebView2 DevTools checks against a running test app. [Windows](../platforms/windows.md). |
-| `apps/windows/vendor/deepmerge` | Vendored npm source, bundles, types, license and provenance in [PATCH.md](../../apps/windows/vendor/deepmerge/PATCH.md). |
 | `apps/windows/vite.config.ts`, `apps/windows/tsconfig.json` | Vite serves port 5173 with a strict port, builds the UI into `dist`, and uses the Svelte plugin. TypeScript checks UI source and tests with strict types and no emitted JavaScript. |
 | `apps/windows/shell/tauri.conf.json`, `apps/windows/shell/capabilities/default.json` | Window and build settings, CSP, and the main window's permissions to listen and unlisten to events and to destroy itself after a close. App commands are registered in the shell. |
 | `apps/windows/Cargo.toml`, `apps/windows/.cargo/config.toml`, `apps/windows/package.json` | Workspace version and members, Windows x64 linker flags, npm scripts and pins. [Build](../operations/build.md). |
