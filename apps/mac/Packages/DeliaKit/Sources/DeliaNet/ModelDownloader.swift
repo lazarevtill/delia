@@ -91,6 +91,8 @@ public actor ModelDownloader {
     /// Verifies or fetches `row`, reporting the bytes of it on disk; a second call for the same row joins the first.
     /// Throws a `ModelDownloadError`, or `CancellationError` after `cancel`.
     public func install(_ row:DownloadRow, progress:@escaping @Sendable(Int) async->Void = {_ in}) async throws {
+        // A stop can reach this actor before its queued request. Do not start a fresh, uncancelled transfer.
+        try Task.checkCancellation()
         if let job=jobs[row.name] {try await job.value;return}
         let job=Task(priority:.utility) {
             do {try await self.download(row,progress:progress)}

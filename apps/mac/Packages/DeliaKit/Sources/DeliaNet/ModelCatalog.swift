@@ -38,6 +38,8 @@ public actor ModelCatalog {
     /// Verifies every file of `set`, fetching or repairing those that fail, and reports bytes done of the set's total,
     /// counting files already verified. A second call while one runs joins it; only the first emits the event.
     public func verifyAndInstall(set:String,progress:@escaping @Sendable(Int,Int)async->Void) async throws {
+        // A stop can reach this actor before its queued request. Do not start a fresh, uncancelled transfer.
+        try Task.checkCancellation()
         if let existing=jobs[set] {try await existing.value;if existing.isCancelled {throw CancellationError()};return}
         let selected=files(of:set);guard !selected.isEmpty else {throw ModelDownloadError.manifest}
         let total=try selected.reduce(0) {value,row in
@@ -66,5 +68,60 @@ public actor ModelCatalog {
     public func cancel(set:String) async {
         jobs[set]?.cancel()
         for row in files(of:set) {await downloader.cancel(row.name)}
+    }
+}
+
+extension ModelCatalog {
+    public enum DownloadState: Sendable { case absent, partial, installed }
+
+    /// A size hint for Settings, including a stopped set's resumable bytes. A completed set still needs a
+    /// separate saved choice and full verification before it can be used.
+    public func downloadState(set: String) throws -> DownloadState {
+        let selected = files(of: set)
+        guard !selected.isEmpty else { throw ModelDownloadError.manifest }
+        var present = false, complete = true
+        for row in selected {
+            let state = try inspect(row, remove: false)
+            if state != .absent { present = true }
+            if state != .installed { complete = false }
+        }
+        return complete ? .installed : (present ? .partial : .absent)
+    }
+
+    /// Only after disabling use and stopping any install. Walk validated manifest names, never a recursive
+    /// deletion. Unrecognized files and directories stay in place, including across interrupted removals.
+    public func removeDownloads(set: String) throws {
+        let selected = files(of: set)
+        guard !selected.isEmpty else { throw ModelDownloadError.manifest }
+        guard jobs[set] == nil else { throw ModelDownloadError.download }
+        for row in selected { _ = try inspect(row, remove: true) }
+    }
+
+    private func inspect(_ row: DownloadRow, remove: Bool) throws -> DownloadState {
+        let parts = row.name.split(separator: "/").map(String.init)
+        guard let name = parts.last else { throw ModelDownloadError.manifest }
+        var folder = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        if folder < 0, errno == ENOENT { return .absent }
+        guard folder >= 0 else { throw ModelDownloadError.path }
+        defer { close(folder) }
+        for part in parts.dropLast() {
+            let next = openat(folder, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            if next < 0, errno == ENOENT { return .absent }
+            guard next >= 0 else { throw ModelDownloadError.path }
+            close(folder)
+            folder = next
+        }
+        var state = DownloadState.absent
+        for file in [name + ".part", name] {
+            var info = stat()
+            guard fstatat(folder, file, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+                if errno == ENOENT { continue }
+                throw ModelDownloadError.path
+            }
+            guard info.st_mode & S_IFMT == S_IFREG else { throw ModelDownloadError.path }
+            state = file == name && info.st_size == row.size ? .installed : .partial
+            if remove, unlinkat(folder, file, 0) != 0, errno != ENOENT { throw ModelDownloadError.path }
+        }
+        return state
     }
 }

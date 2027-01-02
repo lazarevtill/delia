@@ -66,6 +66,12 @@ The speech model supports 25 European languages, including English, Russian and
 Croatian. Mandarin and Cantonese use a separate local model once downloaded.
 See [supported languages and limits](docs/specs/speech.md#what-the-user-sees).
 
+On Apple Silicon, **Settings → Speaker labels → Download and use Nemotron**
+adds a separate 102 MB download for faster [local speaker labeling](docs/platforms/mac.md#speaker-labels-with-nemotron).
+The first use can take longer while the model loads. You can switch back or
+remove the download at any time between runs. Always check who said what
+before relying on automatic labels.
+
 **Turn a conversation into something useful.** Generate a summary and action
 items, draft a follow-up email, or ask a question about saved meetings.
 Check the result and edit it before sharing. Local summary engines are the

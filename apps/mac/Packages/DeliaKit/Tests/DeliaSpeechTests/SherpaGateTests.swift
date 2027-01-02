@@ -557,4 +557,35 @@ struct SherpaGateTests {
         #expect(results[String(configured)] != nil, "the configured link similarity is measured")
         try output(results)
     }
+
+    /// Require the optional engine itself to pass. A regular-engine fallback cannot qualify it.
+    // spec: recording R33 voice-prints R2 R6
+    @Test(.enabled(if: environment["DELIA_NEMOTRON_TESTS"] == "1", "also loads the optional speaker model"))
+    func nemotronKeepsThePeopleApartAndPrintsTheirVoices() async throws {
+        let gate = try gates(), regular = try gateEngine(), rules = try fastSpeakerRules()
+        func labels(_ audio: [Float]) async throws -> [VoiceTurn] {
+            let turns = try await rules.diarize(using: regular, total: audio.count, read: { offset, count in
+                Array(audio[offset..<offset + count])
+            }, progress: { _, _ in })
+            let printed = try #require(turns)
+            #expect(printed.contains { $0.print?.count == 192 })
+            #expect(printed.allSatisfy { $0.print == nil || $0.print?.count == 192 })
+            return printed
+        }
+        var results: [String: Any] = [:]
+        for (wav, json) in try gateRecordings() {
+            let name = wav.deletingPathExtension().lastPathComponent
+            let audio = try readWav(wav), turns = try await labels(audio)
+            let s = try score(truth(json), turns, gate: gate)
+            print(String(format: "%@ Nemotron: %d persons for %d people, %.3f %% right, %d mixed, %d turns, %d prints",
+                         name, s.persons, s.people, s.correct * 100, s.mixed, turns.count, turns.filter { $0.print != nil }.count))
+            checkScore(s, name: name, gate: gate)
+            results[name] = ["seconds": seconds(audio.count), "score": try encoded(s), "turns": rows(turns)]
+        }
+        let (audio, spans) = try linkRecording()
+        let verdict = try await linkVerdict(labels(audio), spans: spans)
+        #expect(verdict.passes(gate.crossPartsCorrect))
+        try output(["mode": environment["DELIA_GATE_MODE"] ?? "", "recordings": results,
+                    "englishCorrect": verdict.right / verdict.english, "russianInEnglishSeconds": verdict.russian])
+    }
 }

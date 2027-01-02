@@ -13,6 +13,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
     public let measurement:Measurement
     public let variant:String,diarizerSet:String,fingerprint:String,activityReason:String
     public let live:LiveParameters,diarization:DiarizationParameters
+    public let nemotron:NemotronSettings
     public let threads:Int,clusterDistance:Double
     public let diarizerAccepted:Bool
     private struct SpeechFields:Decodable {
@@ -22,7 +23,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
     }
     /// The parameters of every final run, with the generated names. Every duration must be finite and positive, every
     /// share within 0...1, every word count nonnegative, the chunk within Parakeet's window with its cut windows inside
-    /// it, the diarizer's cut windows inside its part, and both named sets in the manifest; anything else, or a diarizer
+    /// it, the diarizer's cut windows inside its part, and all named sets in the manifest; anything else, or a diarizer
     /// that has not passed its acceptance gates, is `LiveRuleError.config`.
     public func parameters(speechData:Data,manifestData:Data,me:String,person:@escaping @Sendable(Int)->String) throws->RunParameters {
         try live.validate()
@@ -43,6 +44,7 @@ public struct TranscriptionSettings:Decodable,Sendable {
         guard maxChunk.isFinite,maxChunk>0,maxChunk*Double(sampleRate)<=Double(ParakeetEngine.maxSamples),
               [config.cut.quietWindowSeconds,config.cut.searchSeconds].allSatisfy({$0.isFinite && $0>0 && $0<=maxChunk}) else {throw LiveRuleError.config}
         let manifest=try ModelManifest(json:manifestData),t=fields.transcript,plan=config.chunkPlan(.parakeet)
+        do { try nemotron.validate(manifest:manifest) } catch { throw LiveRuleError.config }
         guard let selected=config.parakeetVariant,variant=="ultra",
               [t.pauseSeconds,t.maxLineSeconds,t.assignWithinSeconds,t.echoMarginSeconds,t.echoMarginOneWordSeconds].allSatisfy({$0.isFinite && $0>0}),
               (0...1).contains(t.echoShare),

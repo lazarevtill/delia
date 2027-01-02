@@ -406,3 +406,57 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: Apache-2.0
 - Original model: CAM++ speech_campplus_sv_zh_en_16k-common_advanced by the 3D-Speaker project of Alibaba, https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced, converted to ONNX for sherpa-onnx
 - Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/learnable_sil_emb.bin
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/learnable_sil_emb.bin
+- SHA-256: d4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7
+- Size: 2048 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/pre_encode_proj_t.bin
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/pre_encode_proj_t.bin
+- SHA-256: eb15b89e7af9813331a7d8db02e83e30bf97463d272c748e72086bafd4e81c60
+- Size: 2097152 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin
+- SHA-256: 9522ac23edf90deb9bc4d3ef97ca435a90df499d346c4806351784b5a8decb60
+- Size: 243 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin
+- SHA-256: 777c6c6240baef5973b99b6984e9bb3a1f6a4812de28d3c65317be8911491421
+- Size: 605 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil
+- SHA-256: fdc429dae043fd0e10c9c91408a6002df6b90c71ef5c30877c56f7796abb6c53
+- Size: 759134 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co
+
+### diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin
+
+- URL: https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin
+- SHA-256: 9a4c5de6ba011560713206b76c357d99ee596d1f1a58c66368b82834f9e12f95
+- Size: 99249792 bytes
+- License: OpenMDW-1.1
+- Original model: NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.
+- Allowed redirect hosts: huggingface.co, *.hf.co

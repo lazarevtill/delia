@@ -21,7 +21,7 @@ enum QuitChoice { case retry, quitAnyway }
 @MainActor func quitMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.ui.finishEdits()
     return runtime.recording.state != .idle || !runtime.settingsWork.isEmpty || runtime.appSettings.keeping || runtime.saver.hasPending
-        || runtime.onThisMac.ending != nil
+        || runtime.onThisMac.ending != nil || runtime.transcription.fastSpeakers.mustWait
 }
 
 /// Quit's first step (summary R24): admission of automatic summaries closes at once and the run going on stops, also on the
@@ -30,6 +30,7 @@ enum QuitChoice { case retry, quitAnyway }
 @MainActor func closeThenMustWait(_ runtime: AppRuntime) -> Bool {
     runtime.auto.close()
     runtime.onThisMac.quit()
+    runtime.transcription.fastSpeakers.quit()
     runtime.library.dropTrash()
     return quitMustWait(runtime)
 }
@@ -45,6 +46,7 @@ enum QuitChoice { case retry, quitAnyway }
     let allowed = await flushBeforeQuit(saver: runtime.saver, ask: ask)
     await runtime.appSettings.settle()
     await runtime.onThisMac.ending?.value
+    await runtime.transcription.fastSpeakers.settle()
     return allowed
 }
 

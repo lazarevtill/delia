@@ -54,21 +54,68 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
                 let segment=segments[i]
                 guard var turn=try segmentTurn(speaker:segment.speaker,start:segment.start,end:segment.end,partSeconds:seconds(audio.count)) else{continue}
                 if let span=printSpan(turn,minimum:parameters.minPrintSeconds,maximum:parameters.printMaxSeconds) {
-                    guard let stream=SherpaOnnxSpeakerEmbeddingExtractorCreateStream(e) else{throw SpeechError.loadFailed("diarize-failed")}
-                    defer{SherpaOnnxDestroyOnlineStream(stream)}
                     let lo=samples(span.lowerBound),hi=min(audio.count,samples(span.upperBound))
-                    audio.withUnsafeBufferPointer{SherpaOnnxOnlineStreamAcceptWaveform(stream,Int32(sampleRate),$0.baseAddress!.advanced(by:lo),Int32(hi-lo))}
-                    SherpaOnnxOnlineStreamInputFinished(stream)
-                    if SherpaOnnxSpeakerEmbeddingExtractorIsReady(e,stream)==1 {
-                        guard let vector=SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(e,stream) else{throw SpeechError.loadFailed("diarize-failed")}
-                        defer{SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(vector)}
-                        turn.print=try checkedEmbedding(Array(UnsafeBufferPointer(start:vector,count:192)),dimensions:192)
-                    }
+                    turn.print=try audio.withUnsafeBufferPointer { try embedding(.init(rebasing:$0[lo..<hi]),extractor:e) }
                 }
                 turns.append(turn)
             }
         }
         return turns
+    }
+    /// Delia uses the same CAM++ input, normalization and fingerprint whichever model found the turns.
+    private func embedding(_ audio: UnsafeBufferPointer<Float>, extractor: OpaquePointer) throws -> [Float]? {
+        try Task.checkCancellation()
+        guard !audio.isEmpty, let stream = SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor) else {
+            throw SpeechError.loadFailed("diarize-failed")
+        }
+        defer { SherpaOnnxDestroyOnlineStream(stream) }
+        SherpaOnnxOnlineStreamAcceptWaveform(stream, Int32(sampleRate), audio.baseAddress, Int32(audio.count))
+        SherpaOnnxOnlineStreamInputFinished(stream)
+        guard SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor, stream) == 1 else { return nil }
+        guard let vector = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor, stream) else {
+            throw SpeechError.loadFailed("diarize-failed")
+        }
+        defer { SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(vector) }
+        return try checkedEmbedding(Array(UnsafeBufferPointer(start: vector, count: 192)), dimensions: 192)
+    }
+
+    /// One extractor for the whole source. Do not load the segmentation model or read an entire call into memory.
+    func printed(_ turns: [VoiceTurn], total: Int, read: @Sendable (Int, Int) throws -> [Float],
+                 progress: @Sendable (Int, Int) async -> Void) async throws -> [VoiceTurn] {
+        try Task.checkCancellation()
+        guard turns.contains(where: { $0.end - $0.start >= parameters.minPrintSeconds }) else { return turns }
+        let root = try verifiedSetDir(modelsDir, set: set, manifest: manifest)
+        try Task.checkCancellation()
+        let handle = root.appending(path: "embedding.onnx").path.withCString { file in
+            "cpu".withCString { cpu in
+                var config = SherpaOnnxOfflineSpeakerDiarizationConfig().embedding
+                config.model = file
+                config.num_threads = Int32(threads)
+                config.provider = cpu
+                return SherpaOnnxCreateSpeakerEmbeddingExtractor(&config)
+            }
+        }
+        guard let extractor = handle else { throw ModelAvailabilityError.loadFailed(set) }
+        defer { SherpaOnnxDestroySpeakerEmbeddingExtractor(extractor) }
+        guard SherpaOnnxSpeakerEmbeddingExtractorDim(extractor) == 192 else { throw ModelAvailabilityError.loadFailed(set) }
+        var result = turns, reported = 0
+        let step = samples(parameters.partSeconds)
+        for i in turns.indices {
+            try Task.checkCancellation()
+            guard let span = printSpan(turns[i], minimum: parameters.minPrintSeconds, maximum: parameters.printMaxSeconds) else { continue }
+            let offset = samples(span.lowerBound), count = min(total, samples(span.upperBound)) - offset
+            result[i].print = try autoreleasepool {
+                let audio = try read(offset, count)
+                guard audio.count == count else { throw SpeechError.loadFailed("audio-unreadable") }
+                return try audio.withUnsafeBufferPointer { try embedding($0, extractor: extractor) }
+            }
+            try Task.checkCancellation()
+            if offset - reported >= step {
+                await progress(offset, total)
+                reported = offset
+            }
+        }
+        return result
     }
     public func diarize(total:Int,read:@Sendable(Int,Int)throws->[Float],progress:@Sendable(Int,Int)async->Void) async throws->[VoiceTurn] {
         try await diarizeParts(total:total,read:read,parameters:parameters,progress:progress) {try await part($0)}

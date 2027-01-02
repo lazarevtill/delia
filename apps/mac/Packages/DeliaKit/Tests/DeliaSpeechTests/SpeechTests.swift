@@ -95,7 +95,17 @@ func writeSet(_ set: String, in dir: URL, manifest: ModelManifest) throws {
     struct Row: Decodable { let name: String }
     let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: checkout.appending(path: "shared/config/models-mac.json")))
     #expect(!rows.isEmpty)
-    #expect(rows.allSatisfy { $0.name.hasPrefix(retained.set + "/") || $0.name.hasPrefix("diarizer-pyannote3-campplus/") }, "only the retained ASR and selected diarizer have manifest rows")
+    let optional = try fastSpeakerRules()
+    try optional.validate(manifest: manifest)
+    #expect(manifest.files(of: optional.set).count == 6)
+    let allowed = Set([retained.set, "diarizer-pyannote3-campplus", optional.set])
+    #expect(Set(rows.map { String($0.name.prefix { $0 != "/" }) }) == allowed)
+    struct Setup: Decodable {
+        struct Step: Decodable { let set: String }
+        let steps: [Step]
+    }
+    let plan = try JSONDecoder().decode(Setup.self, from: Data(contentsOf: checkout.appending(path: "shared/config/model-steps-mac.json")))
+    #expect(Set(plan.steps.map(\.set)) == allowed.subtracting([optional.set]), "setup must never request the optional speaker set")
     #expect(manifest.files(of: "diarizer-pyannote3-campplus").count == 2)
     // The Windows diarizer's two files, copied from shared/config/models.json.
     struct Pinned: Decodable, Equatable { let name: String, sha256: String, size: Int }

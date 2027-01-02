@@ -579,3 +579,76 @@ private func leftAutoreleased(_ body:()throws->Void) rethrows->Int {
     #expect(digest==SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined())
     #expect(left<=1,"at most the handle's own object, never one per block")
 }
+
+// spec: models R5 R6. A stopped download can be removed without recursively deleting the model folder.
+@Test func optionalModelFilesAreCountedAndRemovedByManifestOnly() async throws {
+    let server = try await Loopback()
+    defer { server.close() }
+    let root = try models(server)
+    let rows = [row("model", name: "voices/one"), row("model", name: "voices/deep/two"), row("model", name: "other/one")]
+    let catalog = try ModelCatalog(json: JSONEncoder().encode(rows), root: root,
+        downloader: ModelDownloader(root: root, config: config, testOrigin: server.origin), installed: { _ in })
+    #expect(try await catalog.downloadState(set: "voices") == .absent)
+    let file = root.appending(path: "voices/deep/two")
+    let partial = file.appendingPathExtension("part")
+    let extra = root.appending(path: "voices/deep/keep")
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let bytes = Data([1])
+    try bytes.write(to: partial)
+    try bytes.write(to: extra)
+    #expect(try await catalog.downloadState(set: "voices") == .partial)
+    try await catalog.removeDownloads(set: "voices")
+    #expect(try await catalog.downloadState(set: "voices") == .absent)
+    #expect(try Data(contentsOf: extra) == bytes)
+    try await catalog.verifyAndInstall(set: "voices", progress: { _, _ in })
+    try await catalog.verifyAndInstall(set: "other", progress: { _, _ in })
+    #expect(try await catalog.downloadState(set: "voices") == .installed)
+    try bytes.write(to: file)
+    #expect(try await catalog.downloadState(set: "voices") == .partial)
+    try await catalog.removeDownloads(set: "voices")
+    #expect(try await catalog.downloadState(set: "voices") == .absent)
+    #expect(try await catalog.installed(set: "other"))
+    #expect(try Data(contentsOf: extra) == bytes)
+    await #expect(throws: ModelDownloadError.manifest) { try await catalog.removeDownloads(set: "../other") }
+
+    let real = root.appending(path: "elsewhere")
+    try FileManager.default.moveItem(at: file.deletingLastPathComponent(), to: real)
+    try FileManager.default.createSymbolicLink(at: file.deletingLastPathComponent(), withDestinationURL: real)
+    try bytes.write(to: partial)
+    await #expect(throws: ModelDownloadError.path) { try await catalog.removeDownloads(set: "voices") }
+    #expect(try Data(contentsOf: partial) == bytes)
+    await #expect(throws: ModelDownloadError.path) { try await catalog.downloadState(set: "voices") }
+}
+
+// spec: models R5. A stop can reach the catalog before the queued install, or the downloader before the next file.
+@Test func aCancelledModelRequestNeverStartsItsNextTransfer() async throws {
+    let server = try await Loopback()
+    defer { server.close() }
+    let root = try models(server)
+    let rows = [row("model", name: "voices/one"), row("model", name: "other/two")]
+    let downloader = ModelDownloader(root: root, config: config, testOrigin: server.origin)
+    let catalog = try ModelCatalog(json: JSONEncoder().encode(rows), root: root, downloader: downloader, installed: { _ in })
+    let first = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await catalog.verifyAndInstall(set: "voices", progress: { _, _ in })
+    }
+    await #expect(throws: CancellationError.self) { try await first.value }
+    let second = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        try await downloader.install(rows[1])
+    }
+    await #expect(throws: CancellationError.self) { try await second.value }
+    #expect(try server.requests("model").isEmpty)
+}
+
+// spec: models R6. An absent root has no model to repair, even if it disappeared while Settings was open.
+@Test func optionalModelFilesAreAbsentBeforeTheRootExists() async throws {
+    let server = try await Loopback()
+    defer { server.close() }
+    let root = server.root.appending(path: "no-models")
+    let catalog = try ModelCatalog(json: JSONEncoder().encode([row("model", name: "voices/one")]),
+        root: root, downloader: ModelDownloader(root: root, config: config, testOrigin: server.origin), installed: { _ in })
+    #expect(try await catalog.downloadState(set: "voices") == .absent)
+    try await catalog.removeDownloads(set: "voices")
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}

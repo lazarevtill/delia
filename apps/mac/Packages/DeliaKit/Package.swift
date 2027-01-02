@@ -19,8 +19,8 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../DeliaCore"),
-        // Pinned exactly (docs/architecture/dependencies.md). Only the Diarizer trait, for the diagnostic diarizer
-        // adapter: no TTS and no text normalization.
+        // Pinned exactly (docs/architecture/dependencies.md). Only the Diarizer trait, for the optional Nemotron
+        // model and the diagnostic offline adapter. No TTS or text normalization.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer"]),
     ],
     targets: [

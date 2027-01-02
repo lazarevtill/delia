@@ -55,8 +55,8 @@ for name in pins:
         else:
             assert library.startswith(('/usr/lib/', '/System/Library/')), f'{name} loads {library}'
 run('codesign', '--verify', '--deep', '--strict', str(app))
-for notice in ('NOTICE.md', 'LICENSE-ASSETS.md'):
-    resource = app / 'Contents/Resources' / notice
+for notice in ('NOTICE.md', 'LICENSE-ASSETS.md', 'shared/licenses/OpenMDW-1.1.txt'):
+    resource = app / 'Contents/Resources' / Path(notice).name
     assert resource.is_file() and resource.read_bytes() == (root / notice).read_bytes(), f'the app does not ship {notice}'
 license_file = app / 'Contents/Resources/llama.cpp-LICENSE.txt'
 assert license_file.is_file() and hashlib.sha256(license_file.read_bytes()).hexdigest() == config['license']['sha256'], \

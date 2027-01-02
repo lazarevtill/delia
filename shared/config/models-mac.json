@@ -238,5 +238,77 @@
       "huggingface.co",
       "*.hf.co"
     ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/learnable_sil_emb.bin",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/learnable_sil_emb.bin",
+    "sha256": "d4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7",
+    "size": 2048,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/pre_encode_proj_t.bin",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/pre_encode_proj_t.bin",
+    "sha256": "eb15b89e7af9813331a7d8db02e83e30bf97463d272c748e72086bafd4e81c60",
+    "size": 2097152,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin",
+    "sha256": "9522ac23edf90deb9bc4d3ef97ca435a90df499d346c4806351784b5a8decb60",
+    "size": 243,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin",
+    "sha256": "777c6c6240baef5973b99b6984e9bb3a1f6a4812de28d3c65317be8911491421",
+    "size": 605,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil",
+    "sha256": "fdc429dae043fd0e10c9c91408a6002df6b90c71ef5c30877c56f7796abb6c53",
+    "size": 759134,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
+  },
+  {
+    "name": "diarizer-nemotron3-coreml/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin",
+    "sha256": "9a4c5de6ba011560713206b76c357d99ee596d1f1a58c66368b82834f9e12f95",
+    "size": 99249792,
+    "license": "OpenMDW-1.1",
+    "origin": "NVIDIA Nemotron 3 Diarization, https://huggingface.co/nvidia/Nemotron-3-Diarization, Core ML conversion by Fluid Inference (c128 split W8A8). Agreement in OpenMDW-1.1.txt.",
+    "allowedRedirectHosts": [
+      "huggingface.co",
+      "*.hf.co"
+    ]
   }
 ]

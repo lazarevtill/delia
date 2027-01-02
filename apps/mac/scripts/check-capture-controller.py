@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory(prefix='delia-controller-') as temporary:
                      'apps/mac/App/TextModel.swift', 'apps/mac/App/AppleTextModel.swift', 'apps/mac/AppTests/TextModelTests.swift',
                      'apps/mac/App/LlamaTextModel.swift', 'apps/mac/App/OnThisMac.swift', 'apps/mac/AppTests/OnThisMacTests.swift',
                      'apps/mac/App/ChineseModel.swift', 'apps/mac/AppTests/ChineseModelTests.swift',
+                     'apps/mac/App/FastSpeakers.swift', 'apps/mac/AppTests/FastSpeakerTests.swift',
                      # Delia's own updates over stand-ins, and their install over a disk image the test makes.
                      'apps/mac/App/Updates.swift', 'apps/mac/App/UpdateFolder.swift', 'apps/mac/AppTests/UpdatesTests.swift',
                      # The summary runs, who writes them, the user's templates and their Settings.

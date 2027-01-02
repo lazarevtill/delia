@@ -25,6 +25,7 @@ struct TransferSettings:Decodable {
 }
 @MainActor @Observable final class TranscriptionApp {
     let coordinator:TranscriptionCoordinator
+    let fastSpeakers:FastSpeakers
     let transcript=TranscriptModel(),progress=ProgressModel()
     /// The download of the model that reads Chinese (speech R14); the app starts it, a check launch and a test do not.
     @ObservationIgnored private(set) var chinese:ChineseModel!
@@ -57,7 +58,7 @@ struct TransferSettings:Decodable {
     var anchor:ViewportAnchor?
     /// `manifestData` is `models-mac.json`, and `sharedModels` `models.json`, which has the set that reads Chinese (speech R13).
     init(store:NoteStore,models:URL,settings:TranscriptionSettings,speech:Data,manifestData:Data,sharedModels:Data,
-        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,
+        transfer:TransferSettings,storage:StorageSettings,steps:[ModelStep],recording:RecordingController,setup:SetupController,appSettings:AppSettings,
         reconcileModels:Bool=true) throws {
         self.recording=recording
         let config=try SpeechConfig(json:speech).withParakeet(version:settings.variant)
@@ -73,6 +74,13 @@ struct TransferSettings:Decodable {
         let catalog=try ModelCatalog(json:manifestData,root:models,downloader:downloader,installed:{_ in})
         let sharedCatalog=try ModelCatalog(json:sharedModels,root:models,downloader:downloader,installed:{_ in}),chineseSet=config.chinese.set
         let engine=SherpaDiarizationEngine(modelsDir:models,manifest:manifest,set:settings.diarizerSet,parameters:settings.diarization,threads:settings.threads,clusterDistance:settings.clusterDistance)
+        let optional = settings.nemotron.set
+        fastSpeakers = FastSpeakers(settings: appSettings, size: manifest.files(of: optional).reduce(0) { $0 + $1.size },
+            roomy: { [weak setup] in setup?.hasRoom ?? false },
+            files: { try await catalog.downloadState(set: optional) },
+            download: { try await catalog.verifyAndInstall(set: optional, progress: $0) },
+            cancel: { await catalog.cancel(set: optional) }, remove: { try await catalog.removeDownloads(set: optional) })
+        let speakers = SpeakerEngine(regular: engine, optional: fastSpeakers, rules: settings.nemotron)
         let loader=ModelLoader(pool:pool,minimum:{_ in samples(settings.live.minimumInputSeconds)},isDiarizer:{$0==settings.diarizerSet},
             firstDiarizerLoad:{_ in try await engine.prepare()})
         // A relay breaks initialization cycles without giving model actors ownership of the app.
@@ -80,7 +88,7 @@ struct TransferSettings:Decodable {
         coordinator=TranscriptionCoordinator(store:store,pool:pool,parameters:parameters,live:settings.live,budget:recording.config.audioRetentionBytes,
             download:{set in try await catalog.verifyAndInstall(set:set,progress:{done,total in await setup.modelProgress(set,done:done,total:total)})},
             cancelDownload:{await catalog.cancel(set:$0)},
-            loader:loader,diarizerSet:settings.diarizerSet,diarizer:{engine},speakerNames:liveSpeakers(me:me,others:others),
+            loader:loader,diarizerSet:settings.diarizerSet,diarizer:{speakers},speakerNames:liveSpeakers(me:me,others:others),
             saved:{relay.owner?.receive($0)},progress:{relay.owner?.receive($0)},retained:{relay.owner?.retention($0.availability);relay.owner?.retentionFailures=$0.failures.map(\.code)},
             modelState:{set,generation,state in relay.owner?.bridge?.changed(set,generation:generation,state:state)})
         relay.owner=self

@@ -4486,6 +4486,134 @@
         "windows"
       ]
     },
+    "settings.voices-label": {
+      "en": "Speaker labels",
+      "ru": "Метки говорящих",
+      "es": "Etiquetas de hablante",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-use": {
+      "en": "Use Nemotron",
+      "ru": "Использовать Nemotron",
+      "es": "Usar Nemotron",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-detail": {
+      "en": "Nemotron separates voices on this Mac and takes up {0}.",
+      "ru": "Nemotron различает голоса на этом Mac и занимает {0}.",
+      "es": "Nemotron distingue las voces en este Mac y ocupa {0}.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-download": {
+      "en": "Download and use Nemotron",
+      "ru": "Скачать и использовать Nemotron",
+      "es": "Descargar y usar Nemotron",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-resume": {
+      "en": "Resume download and use Nemotron",
+      "ru": "Продолжить загрузку и использовать Nemotron",
+      "es": "Reanudar la descarga y usar Nemotron",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-stop": {
+      "en": "Stop download",
+      "ru": "Остановить загрузку",
+      "es": "Detener descarga",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-remove": {
+      "en": "Remove Nemotron",
+      "ru": "Удалить Nemotron",
+      "es": "Eliminar Nemotron",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-progress": {
+      "en": "Downloading Nemotron · {0}%",
+      "ru": "Загрузка Nemotron · {0} %",
+      "es": "Descargando Nemotron · {0} %",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-busy": {
+      "en": "You can change this setting when Delia finishes separating voices.",
+      "ru": "Эту настройку можно изменить, когда Delia закончит разделять голоса.",
+      "es": "Podrás cambiar este ajuste cuando Delia termine de separar las voces.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-repair": {
+      "en": "Repair and use Nemotron",
+      "ru": "Исправить и использовать Nemotron",
+      "es": "Reparar y usar Nemotron",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-load": {
+      "en": "Delia is separating voices the usual way because Nemotron is unavailable.",
+      "ru": "Nemotron недоступен, поэтому Delia разделяет голоса обычным способом.",
+      "es": "Delia separa las voces de la forma habitual porque Nemotron no está disponible.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-space": {
+      "en": "Free up space on this Mac and try again.",
+      "ru": "Освободите место на этом Mac и повторите попытку.",
+      "es": "Libera espacio en este Mac y vuelve a intentarlo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-failed": {
+      "en": "Check your internet connection and try downloading Nemotron again.",
+      "ru": "Проверьте подключение к интернету и попробуйте скачать Nemotron ещё раз.",
+      "es": "Comprueba tu conexión a internet e intenta descargar Nemotron de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-save": {
+      "en": "Delia couldn’t save your speaker label setting.",
+      "ru": "Не удалось сохранить настройку меток говорящих.",
+      "es": "Delia no ha podido guardar el ajuste de etiquetas de hablante.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-cleanup": {
+      "en": "Some files remain, so try removing Nemotron again.",
+      "ru": "Остались файлы Nemotron, попробуйте удалить их ещё раз.",
+      "es": "Quedan algunos archivos de Nemotron, así que intenta eliminarlo de nuevo.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "settings.voices-capacity": {
+      "en": "If Nemotron detects eight voices, Delia separates them again the usual way.",
+      "ru": "Если Nemotron обнаружит восемь голосов, Delia разделит их заново обычным способом.",
+      "es": "Si Nemotron detecta ocho voces, Delia vuelve a separarlas de la forma habitual.",
+      "platforms": [
+        "mac"
+      ]
+    },
     "settings.recording": {
       "en": "Recording",
       "ru": "Запись",

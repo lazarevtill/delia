@@ -42,6 +42,15 @@
     "quietWindowSeconds": 0.1,
     "cutSearchSeconds": 8
   },
+  "nemotron": {
+    "set": "diarizer-nemotron3-coreml",
+    "preset": "c128-split-w8a8",
+    "threshold": 0.2,
+    "minBurstFrames": 5,
+    "minTurnFrames": 12,
+    "gapFrames": 150,
+    "paddingFrames": 20
+  },
   "diarizerAccepted": true,
   "diarizerGates": {
     "twoVoicesCorrect": 0.9,

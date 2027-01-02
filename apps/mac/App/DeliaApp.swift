@@ -211,7 +211,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                   let sharedModels = Bundle.main.url(forResource: "models", withExtension: "json") else { throw StartupFailure.checkConfiguration }
             let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
                 settings: settings, speech: Data(contentsOf: speech), manifestData: Data(contentsOf: manifest), sharedModels: Data(contentsOf: sharedModels), transfer: bundled("net"),
-                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, reconcileModels: !synthetic)
+                storage: bundled("storage"), steps: modelSteps.steps, recording: recording, setup: setup, appSettings: appSettings, reconcileModels: !synthetic)
             // Before launch recovery queues a run: the notes left unfinished take the saved vocabulary too (vocabulary R3).
             let vocabulary = VocabularySettings(dir: dir, limits: vocabularyLimits, taken: { transcription.coordinator.vocabulary = $0 })
             let library = NotesLibrary(store: store, load: { try await store.load($0) }), feed = RecordingFeed()

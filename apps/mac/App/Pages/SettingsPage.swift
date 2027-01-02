@@ -19,7 +19,7 @@ extension View {
 
 /// Settings, the standard macOS Settings window (⌘, and the app menu): the version (setup R25) with Delia's own updates in a build
 /// that has them (updates R1, R4, R5); Recording, the microphone and the call's sound
-/// (recording R41) and meeting detection's switches (detection R6); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
+/// (recording R41) and meeting detection's switches (detection R6); optional speaker labels (recording R33); Calendar, what macOS allows of it (calendar R9); Recordings' audio, the most audio kept and the days kept
 /// (recording R43); Webhook, its address, format, Test and Remove (webhook R1, R3); Summaries, who writes them, and Templates
 /// (summary R12, R13, R19, R20); AI apps, its switch and each app's Connect and Copy (mcp R1); Hide filler words (fillers R2); Vocabulary
 /// (vocabulary R1); Collections (collections R1, R2, R6); Shortcut, Record and Stop's (recording R28); General, launch at login
@@ -106,6 +106,7 @@ struct SettingsPage: View {
                     RecordingNotice(recording: runtime.recording).font(.caption)
                 }
             }
+            FastSpeakerSection(model: runtime.transcription.fastSpeakers)
             CalendarSection(runtime: runtime)
             AudioRetentionSection(runtime: runtime)
             WebhookSection(runtime: runtime)
@@ -173,6 +174,57 @@ struct Explained<Control: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             control
             ForEach(sentences, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// The standard speaker engine is always available. Nemotron is downloaded only from this section.
+struct FastSpeakerSection: View {
+    let model: FastSpeakers
+
+    var body: some View {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(model.size), countStyle: .file)
+        Section(S.settingsVoicesLabel()) {
+            Explained(S.settingsVoicesDetail(size), S.settingsVoicesCapacity()) {
+                switch model.activity {
+                case .idle:
+                    VStack(alignment: .leading, spacing: 6) {
+                        if model.files == .installed && !model.needsRepair {
+                            Toggle(S.settingsVoicesUse(), isOn: Binding(get: { model.enabled }, set: model.enable))
+                        } else {
+                            Button(downloadLabel) { model.download() }
+                        }
+                        if model.files != .absent || model.needsRepair {
+                            Button(S.settingsVoicesRemove()) { model.remove() }
+                        }
+                    }
+                    .disabled(model.inUse)
+                case .downloading(let percent):
+                    ProgressView(value: Double(percent), total: 100) { Text(S.settingsVoicesProgress(String(percent))) }
+                    Button(S.settingsVoicesStop()) { model.stop() }
+                case .checking, .saving, .stopping, .removing:
+                    ProgressView().controlSize(.small).accessibilityLabel(S.settingsVoicesLabel())
+                }
+            }
+            if model.inUse { Text(S.settingsVoicesBusy()).font(.caption).foregroundStyle(.secondary) }
+            if let problem { Text(problem).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private var downloadLabel: String {
+        if model.needsRepair { return S.settingsVoicesRepair() }
+        if model.files == .partial { return S.settingsVoicesResume() }
+        return S.settingsVoicesDownload()
+    }
+
+    private var problem: String? {
+        switch model.issue {
+        case .space: S.settingsVoicesSpace()
+        case .download: S.settingsVoicesFailed()
+        case .load: S.settingsVoicesLoad()
+        case .save: S.settingsVoicesSave()
+        case .remove: S.settingsVoicesCleanup()
+        case nil: nil
         }
     }
 }

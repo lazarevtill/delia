@@ -141,7 +141,7 @@ import Synchronization
                                     people: people)
         let transcription = try TranscriptionApp(store: store, models: dir.root.appending(path: "models", directoryHint: .isDirectory),
             settings: json("config/transcription-mac.json"), speech: data("config/speech.json"), manifestData: data("config/models-mac.json"), sharedModels: data("config/models.json"),
-            transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup,
+            transfer: json("config/net.json"), storage: json("config/storage.json"), steps: steps.steps, recording: recording, setup: setup, appSettings: appSettings,
             reconcileModels: reconcileModels)
         self.transcription = transcription
         let playback: PlaybackConfig = try json("config/playback.json")

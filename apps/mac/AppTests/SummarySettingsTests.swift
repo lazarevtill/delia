@@ -310,6 +310,34 @@ import Testing
         try await waitUntil { field(window, S.summaryModelMac()) == nil } // closing it wins
     }
 
+    // spec: recording R33 models R5. Only the in-memory stand-in receives these off-screen accessibility actions.
+    @Test(.timeLimit(.minutes(1))) func fastSpeakersShowProgressStopAndRemoveAtNarrowWidth() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let held = HeldOnThisMac(), model = heldSpeakerLabels(held, AppSettings(dir: dir))
+        await model.settle()
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Form { FastSpeakerSection(model: model) }.formStyle(.grouped))
+        window.setFrameOrigin(NSPoint(x: -4000, y: 0)); window.orderFrontRegardless()
+        defer { window.close() }
+        NSApp.finishLaunching(); askOwnAccessibility()
+        try await waitUntil { button(window, S.settingsVoicesDownload()) != nil }
+        #expect(held.steps.isEmpty)
+        try #require(pressAccessibilityElement(window, label: S.settingsVoicesDownload()))
+        try await waitUntil { held.downloading && button(window, S.settingsVoicesStop()) != nil }
+        #expect(model.activity == .downloading(40))
+        try #require(pressAccessibilityElement(window, label: S.settingsVoicesStop()))
+        try await waitUntil { !held.downloading && button(window, S.settingsVoicesDownload()) != nil }
+        try #require(pressAccessibilityElement(window, label: S.settingsVoicesDownload()))
+        try await waitUntil { held.downloading }
+        held.land()
+        try await waitUntil { model.enabled && button(window, S.settingsVoicesRemove()) != nil }
+        try #require(pressAccessibilityElement(window, label: S.settingsVoicesRemove()))
+        try await waitUntil { !model.enabled && button(window, S.settingsVoicesDownload()) != nil }
+        #expect(held.steps == ["download", "cancel", "download", "remove"])
+    }
+
     // spec: summary R13 webhook R3 setup R14: in the whole Settings, VoiceOver hears each Test by what it tests, and
     // Troubleshooting opens through an accessibility press, as VoiceOver's; nothing is pressed but through accessibility
     @Test(.timeLimit(.minutes(1))) func settingsNamesEachTestAndTroubleshootingOpensByAPress() async throws {
@@ -325,6 +353,10 @@ import Testing
         NSApp.finishLaunching(); askOwnAccessibility()
         try await waitUntil { shows(window, S.settingsTroubleshooting()) && button(window, S.summaryCheckNamedMac(S.summaryEngineApple())) != nil }
         #expect(button(window, S.settingsWebhookTestNamedMac()) != nil && button(window, S.summaryCheckMac()) == nil)
+        // Wait for both the launch file check and the resulting SwiftUI accessibility update.
+        await runtime.transcription.fastSpeakers.settle()
+        #expect(runtime.transcription.fastSpeakers.files == .absent && runtime.transcription.fastSpeakers.issue == nil)
+        try await waitUntil { button(window, S.settingsVoicesDownload()) != nil }
         #expect(!shows(window, S.setupStepOsVersion()), "closed")
         #expect(pressAccessibilityElement(window, label: S.settingsTroubleshooting()))
         try await waitUntil { shows(window, S.setupStepOsVersion()) }

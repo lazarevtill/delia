@@ -25,6 +25,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     var recordMeetings = false
     /// "Show a notification when notes are ready" (recording R44).
     var readyNotification = true
+    var fastSpeakers = false
     /// "Hide filler words in transcripts" (fillers R2).
     var hideFillers = true
     /// The most audio kept in gigabytes and the days a ready note's audio is kept, nil for `audioRetentionBytes` and for
@@ -75,7 +76,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     mutating func setAuto(_ id: String, _ choice: AutoChoice) { summaryAuto[id] = choice; summaryAutoHeld[id] = nil }
     private enum CodingKeys: String, CodingKey {
         case version, recordShortcut, launchAtLoginRegistered, microphone, recordCallSound, tipHeadphonesDismissed, tipHeadphonesNotes, welcomed
-        case detectMeetings, recordMeetings, readyNotification, hideFillers, audioBudgetGb, keepAudioDays, audioBudgetUnlimited, audioCopyFolder, audioCopiesOwed, audioCopyWriter, retentionUnknown, webhookFormat
+        case detectMeetings, recordMeetings, readyNotification, fastSpeakers, hideFillers, audioBudgetGb, keepAudioDays, audioBudgetUnlimited, audioCopyFolder, audioCopiesOwed, audioCopyWriter, retentionUnknown, webhookFormat
         case autoUpdate, summaryEngine, summaryEngines, summaryTemplate, mcpServer, summaryAuto, summaryAutoWaiting
     }
     // A file from before a key existed keeps its other values and takes that key's default.
@@ -91,6 +92,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         welcomed = try c.decodeIfPresent(Bool.self, forKey: .welcomed) ?? false
         detectMeetings = try c.decodeIfPresent(Bool.self, forKey: .detectMeetings) ?? true
         recordMeetings = try c.decodeIfPresent(Bool.self, forKey: .recordMeetings) ?? false
+        fastSpeakers = try c.decodeIfPresent(Bool.self, forKey: .fastSpeakers) ?? false
         readyNotification = try c.decodeIfPresent(Bool.self, forKey: .readyNotification) ?? true
         hideFillers = try c.decodeIfPresent(Bool.self, forKey: .hideFillers) ?? true
         // Not a whole number this version reads: the default, as on Windows, never a file set aside.
@@ -133,6 +135,7 @@ struct MacSettings: Codable, Equatable, Sendable {
         try c.encode(welcomed, forKey: .welcomed)
         try c.encode(detectMeetings, forKey: .detectMeetings)
         try c.encode(recordMeetings, forKey: .recordMeetings)
+        try c.encode(fastSpeakers, forKey: .fastSpeakers)
         try c.encode(readyNotification, forKey: .readyNotification)
         try c.encode(hideFillers, forKey: .hideFillers)
         try c.encode(audioBudgetGb, forKey: .audioBudgetGb)

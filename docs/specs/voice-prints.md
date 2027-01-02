@@ -9,7 +9,7 @@ On the Mac, `Voice.swift` holds the same pure math (R1 to R6), with the vectors 
 ## What the user sees
 
 - A transcript names each voice of the computer's sound as Person 2, Person 3, …, and the user's microphone as Me; a room recording, with everyone on the microphone, names them Person 1, Person 2, … ([Recording and transcription](recording.md) R33).
-- A short voice fragment joins a solid voice by embedding similarity or time (R2). This is an automatic grouping, not a verified identity.
+- In standard mode a short voice fragment joins a solid voice by embedding similarity or time (R2). The optional Mac model tracks each voice across windows. Both can split or combine voices.
 - In a long call told apart in parts, the same person keeps one name across the parts when their voice matches.
 - Voices the diarizer split but whose prints are very alike are one person, so one remote person in a call is one Person 2, not Person 2 to Person 8 (R10).
 - A person of a ready note keeps a voice print when at least one of their turns was long enough to print (R1, R4), stored in the note file. No app matches it against later calls or names a person from it. Me never has one. Extraction can also return no print when the embedding stream is not ready.
@@ -34,7 +34,9 @@ On the Mac, `Voice.swift` holds the same pure math (R1 to R6), with the vectors 
   So far R7 to R9 are math alone. The Mac holds them in `Voice.swift`, which no app calls yet, so neither app remembers a voice or guesses a name. Windows has none of them yet, and `voices` is pending for it in `shared/fixtures/pending.json` until its tests replay `shared/fixtures/voices/`.
 
 - **R10** After R2 and, for a source diarized in parts, after R6, persons whose centroids are at least `mergeSimilarity` alike are one person, as the diarizer splits one voice into several on a call's own sound: the most alike pair first, ties by name, the name that sorts first kept, the merged person's centroid taken again from all its turns before the next pair, until no two persons are that alike. A person with no centroid is never merged, and prints of different sizes are never compared. Turn times and prints never change.
-  Mac: a source of one part goes through R6 too, as every source does there, then through this rule, with `mergeSimilarity` of `diarization` in `shared/config/transcription-mac.json`.
+  The standard Mac engine applies R6 even to a single part, then uses `diarization.mergeSimilarity` in `shared/config/transcription-mac.json`.
+
+  The optional Mac model follows the same speaker slots throughout the source. These are already joined, so R2, R6 and R10 do not run on its turns. Once the slot count passes the [capacity check](recording.md), Delia releases the Core ML engine and makes the same R1 CAM++ prints as the standard path, with the same fingerprint. R3 and R4 apply to the resulting turns. When the regular engine takes over, all its grouping rules apply.
 
 ## Settings and defaults
 

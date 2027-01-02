@@ -2692,6 +2692,118 @@ enum S {
         return fill(pick(en, ru, es), [a0, a1])
     }
 
+    static func settingsVoicesLabel() -> String {
+        let en = "Speaker labels"
+        let ru = "Метки говорящих"
+        let es = "Etiquetas de hablante"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesUse() -> String {
+        let en = "Use Nemotron"
+        let ru = "Использовать Nemotron"
+        let es = "Usar Nemotron"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesDetail(_ a0: String) -> String {
+        let en = "Nemotron separates voices on this Mac and takes up {0}."
+        let ru = "Nemotron различает голоса на этом Mac и занимает {0}."
+        let es = "Nemotron distingue las voces en este Mac y ocupa {0}."
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsVoicesDownload() -> String {
+        let en = "Download and use Nemotron"
+        let ru = "Скачать и использовать Nemotron"
+        let es = "Descargar y usar Nemotron"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesResume() -> String {
+        let en = "Resume download and use Nemotron"
+        let ru = "Продолжить загрузку и использовать Nemotron"
+        let es = "Reanudar la descarga y usar Nemotron"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesStop() -> String {
+        let en = "Stop download"
+        let ru = "Остановить загрузку"
+        let es = "Detener descarga"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesRemove() -> String {
+        let en = "Remove Nemotron"
+        let ru = "Удалить Nemotron"
+        let es = "Eliminar Nemotron"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesProgress(_ a0: String) -> String {
+        let en = "Downloading Nemotron · {0}%"
+        let ru = "Загрузка Nemotron · {0} %"
+        let es = "Descargando Nemotron · {0} %"
+        return fill(pick(en, ru, es), [a0])
+    }
+
+    static func settingsVoicesBusy() -> String {
+        let en = "You can change this setting when Delia finishes separating voices."
+        let ru = "Эту настройку можно изменить, когда Delia закончит разделять голоса."
+        let es = "Podrás cambiar este ajuste cuando Delia termine de separar las voces."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesRepair() -> String {
+        let en = "Repair and use Nemotron"
+        let ru = "Исправить и использовать Nemotron"
+        let es = "Reparar y usar Nemotron"
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesLoad() -> String {
+        let en = "Delia is separating voices the usual way because Nemotron is unavailable."
+        let ru = "Nemotron недоступен, поэтому Delia разделяет голоса обычным способом."
+        let es = "Delia separa las voces de la forma habitual porque Nemotron no está disponible."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesSpace() -> String {
+        let en = "Free up space on this Mac and try again."
+        let ru = "Освободите место на этом Mac и повторите попытку."
+        let es = "Libera espacio en este Mac y vuelve a intentarlo."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesFailed() -> String {
+        let en = "Check your internet connection and try downloading Nemotron again."
+        let ru = "Проверьте подключение к интернету и попробуйте скачать Nemotron ещё раз."
+        let es = "Comprueba tu conexión a internet e intenta descargar Nemotron de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesSave() -> String {
+        let en = "Delia couldn’t save your speaker label setting."
+        let ru = "Не удалось сохранить настройку меток говорящих."
+        let es = "Delia no ha podido guardar el ajuste de etiquetas de hablante."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesCleanup() -> String {
+        let en = "Some files remain, so try removing Nemotron again."
+        let ru = "Остались файлы Nemotron, попробуйте удалить их ещё раз."
+        let es = "Quedan algunos archivos de Nemotron, así que intenta eliminarlo de nuevo."
+        return pick(en, ru, es)
+    }
+
+    static func settingsVoicesCapacity() -> String {
+        let en = "If Nemotron detects eight voices, Delia separates them again the usual way."
+        let ru = "Если Nemotron обнаружит восемь голосов, Delia разделит их заново обычным способом."
+        let es = "Si Nemotron detecta ocho voces, Delia vuelve a separarlas de la forma habitual."
+        return pick(en, ru, es)
+    }
+
     static func settingsRecording() -> String {
         let en = "Recording"
         let ru = "Запись"
