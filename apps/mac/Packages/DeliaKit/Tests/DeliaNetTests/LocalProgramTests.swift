@@ -129,7 +129,7 @@ private func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
 @Test func aRequestStartsTheProgramWithTheClosedArgumentsAndOnlyItsKey() async throws {
     let shipped = try shippedRun()
     let chip = ["--host", "127.0.0.1", "--port", "50123", "--offline", "--no-slots", "--no-ui",
-                "--no-ui-mcp-proxy", "--no-mmproj", "--cache-ram", "0", "-m", "/m/g.gguf",
+                "--no-ui-mcp-proxy", "--no-mmproj", "--lazy-mode", "on", "--cache-ram", "0", "-m", "/m/g.gguf",
                 "-c", "32768", "-np", "1", "-n", "4096", "--reasoning", "off", "-ngl", "99", "-t", "4"]
     #expect(programArguments(shipped, port: 50123, model: "/m/g.gguf", threads: 4, processor: false) == chip)
     #expect(programArguments(shipped, port: 50123, model: "/m/g.gguf", threads: 4, processor: true)
