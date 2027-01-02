@@ -76,12 +76,17 @@ to transcribe its audio. Export a note as Markdown, a simple text format you
 can keep with your other notes.
 
 **Use your notes with another AI assistant.** Choose Connect AI assistants in
-the sidebar to find Claude Code, Codex, GitHub Copilot, Claude, Grok Build
-(Cursor) and VS Code. With Copilot CLI installed, choose **GitHub Copilot →
+the sidebar to find Claude Code, Codex, GitHub Copilot, Google Antigravity,
+Claude, Grok Build (Cursor) and VS Code. With Copilot CLI installed, choose **GitHub Copilot →
 Connect** to set up Copilot for VS Code and the terminal. Otherwise, use
 **VS Code → Copy JSON** and merge the entry into your personal Copilot
-configuration. On Windows
-and Linux the same page is available from Settings › Sharing; on the
+configuration. For [Google Antigravity](https://antigravity.google/docs/mcp/),
+choose **Copy JSON** and add `delia` under `mcpServers` in
+`~/.gemini/config/mcp_config.json`. If you use the CLI, check
+`agy mcp list` before running the command from **Google Antigravity → Copy command**.
+Running it replaces any entry named `delia`.
+
+Windows and Linux also offer this page under Settings › Sharing. On the
 Mac the sidebar or Home opens Settings › AI apps. The local helper can read all ready saved calls,
 but cannot edit notes or read audio. First-run setup offers this optional step;
 opening or skipping it does not enable access. New installs start with access

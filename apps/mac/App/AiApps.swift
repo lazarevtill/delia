@@ -25,7 +25,7 @@ struct AiAppsConfig: Decodable, Sendable {
 
 /// A command, an install link, a draft the user reviews or a settings entry to copy. `{0}` in each text is the helper.
 struct AiClient: Decodable, Sendable {
-    enum Kind: String, Decodable, Sendable { case command, prompt, link, copy }
+    enum Kind: String, Decodable, Sendable { case command, terminal, prompt, link, copy }
     enum Encoding: String, Decodable, Sendable { case base64, percent }
     let id: String
     let kind: Kind
@@ -39,19 +39,21 @@ struct AiClient: Decodable, Sendable {
     var lookup: [String]?
     var before: [String]?
     var arguments: [String]?
+    /// Optional settings entry alongside a command for people without that CLI.
+    var manual: String?
     var bundleIds: [String]?
     var link: String?
     var payload: String?
     var encoding: Encoding?
     /// Only the command-line clients use a shell. The other templates contain JSON.
-    var copiesAnEntry: Bool { kind != .command }
+    var copiesAnEntry: Bool { kind != .command && kind != .terminal }
     @MainActor var connectButton: (title: String, label: String)? {
         let name = aiAppName(id)
         if id == "vscode" { return (S.mcpEditorProfile(), S.mcpEditorProfileLabel(name)) }
         switch kind {
         case .prompt: return (S.mcpOpenDraft(), S.mcpOpenDraftLabel(name))
         case .command, .link: return (S.mcpConnect(), S.mcpConnectLabel(name))
-        case .copy: return nil
+        case .copy, .terminal: return nil
         }
     }
     @MainActor var copyButton: (title: String, label: String) {
@@ -70,7 +72,8 @@ struct AiClient: Decodable, Sendable {
     }
     /// /mcp lists servers in a new Claude Code or Codex chat. Keep the hint out of the copied command.
     @MainActor func withConnectionCheck(_ text: String) -> String {
-        guard kind == .command else { return text }
+        guard !copiesAnEntry else { return text }
+        if id == "antigravity" { return text + " " + S.mcpCheckAntigravity() }
         if id == "copilot" { return text + " " + S.mcpCheckCopilot() }
         if id == "claude-code" { return text + " " + S.mcpCheckClaude(aiAppName(id)) }
         guard id == "codex" else { return text }
@@ -168,6 +171,7 @@ func aiAppName(_ id: String) -> String {
     case "claude-code": S.mcpAppClaudeCode()
     case "codex": S.mcpAppCodex()
     case "copilot": S.mcpAppCopilot()
+    case "antigravity": S.mcpAppAntigravity()
     case "claude-desktop": S.mcpAppClaudeDesktop()
     case "chatgpt-desktop": S.mcpAppChatgpt()
     case "cursor": S.mcpAppCursor()
@@ -315,7 +319,8 @@ func aiAppName(_ id: String) -> String {
     // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
     // Only an explicit Replace can ask Claude to remove an entry or update a known Codex entry.
     @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
-        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy,
+        guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
+              client.kind != .copy, client.kind != .terminal,
               !replace || (client.canReplace(outcomes[id]) && !removedEntries.contains(id) && replacementProgram[id] != nil)
         else { return Task {} }
         running.insert(id)
@@ -360,17 +365,23 @@ func aiAppName(_ id: String) -> String {
             await install(client, program, token: token, replace: false)
         }
     }
-    /// Give the same request as Connect, or just the settings entry if the user prefers manual setup.
+    /// Give the primary setup text, or the settings entry alone for manual setup.
     @discardableResult func copySetup(_ id: String, entry: Bool = false) -> Task<Void, Never> {
         guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }),
-              !entry || client.kind == .prompt else { return Task {} }
+              !entry || client.kind == .prompt || client.manual != nil else { return Task {} }
         running.insert(id); copying.insert(id)
         let saving = quitWaits(), token = revocation
         return Task {
             defer { running.remove(id); copying.remove(id) }
             if outcomes[id]?.offersRecovery != true { outcomes[id] = nil }
             guard await turnOn(saving, token, for: id) else { return }
-            let text = entry ? setupEntry(client, helper: helper.path) : setupText(client, helper: helper.path)
+            let text: String
+            if entry {
+                text = client.manual?.replacingOccurrences(of: "{0}", with: jsonString(helper.path))
+                    ?? setupEntry(client, helper: helper.path)
+            } else {
+                text = setupText(client, helper: helper.path)
+            }
             outcomes[id] = copy(text) ? (entry ? .copiedEntry : .copied) : .copyFailed(text: text, entry: entry)
         }
     }

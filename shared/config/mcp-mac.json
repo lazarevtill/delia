@@ -32,6 +32,14 @@
       "copy": "copilot mcp add --tools list_calls,search_calls,read_call delia -- {0}"
     },
     {
+      "id": "antigravity",
+      "kind": "terminal",
+      "program": "agy",
+      "arguments": ["mcp", "add", "--type", "stdio", "delia", "--", "{0}"],
+      "manual": "{\"mcpServers\": {\"delia\": {\"command\": {0}, \"enabledTools\": [\"list_calls\", \"search_calls\", \"read_call\"]}}}",
+      "copy": "agy mcp add --type stdio delia -- {0}"
+    },
+    {
       "id": "claude-desktop",
       "kind": "prompt",
       "link": "claude://code/new?q={0}",

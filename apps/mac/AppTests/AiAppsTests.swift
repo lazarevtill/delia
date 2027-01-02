@@ -20,7 +20,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
         let name = aiAppName(row.id), copy = row.copyButton
         #expect(copy.label.hasPrefix(copy.title) && copy.label.contains(name))
         switch row.id {
-        case "claude-code", "codex", "copilot": #expect(copy.title == S.mcpCopyCommand())
+        case "claude-code", "codex", "copilot", "antigravity": #expect(copy.title == S.mcpCopyCommand())
         case "cursor", "vscode", "other-mcp": #expect(copy.title == S.mcpCopyEntry())
         case "claude-desktop", "chatgpt-desktop": #expect(copy.title == S.mcpCopyRequest())
         default: Issue.record("Check the copy action for a new assistant")
@@ -33,7 +33,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
                 #expect(button.label == S.mcpEditorProfileLabel(name))
             } else { #expect(button.title == (row.kind == .prompt ? S.mcpOpenDraft() : S.mcpConnect())) }
         } else {
-            #expect(row.kind == .copy)
+            #expect(row.kind == .copy || row.id == "antigravity")
         }
     }
 }
@@ -51,6 +51,7 @@ private func client(_ config: AiAppsConfig, _ id: String) throws -> AiClient { t
             if client.id == "claude-code" { #expect(shown == line + " " + S.mcpCheckClaude(name)) }
             if check { #expect(shown.contains(name)) }
             else if client.id == "copilot" { #expect(shown.contains("copilot mcp get delia")) }
+            else if client.id == "antigravity" { #expect(shown.contains("agy mcp list")) }
             else { #expect(shown == line) }
         }
         #expect(!setupText(client, helper: "/Applications/Delia.app/delia-mcp").contains("/mcp "))
@@ -80,8 +81,8 @@ private func command(_ json: String, _ path: [String] = []) throws -> String? {
 // spec: mcp R1
 @Test func aPathWithSpacesQuotesAndCyrillicSurvivesEverySetupText() throws {
     let config = try aiAppsConfig(), helper = #"/Applications/My "Apps"/Делия's/Delia.app/Contents/MacOS/delia-mcp"#
-    #expect(config.clients.map(\.id) == ["claude-code", "codex", "copilot", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
-    for id in ["claude-code", "codex", "copilot"] {
+    #expect(config.clients.map(\.id) == ["claude-code", "codex", "copilot", "antigravity", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
+    for id in ["claude-code", "codex", "copilot", "antigravity"] {
         let row = try client(config, id), text = setupText(row, helper: helper)
         #expect(shellWords(text) == row.copy.split(separator: " ").map { $0 == "{0}" ? helper : String($0) }, "\(id)")
     }
@@ -424,6 +425,36 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     #expect(runs.map(\.arguments) == [["mcp", "get", "delia"], try bench.words("codex", false)])
     #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
     #expect(bench.apps.outcomes["codex"] == .added)
+}
+
+// spec: mcp R1. Antigravity's add also replaces. Delia must never run it itself.
+@MainActor @Test func antigravityCommandIsOnlyForReviewAndCopy() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps
+    let row = try client(apps.config, "antigravity")
+    #expect(row.program == "agy" && row.connectButton == nil)
+    #expect(aiAppName(row.id) == "Google Antigravity")
+    try bench.program(bench.lib, "agy", bench.records("agy.log"))
+    apps.refresh()
+    #expect(apps.found.contains(row.id) && apps.rows.first?.id == row.id)
+    await apps.connect(row.id).value
+    await apps.connect(row.id, replace: true).value
+    #expect(apps.outcomes[row.id] == nil && !apps.on)
+    await apps.copySetup(row.id).value
+    #expect(apps.outcomes[row.id] == .copied && apps.on)
+    let copied = try #require(bench.copied.first)
+    #expect(shellWords(copied) == ["agy", "mcp", "add", "--type", "stdio", "delia", "--", bench.helper])
+    await apps.copySetup(row.id, entry: true).value
+    #expect(apps.outcomes[row.id] == .copiedEntry && bench.copied.count == 2)
+    let entry = try #require(bench.copied.dropFirst().first)
+    #expect(try command(entry, ["mcpServers", "delia"]) == bench.helper)
+    let data = try #require(JSONSerialization.jsonObject(with: Data(entry.utf8)) as? [String: [String: [String: Any]]])
+    let tools = try #require(data["mcpServers"]?["delia"]?["enabledTools"] as? [String])
+    #expect(tools == ["list_calls", "search_calls", "read_call"])
+    apps.copy = { _ in false }
+    await apps.copySetup(row.id, entry: true).value
+    #expect(apps.outcomes[row.id] == .copyFailed(text: entry, entry: true))
+    #expect(bench.runs("agy.log").isEmpty)
 }
 
 // spec: mcp R1. A Copilot connection only registers the read-only tools and never replaces another entry.

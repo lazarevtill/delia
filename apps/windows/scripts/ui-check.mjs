@@ -148,6 +148,8 @@ if (assistants) {
     && document.querySelector("main .access-status") !== null
     && document.querySelectorAll("main .apps > li").length === ${setup.clients.length}
     && document.querySelector("#mcp-copilot")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-copilot']").length === 2
+    && document.querySelector("#mcp-antigravity")?.closest("li")?.querySelectorAll("button").length === 2
+    && document.querySelector("#mcp-antigravity")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-antigravity']").length === 1
     && document.querySelector("#mcp-vscode")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-vscode']").length === 2
     && document.querySelector("#mcp-draft")?.closest("li")?.querySelectorAll("button[aria-describedby~='mcp-draft']").length === 2
     && document.querySelector("#mcp-plugin")?.closest("li")?.querySelectorAll("button").length === 1

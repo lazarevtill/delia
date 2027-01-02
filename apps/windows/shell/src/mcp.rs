@@ -50,7 +50,7 @@ enum Kind {
     /// A request to the app's own assistant, which its link opens ready to send: the assistant adds Delia.
     Prompt,
     Copy,
-    /// The host runs this command. A packaged Linux app only gives the user the text.
+    /// Only the user runs this command. Used for upserts without lookup and for packaged Linux apps.
     Terminal,
 }
 
@@ -93,10 +93,26 @@ struct Client {
     payload: Option<String>,
     #[serde(default)]
     encoding: Option<Encoding>,
+    /// Optional JSON for people using the app without its command-line client.
+    #[serde(default)]
+    manual: Option<String>,
     copy: String,
 }
 
 impl Client {
+    fn can_connect(&self) -> bool {
+        matches!(self.kind, Kind::Command | Kind::Link | Kind::Prompt)
+    }
+
+    fn manual_entry(&self, helper: &Path) -> Option<String> {
+        if self.kind == Kind::Prompt {
+            return Some(copy_text(self, helper));
+        }
+        self.manual
+            .as_ref()
+            .map(|entry| entry.replace("{0}", &json_path(helper)))
+    }
+
     fn supports_replace(&self) -> bool {
         self.kind == Kind::Command
             && match self.id.as_str() {
@@ -161,12 +177,16 @@ fn launcher_setup(setup: &mut Setup, args: &[String]) {
         .map(|s| serde_json::to_string(s).unwrap())
         .collect::<Vec<_>>()
         .join(" ");
+    let value = format!("{{0}}, \"args\": {json}");
     for client in &mut setup.clients {
-        if client.kind == Kind::Command {
+        client.manual = client
+            .manual
+            .as_ref()
+            .map(|entry| entry.replace("{0}", &value));
+        if matches!(client.kind, Kind::Command | Kind::Terminal) {
             client.copy = client.copy.replace("\"{0}\"", &format!("{{0}} {text}"));
             client.kind = Kind::Terminal;
         } else {
-            let value = format!("{{0}}, \"args\": {json}");
             client.copy = client.copy.replace("{0}", &value);
             client.payload = client
                 .payload
@@ -184,7 +204,7 @@ pub struct Row {
     kind: Kind,
     found: bool,
     copy: String,
-    /// A prompt can also be installed by hand without using an assistant.
+    /// Manual setup without running a command or asking an assistant.
     entry: Option<String>,
 }
 
@@ -260,7 +280,7 @@ pub async fn mcp_connect(
     let client = SETUP
         .clients
         .iter()
-        .find(|client| client.id == id && !matches!(client.kind, Kind::Copy | Kind::Terminal))
+        .find(|client| client.id == id && client.can_connect())
         .ok_or_else(|| s::error_unexpected(&id))?;
     if replace && !client.supports_replace() {
         return Ok(Connected::Cancelled);
@@ -509,7 +529,7 @@ fn view(on: Option<bool>, restart_required: bool, helper: Option<&Path>) -> McpV
             kind: client.kind,
             found: found(client),
             copy: setup_text(client, helper),
-            entry: (client.kind == Kind::Prompt).then(|| copy_text(client, helper)),
+            entry: client.manual_entry(helper),
         })
         .collect();
     McpView {
@@ -533,6 +553,7 @@ fn app_name(id: &str) -> String {
         "claude-code" => s::mcp_app_claude_code(),
         "codex" => s::mcp_app_codex(),
         "copilot" => s::mcp_app_copilot(),
+        "antigravity" => s::mcp_app_antigravity(),
         "claude-desktop" => s::mcp_app_claude_desktop(),
         "chatgpt-desktop" => s::mcp_app_chatgpt(),
         "cursor" => s::mcp_app_cursor(),
@@ -973,7 +994,7 @@ mod tests {
         .setup;
         super::appimage_setup(&mut setup);
         let helper = Path::new("/home/Test $user's/Delia.AppImage");
-        assert_packaged_copilot(
+        assert_packaged_assistants(
             &setup,
             helper,
             "'/home/Test $user'\"'\"'s/Delia.AppImage' \"--mcp\"",
@@ -1005,7 +1026,7 @@ mod tests {
         .unwrap()
         .setup;
         super::flatpak_setup(&mut setup);
-        assert_packaged_copilot(
+        assert_packaged_assistants(
             &setup,
             Path::new("flatpak"),
             "'flatpak' \"run\" \"--command=delia-mcp\" \"cloud.lazarev.delia\"",
@@ -1033,11 +1054,32 @@ mod tests {
         }
     }
 
-    // spec: mcp R1. Both paths into Copilot use the same package and the same three read-only tools.
+    // spec: mcp R1. Manual and command setup point to the same package.
     #[cfg(target_os = "linux")]
-    fn assert_packaged_copilot(setup: &super::Setup, helper: &Path, command: &str, args: &[&str]) {
+    fn assert_packaged_assistants(
+        setup: &super::Setup,
+        helper: &Path,
+        command: &str,
+        args: &[&str],
+    ) {
         let client = |id: &str| setup.clients.iter().find(|c| c.id == id).unwrap();
+        let agy = client("antigravity");
+        assert_eq!(agy.kind, Kind::Terminal);
+        assert_eq!(
+            copy_text(agy, helper),
+            format!("agy mcp add --type stdio delia -- {command}")
+        );
         let tools = ["list_calls", "search_calls", "read_call"];
+        let entry: serde_json::Value =
+            serde_json::from_str(&agy.manual_entry(helper).unwrap()).unwrap();
+        assert_eq!(
+            entry,
+            serde_json::json!({
+                "mcpServers": { "delia": {
+                    "command": helper, "args": args, "enabledTools": tools
+                }}
+            })
+        );
         assert_eq!(
             copy_text(client("copilot"), helper),
             format!(
@@ -1129,6 +1171,29 @@ mod tests {
 
     // spec: mcp R1
     #[test]
+    fn antigravity_offers_a_local_entry_but_cannot_run_the_upsert() {
+        let agy = SETUP
+            .clients
+            .iter()
+            .find(|c| c.id == "antigravity")
+            .unwrap();
+        assert!(!agy.can_connect() && !agy.supports_replace());
+        assert_eq!(agy.program.as_deref(), Some("agy"));
+        let path = fixture().helper;
+        let entry: serde_json::Value =
+            serde_json::from_str(&agy.manual_entry(&path).unwrap()).unwrap();
+        assert_eq!(
+            entry,
+            serde_json::json!({
+                "mcpServers": { "delia": {
+                    "command": path, "enabledTools": ["list_calls", "search_calls", "read_call"]
+                }}
+            })
+        );
+    }
+
+    // spec: mcp R1
+    #[test]
     fn each_app_of_the_config_has_what_its_kind_needs() {
         assert!(SETUP.command_seconds > 0 && !SETUP.extensions.is_empty());
         for client in &SETUP.clients {
@@ -1183,7 +1248,9 @@ mod tests {
         assert_eq!(fixture.texts.len(), SETUP.clients.len());
         for (text, client) in fixture.texts.iter().zip(&SETUP.clients) {
             assert_eq!(text.id, client.id);
-            let expected = if cfg!(target_os = "linux") && client.kind == Kind::Command {
+            let expected = if cfg!(target_os = "linux")
+                && matches!(client.kind, Kind::Command | Kind::Terminal)
+            {
                 text.copy.replace('"', "'")
             } else {
                 text.copy.clone()

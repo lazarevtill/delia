@@ -12,7 +12,7 @@ export interface AppRow {
   found: boolean;
   /** What Copy gives, with the helper's path in it: a command, an entry, or a request to the app's assistant. */
   copy: string;
-  /** The JSON alone, for manual setup without an assistant. */
+  /** The JSON alone, for manual setup without a command or assistant. */
   entry?: string | null;
 }
 
@@ -32,6 +32,7 @@ export function appName(id: string): string {
     "claude-code": S.mcpAppClaudeCode,
     codex: S.mcpAppCodex,
     copilot: S.mcpAppCopilot,
+    antigravity: S.mcpAppAntigravity,
     "claude-desktop": S.mcpAppClaudeDesktop,
     "chatgpt-desktop": S.mcpAppChatgpt,
     cursor: S.mcpAppCursor,
@@ -61,6 +62,7 @@ export function setupButtons(row: AppRow) {
 function withConnectionCheck(row: AppRow, text: string): string {
   if (row.kind !== "command" && row.kind !== "terminal") return text;
   if (row.id === "copilot") return text + " " + S.mcpCheckCopilot();
+  if (row.id === "antigravity") return text + " " + S.mcpCheckAntigravity();
   if (row.id === "claude-code") return text + " " + S.mcpCheckClaude(appName(row.id));
   if (row.id === "codex") return text + " " + S.mcpCheckConnection(appName(row.id));
   return text;
@@ -94,6 +96,7 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
 
 /** Shown before the user gives an app the setup text. */
 export function setupHint(row: AppRow): string | undefined {
+  if (row.id === "antigravity") return S.mcpAntigravityList() + " " + S.mcpAntigravityHint();
   if (row.id === "codex") return S.mcpCodexHint();
   if (row.id === "copilot") return row.kind === "terminal" ? S.mcpCopilotTerminal() : S.mcpCopilotHint() + " " + S.mcpCopilotShell();
   if (row.id === "vscode") return S.mcpVscodeHint();
@@ -125,9 +128,13 @@ export function canReplace(row: AppRow, outcome?: Outcome): boolean {
     (row.id === "claude-code" && outcome === "failed"));
 }
 
+function entryHint(row: AppRow): string {
+  return row.id === "antigravity" ? S.mcpPasteAntigravity() : S.mcpManual();
+}
+
 /** A refused clipboard write leaves only what that button would have copied. */
 export function manualSetup(row: AppRow, outcome?: Outcome) {
-  if (outcome === "entryFailed" && row.entry) return { text: row.entry, hint: S.mcpManual() };
+  if (outcome === "entryFailed" && row.entry) return { text: row.entry, hint: entryHint(row) };
   if (outcome === "copyFailed") return { text: row.copy, hint: pasteLine(row) };
   return undefined;
 }
@@ -278,7 +285,7 @@ export function setupMessage(row: AppRow, action?: Action, outcome?: Outcome): s
   if (action) return row.kind === "prompt" ? S.mcpOpeningDraft(name) : S.mcpConnecting(name);
   switch (outcome) {
     case "copied": return S.mcpCopied() + ". " + pasteLine(row);
-    case "copiedEntry": return S.mcpManual();
+    case "copiedEntry": return row.kind === "terminal" ? S.mcpCopied() + ". " + entryHint(row) : entryHint(row);
     case "entryFailed":
     case "copyFailed": return S.mcpCopyFailed(name);
     case undefined: return "";

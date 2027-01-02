@@ -691,6 +691,7 @@ struct UICheckConfig: Decodable {
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
         try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpCodexHint(),
+                                           S.mcpAntigravityList() + " " + S.mcpAntigravityHint(),
                                            S.mcpCopilotHint() + " " + S.mcpCopilotShell(), S.mcpVscodeHint(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
         try require(!apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0"), "ai-apps-initial-off")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-enable")
@@ -700,11 +701,21 @@ struct UICheckConfig: Decodable {
             if row.kind == .prompt { return [S.mcpOpenDraftLabel(name), S.mcpCopyRequestLabel(name)] }
             if row.pluginManifest != nil { return [S.mcpCopyRequestLabel(name)] }
             if row.kind == .copy { return [S.mcpCopyEntryLabel(name)] }
+            if row.kind == .terminal { return [S.mcpCopyEntryLabel(name), S.mcpCopyCommandLabel(name)] }
             if row.id == "vscode" { return [S.mcpCopyEntryLabel(name), S.mcpEditorProfileLabel(name)] }
             return [S.mcpConnectLabel(name), row.copiesAnEntry ? S.mcpCopyEntryLabel(name) : S.mcpCopyCommandLabel(name)]
         }
         try require(controls.allSatisfy { label in all().contains { $0.role == "AXButton" && $0.label == label } }, "ai-apps-labels")
         try require(!shows([S.mcpConnectLabel(S.mcpAppOther())]), "ai-apps-copy-only")
+        try require(!shows([S.mcpConnectLabel(S.mcpAppAntigravity())]), "ai-apps-terminal-only")
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyEntryLabel(S.mcpAppAntigravity())), "ai-apps-antigravity-settings")
+        try await until("ai-apps-antigravity-json") {
+            apps.outcomes["antigravity"] == .copiedEntry && shows([S.mcpCopied() + ". " + S.mcpPasteAntigravity()])
+        }
+        try require(pressAccessibilityElement(settings, label: S.mcpCopyCommandLabel(S.mcpAppAntigravity())), "ai-apps-antigravity")
+        try await until("ai-apps-antigravity-command") {
+            apps.outcomes["antigravity"] == .copied && shows([S.mcpPasteTerminal() + " " + S.mcpCheckAntigravity()])
+        }
         try require(pressAccessibilityElement(settings, label: S.mcpCopyCommandLabel(S.mcpAppCopilot())), "ai-apps-copilot")
         try await until("ai-apps-copilot-command") {
             apps.outcomes["copilot"] == .copied && shows([S.mcpPasteTerminal() + " " + S.mcpCheckCopilot()])

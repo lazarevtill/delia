@@ -126,6 +126,8 @@ def webkitgtk(app, step):
 
     copies = [
         ("mcp.app.copilot", "mcp.copy-command-label", label("mcp.paste-console") + " " + label("mcp.check-copilot")),
+        ("mcp.app.antigravity", "mcp.copy-command-label", label("mcp.paste-console") + " " + label("mcp.check-antigravity")),
+        ("mcp.app.antigravity", "mcp.copy-entry-label", label("mcp.paste-antigravity")),
         ("mcp.app.vscode", "mcp.copy-entry-label", label("mcp.paste-vscode")),
         ("mcp.app.other", "mcp.copy-entry-label", label("mcp.paste-other")),
     ]

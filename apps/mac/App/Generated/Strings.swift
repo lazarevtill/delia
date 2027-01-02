@@ -1313,6 +1313,27 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func mcpAntigravityList() -> String {
+        let en = "If you use Antigravity CLI, check agy mcp list first."
+        let ru = "Если вы используете Antigravity CLI, сначала проверьте список командой agy mcp list."
+        let es = "Si usas Antigravity CLI, revisa primero la lista con agy mcp list."
+        return pick(en, ru, es)
+    }
+
+    static func mcpAntigravityHint() -> String {
+        let en = "Running the copied command replaces any entry named delia."
+        let ru = "Скопированная команда при запуске заменит запись delia, если она уже есть."
+        let es = "Al ejecutar el comando copiado se sustituirá cualquier entrada llamada delia."
+        return pick(en, ru, es)
+    }
+
+    static func mcpPasteAntigravity() -> String {
+        let en = "In ~/.gemini/config/mcp_config.json, add delia under mcpServers and keep your other entries."
+        let ru = "В файле ~/.gemini/config/mcp_config.json добавьте delia в раздел mcpServers, сохранив остальные записи."
+        let es = "En ~/.gemini/config/mcp_config.json, añade delia a mcpServers sin borrar las demás entradas."
+        return pick(en, ru, es)
+    }
+
     static func mcpCopilotHint() -> String {
         let en = "Connect with Copilot CLI or use Copy JSON under VS Code."
         let ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code."
@@ -1516,6 +1537,13 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpCheckAntigravity() -> String {
+        let en = "Run agy mcp list to check for Delia."
+        let ru = "Выполните agy mcp list и найдите Delia в списке."
+        let es = "Ejecuta agy mcp list y busca Delia en la lista."
+        return pick(en, ru, es)
+    }
+
     static func mcpCheckCopilot() -> String {
         let en = "To check the entry, run copilot mcp get delia in a terminal."
         let ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia."
@@ -1646,6 +1674,13 @@ enum S {
         let en = "GitHub Copilot"
         let ru = "GitHub Copilot"
         let es = "GitHub Copilot"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAppAntigravity() -> String {
+        let en = "Google Antigravity"
+        let ru = "Google Antigravity"
+        let es = "Google Antigravity"
         return pick(en, ru, es)
     }
 

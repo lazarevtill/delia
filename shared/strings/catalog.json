@@ -2507,6 +2507,33 @@
         "mac"
       ]
     },
+    "mcp.antigravity-list": {
+      "en": "If you use Antigravity CLI, check agy mcp list first.",
+      "ru": "Если вы используете Antigravity CLI, сначала проверьте список командой agy mcp list.",
+      "es": "Si usas Antigravity CLI, revisa primero la lista con agy mcp list.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.antigravity-hint": {
+      "en": "Running the copied command replaces any entry named delia.",
+      "ru": "Скопированная команда при запуске заменит запись delia, если она уже есть.",
+      "es": "Al ejecutar el comando copiado se sustituirá cualquier entrada llamada delia.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.paste-antigravity": {
+      "en": "In ~/.gemini/config/mcp_config.json, add delia under mcpServers and keep your other entries.",
+      "ru": "В файле ~/.gemini/config/mcp_config.json добавьте delia в раздел mcpServers, сохранив остальные записи.",
+      "es": "En ~/.gemini/config/mcp_config.json, añade delia a mcpServers sin borrar las demás entradas.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
     "mcp.copilot-hint": {
       "en": "Connect with Copilot CLI or use Copy JSON under VS Code.",
       "ru": "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.",
@@ -2779,6 +2806,15 @@
         "windows"
       ]
     },
+    "mcp.check-antigravity": {
+      "en": "Run agy mcp list to check for Delia.",
+      "ru": "Выполните agy mcp list и найдите Delia в списке.",
+      "es": "Ejecuta agy mcp list y busca Delia en la lista.",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
     "mcp.check-copilot": {
       "en": "To check the entry, run copilot mcp get delia in a terminal.",
       "ru": "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.",
@@ -2978,6 +3014,15 @@
       "en": "GitHub Copilot",
       "ru": "GitHub Copilot",
       "es": "GitHub Copilot",
+      "platforms": [
+        "mac",
+        "windows"
+      ]
+    },
+    "mcp.app.antigravity": {
+      "en": "Google Antigravity",
+      "ru": "Google Antigravity",
+      "es": "Google Antigravity",
       "platforms": [
         "mac",
         "windows"

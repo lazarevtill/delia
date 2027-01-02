@@ -1798,6 +1798,27 @@ function _mcpCodexHint(): string {
   return pick(en, ru, es);
 }
 export { _mcpCodexHint as mcpCodexHint };
+function _mcpAntigravityList(): string {
+  const en = "If you use Antigravity CLI, check agy mcp list first.";
+  const ru = "Если вы используете Antigravity CLI, сначала проверьте список командой agy mcp list.";
+  const es = "Si usas Antigravity CLI, revisa primero la lista con agy mcp list.";
+  return pick(en, ru, es);
+}
+export { _mcpAntigravityList as mcpAntigravityList };
+function _mcpAntigravityHint(): string {
+  const en = "Running the copied command replaces any entry named delia.";
+  const ru = "Скопированная команда при запуске заменит запись delia, если она уже есть.";
+  const es = "Al ejecutar el comando copiado se sustituirá cualquier entrada llamada delia.";
+  return pick(en, ru, es);
+}
+export { _mcpAntigravityHint as mcpAntigravityHint };
+function _mcpPasteAntigravity(): string {
+  const en = "In ~/.gemini/config/mcp_config.json, add delia under mcpServers and keep your other entries.";
+  const ru = "В файле ~/.gemini/config/mcp_config.json добавьте delia в раздел mcpServers, сохранив остальные записи.";
+  const es = "En ~/.gemini/config/mcp_config.json, añade delia a mcpServers sin borrar las demás entradas.";
+  return pick(en, ru, es);
+}
+export { _mcpPasteAntigravity as mcpPasteAntigravity };
 function _mcpCopilotHint(): string {
   const en = "Connect with Copilot CLI or use Copy JSON under VS Code.";
   const ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.";
@@ -1980,6 +2001,13 @@ function _mcpCheckClaude(a0: string): string {
   return fill(pick(en, ru, es), [a0]);
 }
 export { _mcpCheckClaude as mcpCheckClaude };
+function _mcpCheckAntigravity(): string {
+  const en = "Run agy mcp list to check for Delia.";
+  const ru = "Выполните agy mcp list и найдите Delia в списке.";
+  const es = "Ejecuta agy mcp list y busca Delia en la lista.";
+  return pick(en, ru, es);
+}
+export { _mcpCheckAntigravity as mcpCheckAntigravity };
 function _mcpCheckCopilot(): string {
   const en = "To check the entry, run copilot mcp get delia in a terminal.";
   const ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";
@@ -2099,6 +2127,13 @@ function _mcpAppCopilot(): string {
   return pick(en, ru, es);
 }
 export { _mcpAppCopilot as mcpAppCopilot };
+function _mcpAppAntigravity(): string {
+  const en = "Google Antigravity";
+  const ru = "Google Antigravity";
+  const es = "Google Antigravity";
+  return pick(en, ru, es);
+}
+export { _mcpAppAntigravity as mcpAppAntigravity };
 function _mcpAppClaudeDesktop(): string {
   const en = "Claude";
   const ru = "Claude";

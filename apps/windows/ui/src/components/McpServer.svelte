@@ -121,7 +121,7 @@
       {@const buttons = setupButtons(row)}
       <li>
         <div class="row" aria-busy={!!action}>
-          <span class="name">{name}{#if row.found}<span class="detected">{row.kind === "command" ? S.mcpCommandFound() : S.mcpDetected()}</span>{/if}</span>
+          <span class="name">{name}{#if row.found}<span class="detected">{row.kind === "command" || row.kind === "terminal" ? S.mcpCommandFound() : S.mcpDetected()}</span>{/if}</span>
           <div class="actions">
             {#snippet copyButton()}
               <button
@@ -133,6 +133,16 @@
                 onclick={(event) => showResult(event, actions.copy(row))}>{buttons.copy.title}</button
               >
             {/snippet}
+            {#if row.kind === "terminal" && row.entry}
+              <button
+                type="button"
+                aria-label={S.mcpCopyEntryLabel(name)}
+                aria-describedby={detail}
+                title={detail ? S.mcpSetupEnablesAccess() : undefined}
+                aria-disabled={!!action}
+                onclick={(event) => showResult(event, actions.copy(row, true))}>{S.mcpCopyEntry()}</button
+              >
+            {/if}
             {#if row.id === "vscode"}{@render copyButton()}{/if}
             {#if buttons.connect}
               <button

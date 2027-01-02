@@ -16,11 +16,14 @@ $access = $catalog.'mcp.switch'.en
 $other = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.other'.en
 $plugin = $catalog.'mcp.copy-request-label'.en -f $catalog.'mcp.app.chatgpt'.en
 $copilot = $catalog.'mcp.copy-command-label'.en -f $catalog.'mcp.app.copilot'.en
+$antigravity = $catalog.'mcp.copy-command-label'.en -f $catalog.'mcp.app.antigravity'.en
+$antigravityJson = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.antigravity'.en
 $editor = $catalog.'mcp.copy-entry-label'.en -f $catalog.'mcp.app.vscode'.en
 $profile = $catalog.'mcp.editor-profile-label'.en -f $catalog.'mcp.app.vscode'.en
 $pluginError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.chatgpt'.en
 $copyError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.other'.en
 $copilotError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.copilot'.en
+$antigravityError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.antigravity'.en
 $editorError = $catalog.'mcp.copy-failed'.en -f $catalog.'mcp.app.vscode'.en
 $ourProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, $AppProcessId)
 $ourTitle = [PropertyCondition]::new([AutomationElement]::NameProperty, $catalog.'app.name'.en)
@@ -37,7 +40,7 @@ function Wait-DeliaControl([string]$Name, [switch]$Link, [switch]$Second) {
                 $elements = $window.FindAll([TreeScope]::Descendants, [Condition]::TrueCondition)
                 $hits = 0
                 foreach ($element in $elements) {
-                    if ($Step -eq 'copy' -and $element.Current.Name -in @($copyError, $pluginError, $copilotError, $editorError)) {
+                    if ($Step -eq 'copy' -and $element.Current.Name -in @($copyError, $pluginError, $copilotError, $antigravityError, $editorError)) {
                         throw 'WebView2 refused the setup copy'
                     }
                     if ($Link -and $element.Current.ControlType -ne [ControlType]::Hyperlink) { continue }
@@ -67,6 +70,8 @@ function Open-DeliaPage([string]$Name, [switch]$Second) {
 
 function Confirm-DeliaAccessOff {
     $null = Wait-DeliaControl $copilot
+    $null = Wait-DeliaControl $antigravity
+    $null = Wait-DeliaControl $antigravityJson
     $null = Wait-DeliaControl $editor
     $null = Wait-DeliaControl $profile
     $null = Wait-DeliaControl $other
@@ -77,6 +82,12 @@ function Confirm-DeliaAccessOff {
 }
 
 if ($Step -eq 'copy') {
+    $button = Wait-DeliaControl $antigravityJson
+    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-antigravity'.en)
+    $button = Wait-DeliaControl $antigravity
+    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-console'.en + ' ' + $catalog.'mcp.check-antigravity'.en)
     $button = Wait-DeliaControl $copilot
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $null = Wait-DeliaControl ($catalog.'mcp.copied'.en + '. ' + $catalog.'mcp.paste-console'.en + ' ' + $catalog.'mcp.check-copilot'.en)

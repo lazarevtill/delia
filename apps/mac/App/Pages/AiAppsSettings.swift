@@ -63,6 +63,7 @@ private struct AiAppRow: View {
     private var running: Bool { apps.running.contains(client.id) }
     private var plugin: Bool { client.pluginManifest != nil }
     private var setupHint: String? {
+        if client.id == "antigravity" { return S.mcpAntigravityList() + " " + S.mcpAntigravityHint() }
         if client.id == "codex" { return S.mcpCodexHint() }
         if client.id == "copilot" { return S.mcpCopilotHint() + " " + S.mcpCopilotShell() }
         if client.id == "vscode" { return S.mcpVscodeHint() }
@@ -73,6 +74,7 @@ private struct AiAppRow: View {
     private var actionHint: String {
         [apps.on ? nil : S.mcpSetupEnablesAccess(), setupHint].compactMap { $0 }.joined(separator: " ")
     }
+    private var manualHint: String { client.id == "antigravity" ? S.mcpPasteAntigravity() : S.mcpManual() }
     private var paste: String {
         if client.settingsFile != nil { return S.mcpPasteFileMac() }
         if client.kind == .copy { return plugin ? S.mcpPastePlugin() : S.mcpPasteOther() }
@@ -111,7 +113,7 @@ private struct AiAppRow: View {
         case .slow: return S.mcpSlow(name)
         case .notFound: return S.mcpNotFound(name)
         case .copied: return S.mcpCopied()
-        case .copiedEntry: return S.mcpManual()
+        case .copiedEntry: return client.manual == nil ? manualHint : S.mcpCopied() + ". " + manualHint
         case .copyFailed: return S.mcpCopyFailed(name)
         case nil: return nil
         }
@@ -137,7 +139,7 @@ private struct AiAppRow: View {
                     Text(S.mcpSetupText(name)).font(.caption).foregroundStyle(.secondary)
                     Text(verbatim: text).font(.system(.caption, design: .monospaced))
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    if entry { line(S.mcpManual()) } else { pasteHelp }
+                    if entry { line(manualHint) } else { pasteHelp }
                 }
                 if client.kind == .command && (outcome?.offersRecovery == true || removed) {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
@@ -187,7 +189,7 @@ private struct AiAppRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
             if apps.found.contains(client.id) {
-                Text(client.kind == .command ? S.mcpCommandFound() : S.mcpDetected()).font(.caption).foregroundStyle(.secondary)
+                Text(client.copiesAnEntry ? S.mcpDetected() : S.mcpCommandFound()).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -203,6 +205,13 @@ private struct AiAppRow: View {
     }
 
     @ViewBuilder private var setupButtons: some View {
+        if client.manual != nil {
+            let hint = apps.on ? manualHint : S.mcpSetupEnablesAccess() + " " + manualHint
+            Button(S.mcpCopyEntry()) { apps.copySetup(client.id, entry: true) }
+                .accessibilityLabel(S.mcpCopyEntryLabel(name))
+                .accessibilityHint(Text(hint))
+                .help(hint)
+        }
         if client.id == "vscode" { copyButton }
         if let connect = client.connectButton {
             // Only running the copied command can skip the existing-entry check.

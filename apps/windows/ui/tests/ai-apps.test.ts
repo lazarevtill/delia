@@ -11,6 +11,57 @@ import mcp from "../../../../shared/config/mcp.json" with { type: "json" };
 import mac from "../../../../shared/config/mcp-mac.json" with { type: "json" };
 import desktop from "../../../../shared/fixtures/mcp/windows-apps.json" with { type: "json" };
 
+// spec: mcp R1. agy mcp add updates a namesake without asking and has no per-entry get.
+test("Antigravity offers a command to review with a warning before copy and a separate check", async () => {
+  for (const clients of [mac.clients, mcp.setup.clients]) {
+    const client = clients.find((entry) => entry.id === "antigravity");
+    assert.ok(client);
+    assert.equal(client.kind, "terminal");
+    assert.equal(client.program, "agy");
+    assert.deepEqual(client.arguments, ["mcp", "add", "--type", "stdio", "delia", "--", "{0}"]);
+    assert.equal(client.copy.replace('"{0}"', "{0}"), "agy mcp add --type stdio delia -- {0}");
+    const manual = "manual" in client && client.manual;
+    assert.ok(typeof manual === "string");
+    const path = "Delia \"Делия\"/delia-mcp";
+    assert.deepEqual(JSON.parse(manual.replace("{0}", () => JSON.stringify(path))), {
+      mcpServers: { delia: { command: path, enabledTools: mcp.tools.map(t => t.name) } },
+    });
+  }
+  const { row, actions, calls, state, io, saved } = assistants("antigravity");
+  row.kind = "terminal";
+  row.entry = "settings";
+  row.found = true;
+  await actions.refresh();
+  assert.ok(state.known && state.helperReady);
+  await actions.connect(row);
+  await actions.connect(row, true, true);
+  assert.equal(calls.length, 0);
+  assert.equal(saved.length, 0);
+  await actions.copy(row, true);
+  await actions.copy(row);
+  assert.deepEqual(calls, ["settings", "setup"]);
+  io.write = async () => { throw new Error("clipboard unavailable"); };
+  await actions.copy(row, true);
+  assert.equal(state.outcomes[row.id], "entryFailed");
+  await actions.copy(row);
+  assert.equal(state.outcomes[row.id], "copyFailed");
+  each(() => {
+    assert.equal(appName(row.id), "Google Antigravity");
+    assert.equal(setupButtons(row).connect, undefined);
+    assert.equal(setupButtons(row).copy.title, S.mcpCopyCommand());
+    assert.match(setupHint(row)!, /delia/);
+    assert.match(setupHint(row)!, /Antigravity CLI.*agy mcp list/);
+    assert.match(pasteLine(row), /agy mcp list/);
+    assert.deepEqual(manualSetup(row, "copyFailed"), { text: "setup", hint: pasteLine(row) });
+    const jsonHint = manualSetup(row, "entryFailed")!;
+    assert.equal(jsonHint.text, row.entry);
+    assert.match(jsonHint.hint, /mcp_config\.json/);
+    assert.match(jsonHint.hint, /mcpServers/);
+    assert.ok(setupMessage(row, undefined, "copiedEntry").includes(jsonHint.hint));
+  });
+  assert.match(setupHint(row)!, /replace/);
+});
+
 // spec: mcp R1
 test("Copilot Global uses the CLI's three-tool filter and keeps an existing server", () => {
   for (const clients of [mcp.setup.clients, mac.clients]) {
@@ -41,32 +92,34 @@ test("Copilot Global uses the CLI's three-tool filter and keeps an existing serv
 });
 
 // spec: mcp R1. Check the command on every platform. On Windows, pass it to a local stand-in through both shells.
-test("the Copilot command preserves the tool list, separator and quoted helper path for PowerShell and cmd", () => {
-  const setup = desktop.texts.find((client) => client.id === "copilot")!;
-  const template = mcp.setup.clients.find((client) => client.id === "copilot")!.copy;
-  assert.equal(template.replace("{0}", desktop.helper), setup.copy);
-  assert.match(setup.copy, /^copilot mcp add --tools list_calls,search_calls,read_call delia -- "[A-Za-z0-9:.\\ -]+"$/);
-  if (process.platform !== "win32") return;
-  const cwd = mkdtempSync(join(tmpdir(), "Delia command "));
-  try {
-    writeFileSync(join(cwd, "args.cjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
-    writeFileSync(join(cwd, "probe.cmd"), '@echo off\r\n@"%DELIA_TEST_NODE%" args.cjs %*\r\n');
-    const env = { ...process.env, DELIA_TEST_NODE: process.execPath };
-    for (const invocation of [".\\probe.cmd", "node args.cjs"]) {
-      const command = setup.copy.replace(/^copilot/, invocation);
-      for (const [file, flags] of [
-        ["cmd.exe", ["/d", "/c"]],
-        ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"]],
-      ] as const) {
-        const run = spawnSync(file, [...flags, command], { cwd, env, windowsVerbatimArguments: file === "cmd.exe", encoding: "utf8" });
-        assert.equal(run.status, 0, file + " " + run.stderr);
-        assert.deepEqual(JSON.parse(run.stdout), setup.arguments, file + " " + invocation);
+for (const [id, program] of [["copilot", "copilot"], ["antigravity", "agy"]]) {
+  test(program + " preserves the flags, separator and quoted helper path for PowerShell and cmd", () => {
+    const setup = desktop.texts.find((client) => client.id === id)!;
+    const template = mcp.setup.clients.find((client) => client.id === id)!.copy;
+    assert.equal(template.replace("{0}", desktop.helper), setup.copy);
+    assert.match(setup.copy, /^(?:copilot mcp add --tools list_calls,search_calls,read_call|agy mcp add --type stdio) delia -- "[A-Za-z0-9:.\\ -]+"$/);
+    if (process.platform !== "win32") return;
+    const cwd = mkdtempSync(join(tmpdir(), "Delia command "));
+    try {
+      writeFileSync(join(cwd, "args.cjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
+      writeFileSync(join(cwd, "probe.cmd"), '@echo off\r\n@"%DELIA_TEST_NODE%" args.cjs %*\r\n');
+      const env = { ...process.env, DELIA_TEST_NODE: process.execPath };
+      for (const invocation of [".\\probe.cmd", "node args.cjs"]) {
+        const command = setup.copy.replace(program, invocation);
+        for (const [file, flags] of [
+          ["cmd.exe", ["/d", "/c"]],
+          ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"]],
+        ] as const) {
+          const run = spawnSync(file, [...flags, command], { cwd, env, windowsVerbatimArguments: file === "cmd.exe", encoding: "utf8" });
+          assert.equal(run.status, 0, file + " " + run.stderr);
+          assert.deepEqual(JSON.parse(run.stdout), setup.arguments, file + " " + invocation);
+        }
       }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-});
+  });
+}
 
 // spec: mcp R1
 test("the older editor profile action is distinct from portable Copilot setup", () => {

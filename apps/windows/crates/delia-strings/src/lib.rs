@@ -1826,6 +1826,27 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn mcp_antigravity_list() -> String {
+        let en = "If you use Antigravity CLI, check agy mcp list first.";
+        let ru = "Если вы используете Antigravity CLI, сначала проверьте список командой agy mcp list.";
+        let es = "Si usas Antigravity CLI, revisa primero la lista con agy mcp list.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_antigravity_hint() -> String {
+        let en = "Running the copied command replaces any entry named delia.";
+        let ru = "Скопированная команда при запуске заменит запись delia, если она уже есть.";
+        let es = "Al ejecutar el comando copiado se sustituirá cualquier entrada llamada delia.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_paste_antigravity() -> String {
+        let en = "In ~/.gemini/config/mcp_config.json, add delia under mcpServers and keep your other entries.";
+        let ru = "В файле ~/.gemini/config/mcp_config.json добавьте delia в раздел mcpServers, сохранив остальные записи.";
+        let es = "En ~/.gemini/config/mcp_config.json, añade delia a mcpServers sin borrar las demás entradas.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_copilot_hint() -> String {
         let en = "Connect with Copilot CLI or use Copy JSON under VS Code.";
         let ru = "Подключитесь через Copilot CLI или выберите «Скопировать JSON» в строке VS Code.";
@@ -2008,6 +2029,13 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_check_antigravity() -> String {
+        let en = "Run agy mcp list to check for Delia.";
+        let ru = "Выполните agy mcp list и найдите Delia в списке.";
+        let es = "Ejecuta agy mcp list y busca Delia en la lista.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_check_copilot() -> String {
         let en = "To check the entry, run copilot mcp get delia in a terminal.";
         let ru = "Чтобы проверить запись, выполните в терминале команду copilot mcp get delia.";
@@ -2124,6 +2152,13 @@ pub mod s {
         let en = "GitHub Copilot";
         let ru = "GitHub Copilot";
         let es = "GitHub Copilot";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_app_antigravity() -> String {
+        let en = "Google Antigravity";
+        let ru = "Google Antigravity";
+        let es = "Google Antigravity";
         pick(en, ru, es).to_string()
     }
 
