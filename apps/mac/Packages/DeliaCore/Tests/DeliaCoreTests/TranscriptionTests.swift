@@ -218,6 +218,46 @@ private func replayMacTranscript(_ folder: URL) throws {
 @Test func everyMacTranscriptFixture() throws {
     try replayMacTranscript(fixtureRoot.appending(path:"shared/fixtures/mac-transcript"))
 }
+
+/// A short turn can end before an earlier, longer one. Inside, outside and between turns the same ties apply.
+// spec: recording R19 R33
+@Test func speakerLookupKeepsOverlapsEqualDistancesAndStrictLimits() {
+    let turns = [
+        VoiceTurn(speaker: "later", start: 14, end: 16),
+        VoiceTurn(speaker: "short", start: 6, end: 7),
+        VoiceTurn(speaker: "b", start: 1, end: 10),
+        VoiceTurn(speaker: "a", start: 1, end: 9),
+        VoiceTurn(speaker: "early", start: 0, end: 2)
+    ]
+    let index = TranscriptIndex(turns)
+    func voice(_ start: Double, _ end: Double, within: Double = 2) -> LineVoice {
+        assignedVoice(TimedWord(text: "yes", start: start, end: end), turns: index, within: within)
+    }
+    #expect(voice(6, 8) == .diarized("a"))
+    #expect(voice(8, 10) == .diarized("b"))
+    #expect(voice(12, 12) == .others)
+    #expect(voice(12, 12, within: .infinity) == .diarized("b"))
+    #expect(voice(8, 16, within: .infinity) == .diarized("b"))
+    #expect(voice(0, 0, within: 0) == .diarized("early"))
+    #expect(voice(18, 18, within: .infinity) == .diarized("later"))
+}
+
+// spec: recording R20
+@Test func nearbyWordsCanOverlapAndArriveOutOfOrderButTheMarginIsStrict() {
+    let p = TranscriptParameters(pauseSeconds: 1, maxLineSeconds: 30, assignWithinSeconds: 1,
+        echoMarginSeconds: 2, echoMarginOneWordSeconds: 1, echoShare: 0.6)
+    let words = [TimedWord(text: "right", start: 12, end: 13), TimedWord(text: "left", start: 6, end: 9),
+                 TimedWord(text: "long", start: 1, end: 11), TimedWord(text: "short", start: 7, end: 8)]
+    let index = TranscriptIndex(words)
+    func echo(_ text: String) -> Bool {
+        isEcho(LineDraft(voice: .me, start: 10, end: 11, text: text), otherWords: index, p: p)
+    }
+    #expect(echo("long"))
+    #expect(!echo("left"))
+    #expect(!echo("right"))
+    #expect(echo("left right"))
+    #expect(!echo("long short"))
+}
 // spec: voice-prints R3 R5 R6
 @Test func printsOfDifferentSizesAreNeverCompared() {
     #expect(voiceCosine([1,0],[1,0,0])==nil)

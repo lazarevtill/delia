@@ -37,27 +37,77 @@ func draftLines(_ words: [(LineVoice,TimedWord)], _ p: TranscriptParameters) -> 
     }
     return lines
 }
+protocol TranscriptInterval {
+    var start: Double { get }
+    var end: Double { get }
+}
+extension VoiceTurn: TranscriptInterval {}
+extension TimedWord: TranscriptInterval {}
+
+/// Overlapping intervals can end out of order. Keep the furthest end seen through each start, so a lookup
+/// can stop as soon as no earlier turn or word can reach it. The source arrays keep their original order.
+struct TranscriptIndex<Interval: TranscriptInterval> {
+    private let intervals: [Interval]
+    private let latestEnd: [Double]
+
+    init(_ input: [Interval]) {
+        intervals = input.sorted { $0.start < $1.start }
+        var end = -Double.infinity
+        latestEnd = intervals.map { end = max(end, $0.end); return end }
+    }
+
+    private func firstStart(after time: Double) -> Int {
+        var low = 0, high = intervals.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if intervals[mid].start <= time { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+
+    /// Include every tie on either side of the midpoint, even in a gap between speakers.
+    func nearestCandidates(to time: Double) -> ArraySlice<Interval> {
+        let split = firstStart(after: time)
+        let left = split > 0 ? max(0, time - latestEnd[split - 1]) : Double.infinity
+        let right = split < intervals.count ? intervals[split].start - time : Double.infinity
+        let distance = min(left, right)
+        var lower = split, upper = split
+        while lower > 0, time - latestEnd[lower - 1] <= distance { lower -= 1 }
+        while upper < intervals.count, intervals[upper].start - time <= distance { upper += 1 }
+        return intervals[lower..<upper]
+    }
+
+    /// A word on either margin is excluded by R20's strict overlap test below.
+    func echoCandidates(for line: LineDraft, margin: Double) -> ArraySlice<Interval> {
+        let upper = firstStart(after: line.end + margin)
+        var lower = upper
+        while lower > 0, line.start < latestEnd[lower - 1] + margin { lower -= 1 }
+        return intervals[lower..<upper]
+    }
+}
+
 /// R19: the voice of the turn holding the word's midpoint, else of the nearest turn less than `within` away, else
 /// `others`.
-func assignedVoice(_ word: TimedWord, turns: [VoiceTurn], within: Double) -> LineVoice {
+func assignedVoice(_ word: TimedWord, turns: TranscriptIndex<VoiceTurn>, within: Double) -> LineVoice {
     let midpoint=(word.start+word.end)/2
     // Keep all overlapping turns. A word has one label: longest overlap, then earliest turn and lexical id.
-    let ranked=turns.sorted { a,b in
+    let nearest=turns.nearestCandidates(to: midpoint).min { a,b in
         let da=turnDistance(midpoint,a), db=turnDistance(midpoint,b)
         if da != db { return da < db }
         let oa=max(0,min(word.end,a.end)-max(word.start,a.start)), ob=max(0,min(word.end,b.end)-max(word.start,b.start))
         return oa == ob ? (a.start,a.speaker) < (b.start,b.speaker) : oa > ob
     }
-    guard let turn=ranked.first else { return .others }
+    guard let turn=nearest else { return .others }
     let distance=turnDistance(midpoint,turn)
     return distance == 0 || distance < within ? .diarized(turn.speaker) : .others
 }
 /// R20: whether a microphone line is echo of the system words near it, word by word, within the margin.
-func isEcho(_ line: LineDraft, otherWords: [TimedWord], p: TranscriptParameters) -> Bool {
+func isEcho(_ line: LineDraft, otherWords: TranscriptIndex<TimedWord>, p: TranscriptParameters) -> Bool {
     let mine=normalizedWords(line.text)
     guard !mine.isEmpty else { return false }
     let margin=mine.count == 1 ? p.echoMarginOneWordSeconds : p.echoMarginSeconds
-    let near=Set(otherWords.filter { $0.start < line.end+margin && line.start < $0.end+margin }.flatMap { normalizedWords($0.text) })
+    let near=Set(otherWords.echoCandidates(for: line, margin: margin)
+        .filter { $0.start < line.end+margin && line.start < $0.end+margin }.flatMap { normalizedWords($0.text) })
     let shared=mine.filter { near.contains($0) }.count
     return mine.count == 1 ? shared == 1 : Double(shared)/Double(mine.count) >= p.echoShare
 }
@@ -67,9 +117,11 @@ func isEcho(_ line: LineDraft, otherWords: [TimedWord], p: TranscriptParameters)
 public func buildTranscript(microphone: [TimedWord], system: [TimedWord], turns: [VoiceTurn], room: Bool,
                             parameters: TranscriptParameters, fingerprint: String, meName: String,
                             personName: (Int)->String) -> BuiltTranscript {
-    let mine=draftLines(microphone.map { (room ? assignedVoice($0,turns:turns,within:.infinity) : .me,$0) },parameters)
-    let others=draftLines(system.map { (room ? .others : assignedVoice($0,turns:turns,within:parameters.assignWithinSeconds),$0) },parameters)
-    let kept=mine.filter { !isEcho($0,otherWords:system,p:parameters) }
+    let voices = TranscriptIndex(turns)
+    let mine=draftLines(microphone.map { (room ? assignedVoice($0,turns:voices,within:.infinity) : .me,$0) },parameters)
+    let others=draftLines(system.map { (room ? .others : assignedVoice($0,turns:voices,within:parameters.assignWithinSeconds),$0) },parameters)
+    let echoWords = TranscriptIndex(mine.isEmpty ? [] : system)
+    let kept = mine.filter { !isEcho($0,otherWords:echoWords,p:parameters) }
     let all=(kept+others).enumerated().sorted { a,b in a.element.start == b.element.start ? a.offset < b.offset : a.element.start < b.element.start }.map(\.element)
     var speakers: [NoteSpeaker] = []
     if !room && (!kept.isEmpty || system.isEmpty) { speakers.append(NoteSpeaker(id:"me",name:meName,color:0,isMe:true,voicePrint:nil)) }
