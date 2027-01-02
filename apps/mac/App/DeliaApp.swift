@@ -378,7 +378,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, checkMicrophone: checkMicrophone, fillerWords: fillers.words,
-                              insightLimits: insightLimits, player: NotePlayer(config: playback, lines: { transcription.transcript.lines }),
+                              insightLimits: insightLimits, player: NotePlayer(config: playback, lineAt: transcription.transcript.heard(in:at:)),
                               audioCopies: audioCopies, markLimits: markLimits, settingsWork: settingsWork, collections: collections, vocabulary: vocabulary,
                               importer: Importer(store: store, library: library, coordinator: transcription.coordinator,
                                                  publish: { transcription.noteSaved($0) }, config: importConfig),

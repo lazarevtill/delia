@@ -92,6 +92,19 @@
   }
 
   const shownMarks = $derived(marks.note === detail.id ? marks.view.marks : []);
+  // R2: each row watches its own key. A seek updates only the old and new rows.
+  // Prefix saved ids so even an id like "constructor" is an ordinary property.
+  const playing = $state<Record<string, true>>({});
+  $effect.pre(() => {
+    const line = playable ? heardIn(heard, detail.id) : null;
+    if (line === null) return;
+    const key = `@${line}`;
+    playing[key] = true;
+    return () => {
+      delete playing[key];
+    };
+  });
+  const markedLine = $derived(heardIn(marked, detail.id));
   /** Marks R3: a highlight's time shows its line in the transcript and plays from it while the audio is kept. */
   function showLine(line: { id: string; startMs: number }) {
     document
@@ -403,8 +416,8 @@
               {/if}
               <span
                 class={["line", {
-                  heard: playable && heardIn(heard, detail.id) === line.id,
-                  marked: heardIn(marked, detail.id) === line.id,
+                  heard: playing[`@${line.id}`],
+                  marked: markedLine === line.id,
                   highlighted: starred,
                 }]}
                 data-line-id={line.id}

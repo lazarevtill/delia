@@ -93,10 +93,12 @@
     sources: [],
     progress: null,
   });
-  let list = $state<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
+  // Both answers are replaced as a whole, even for live lines (withLive). No field-by-field
+  // subscriptions on thousands of saved lines when the user opens or plays a long recording.
+  let list = $state.raw<{ notes: NoteListItem[]; unreadable: number }>({ notes: [], unreadable: 0 });
   // Whether `list` holds an answer of `notes_list` yet: before the first, no note is not "no note at all" (note R7).
   let listLoaded = $state(false);
-  let detail = $state<NoteFile | null>(null);
+  let detail = $state.raw<NoteFile | null>(null);
   // Note R17: the list and the note as the pages show them, without the notes deleted, also while their notice shows.
   const shownList = $derived({ notes: list.notes.filter((n) => !deleting.hidden.has(n.id)), unreadable: list.unreadable });
   const shownDetail = $derived(detail !== null && deleting.hidden.has(detail.id) ? null : detail);

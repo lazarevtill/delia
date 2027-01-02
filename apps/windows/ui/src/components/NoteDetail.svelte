@@ -66,7 +66,7 @@
   import SummaryPanel from "./SummaryPanel.svelte";
   import SpeakerInsights from "./SpeakerInsights.svelte";
   import Player, { audioDeleting, audioDeletion, deleteAudio } from "./Player.svelte";
-  import { lineAt, player } from "../lib/player.ts";
+  import { playbackTimeline, player } from "../lib/player.ts";
   import { NO_MARKS, markQueue, type MarksView } from "../lib/marks.ts";
   import { lineForTime } from "../lib/times.ts";
   import Ask from "./Ask.svelte";
@@ -265,8 +265,16 @@
       }
     }
   });
+  const heardAt = $derived(playbackTimeline(detail?.lines ?? []));
   onMount(() =>
-    player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
+    player.listen((ms) => {
+      if (detail === null) {
+        heard = null;
+        return;
+      }
+      const line = heardAt(ms);
+      if (heard?.note !== detail.id || heard.line !== line) heard = { note: detail.id, line };
+    }),
   );
   const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
   // The shown note's player could not play it: its times and speakers no longer offer to.

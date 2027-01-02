@@ -146,7 +146,7 @@ import Synchronization
         self.transcription = transcription
         let playback: PlaybackConfig = try json("config/playback.json")
         try playback.validate()
-        player = NotePlayer(config: playback, lines: { transcription.transcript.lines })
+        player = NotePlayer(config: playback, lineAt: transcription.transcript.heard(in:at:))
         audioCopies = AudioCopies(store: store, settings: appSettings, part: playback.clipPartSeconds * sampleRate,
                                   leftoverHours: config.mac.leftoverCopyHours)
         vocabulary = VocabularySettings(dir: dir, limits: try json("config/vocabulary.json"), taken: { transcription.coordinator.vocabulary = $0 })

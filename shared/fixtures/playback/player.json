@@ -24,6 +24,16 @@
       "id": "l4",
       "startMs": 4200,
       "endMs": 4700
+    },
+    {
+      "id": "l5",
+      "startMs": 4200,
+      "endMs": 4500
+    },
+    {
+      "id": "empty",
+      "startMs": 4500,
+      "endMs": 4500
     }
   ],
   "heard": [
@@ -45,6 +55,26 @@
     {
       "name": "after the last",
       "ms": 6000,
+      "line": null
+    },
+    {
+      "name": "seek back to simultaneous starts, the last line wins",
+      "ms": 4200,
+      "line": "l5"
+    },
+    {
+      "name": "the longer reply resumes exactly when the short one ends",
+      "ms": 4500,
+      "line": "l4"
+    },
+    {
+      "name": "both replies end before the original speaker",
+      "ms": 4700,
+      "line": "l3"
+    },
+    {
+      "name": "seek before any lines",
+      "ms": -1,
       "line": null
     }
   ],

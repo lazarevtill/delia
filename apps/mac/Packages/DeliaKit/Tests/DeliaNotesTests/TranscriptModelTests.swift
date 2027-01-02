@@ -16,6 +16,25 @@ private func note(_ id:String,status:NoteStatus = .recording)->StoredNote {
 private let live=liveSpeakers(me:"Me",others:"Others")
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct TranscriptModelTests {
+    // spec: playback R2. A replacement can reuse an old id and still move its time.
+    @Test func playbackTracksTheCurrentTranscriptAndNoteOnly() throws {
+        let model = TranscriptModel()
+        var saved = note("one", status: .ready)
+        saved.body.lines = [line("same", "me", 0, "A")]
+        model.select(saved)
+        #expect(model.heard(in: "one", at: 0) == "same")
+        saved.body.lines[0] = line("same", "me", 500, "B")
+        model.edited(saved, stamp: try #require(model.stamp("one")))
+        #expect(model.heard(in: "one", at: 0) == nil)
+        #expect(model.heard(in: "one", at: 500) == "same")
+        var other = note("two", status: .ready)
+        other.body.lines = [line("same", "me", 0, "C")]
+        model.select(other)
+        #expect(model.heard(in: "one", at: 0) == nil)
+        #expect(model.heard(in: "two", at: 500) == nil)
+        #expect(model.heard(in: "two", at: 0) == "same")
+    }
+
     // spec: recording R34 R35, fillers R2. The store has already interleaved both sources.
     @Test func aSavedLiveSnapshotKeepsTheReadersPlaceAndReusesUnchangedRows() {
         var saved = note("1")

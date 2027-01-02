@@ -10,6 +10,48 @@ public func heardLine(_ lines: [NoteLine], at ms: Int64) -> String? {
     lines.last { $0.startMs <= ms && ms < $0.endMs }?.id
 }
 
+/// R2: prepare the moments when the line heard changes, including returns to an earlier speaker.
+/// Each line enters the stack once. It can return only if it ends later than the line above it.
+public struct PlaybackTimeline: Sendable {
+    private let changes: [(at: Int64, id: String?)]
+    private let unordered: [NoteLine]?
+
+    public init(_ lines: [NoteLine]) {
+        var changes: [(at: Int64, id: String?)] = []
+        var active: [(end: Int64, id: String)] = []
+        var previous = Int64.min
+        for line in lines {
+            guard line.startMs >= previous else {
+                // A transcript saved out of time order still uses its original last matching line.
+                self.changes = []; unordered = lines
+                return
+            }
+            previous = line.startMs
+            guard line.startMs < line.endMs else { continue }
+            while let last = active.last, last.end <= line.startMs {
+                active.removeLast()
+                changes.append((last.end, active.last?.id))
+            }
+            while let last = active.last, last.end <= line.endMs { active.removeLast() }
+            active.append((line.endMs, line.id))
+            changes.append((line.startMs, line.id))
+        }
+        while let last = active.popLast() { changes.append((last.end, active.last?.id)) }
+        self.changes = changes
+        unordered = nil
+    }
+
+    public func line(at ms: Int64) -> String? {
+        if let unordered { return heardLine(unordered, at: ms) }
+        var low = 0, high = changes.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if changes[mid].at <= ms { low = mid + 1 } else { high = mid }
+        }
+        return low == 0 ? nil : changes[low - 1].id
+    }
+}
+
 /// R3: where a speaker's playback goes at a time: on inside one of their runs, to the next run's start, or stop after the last.
 public enum RunStep: Equatable, Sendable { case on, to(Int64), stop }
 

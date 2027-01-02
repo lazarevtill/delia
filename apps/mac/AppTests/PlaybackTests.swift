@@ -62,7 +62,9 @@ private func readWav(_ url: URL) throws -> (header: Data, samples: [Int16]) {
 
 /// A player for the tests, over the given lines, whose start is held so nothing is heard.
 @MainActor private func notePlayer(_ lines: [NoteLine] = []) -> NotePlayer {
-    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10, timeIntervalMs: 250), lines: { lines })
+    let timeline = PlaybackTimeline(lines)
+    let player = NotePlayer(config: PlaybackConfig(speeds: [1, 2], clipPartSeconds: 10, timeIntervalMs: 250),
+                            lineAt: { _, ms in timeline.line(at: ms) })
     player.start = { _ in } // nothing is heard
     return player
 }
@@ -152,6 +154,30 @@ final class FakeTransport: Transport {
     player.close() // the page going, or the audio
     #expect(fake.timeControlStatus == .paused && fake.observers == 0 && fake.watch == nil)
     #expect(player.transport == nil && player.noteID == nil && player.clip.isEmpty)
+}
+
+// spec: playback R2 R3. A periodic callback can already be queued when the player removes its observer.
+@MainActor @Test func aLatePlaybackTimeCannotMarkOrStopAnotherRecording() async throws {
+    let line = NoteLine(id: "shared", speaker: "me", startMs: 5000, endMs: 6000, text: "Two")
+    let player = notePlayer([line]), first = FakeTransport(), next = FakeTransport()
+    player.start = { $0.play() }
+    player.attach(first, id: "first")
+    first.play()
+    await turns()
+    let stale = try #require(first.periodic.values.first)
+    let time = CMTime(value: 5500, timescale: 1000)
+    first.pause()
+    await turns()
+    stale(time)
+    #expect(player.heard == nil)
+    player.close()
+    player.attach(next, id: "second")
+    player.playRuns([[0, 1000]])
+    await turns()
+    stale(time)
+    #expect(player.heard == nil && next.timeControlStatus == .playing)
+    #expect(next.armed?.ms == 1000 && next.seeks == [0])
+    player.close()
 }
 
 // spec: playback R2: a recording that fails once loaded lets the player go and the page says the audio is no longer kept

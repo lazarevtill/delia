@@ -16,8 +16,44 @@ export function heardIn(heard: { note: string; line: string | null } | null, id:
   return heard !== null && heard.note === id ? heard.line : null;
 }
 
+type TimedLine = { id: string; startMs: number; endMs: number };
+
+/** R2: prepare changes to the line heard once per transcript. A shorter reply can end
+ * while an earlier line is still playing. Keep only lines that can be heard again. */
+export function playbackTimeline(lines: readonly TimedLine[]): (ms: number) => string | null {
+  const changes: { at: number; id: string | null }[] = [];
+  const active: { end: number; id: string }[] = [];
+  function finish() {
+    const last = active.pop()!;
+    changes.push({ at: last.end, id: active.at(-1)?.id ?? null });
+  }
+  let previous = -Infinity;
+  for (const { startMs, endMs, id } of lines) {
+    // Preserve the saved order of a transcript whose starts run backwards.
+    if (startMs < previous) return (ms) => lineAt(lines, ms);
+    previous = startMs;
+    if (endMs <= startMs) continue;
+    while (active.length && active[active.length - 1].end <= startMs) finish();
+    while (active.length && active[active.length - 1].end <= endMs) active.pop();
+    active.push({ end: endMs, id });
+    changes.push({ at: startMs, id });
+  }
+  while (active.length) finish();
+
+  return (ms) => {
+    // Upper bound also handles a seek to the exact time when several lines start.
+    let low = 0, high = changes.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (changes[mid].at <= ms) low = mid + 1;
+      else high = mid;
+    }
+    return low === 0 ? null : changes[low - 1].id;
+  };
+}
+
 /** R2: the line being heard at `ms`: the last line that started at or before it and has not ended, else none. */
-export function lineAt(lines: readonly { id: string; startMs: number; endMs: number }[], ms: number): string | null {
+export function lineAt(lines: readonly TimedLine[], ms: number): string | null {
   let found: string | null = null;
   for (const line of lines) {
     if (line.startMs <= ms && ms < line.endMs) {
@@ -39,7 +75,7 @@ export function nextRun(runs: readonly [number, number][], ms: number): number |
 
 /** R4: span all selected lines, including a longer one that continues beneath the last speaker. */
 export function clipRange(
-  lines: readonly { id: string; startMs: number; endMs: number }[],
+  lines: readonly TimedLine[],
   selected: ReadonlySet<string>,
 ): { startMs: number; endMs: number } | null {
   let span: { startMs: number; endMs: number } | null = null;

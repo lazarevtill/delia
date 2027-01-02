@@ -1,7 +1,7 @@
 // The note page's player (docs/specs/playback.md R2 to R4), against shared/fixtures/playback/player.json.
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { clipRange, heardIn, lineAt, nextRun, player } from "../src/lib/player.ts";
+import { clipRange, heardIn, lineAt, nextRun, playbackTimeline, player } from "../src/lib/player.ts";
 import fixture from "../../../../shared/fixtures/playback/player.json" with { type: "json" };
 
 const runs = fixture.runs as [number, number][];
@@ -17,9 +17,43 @@ test("the line heard belongs to the note it was heard in", () => {
 
 // spec: playback R2
 test("the line being heard is the last one started that has not ended", () => {
+  const heardAt = playbackTimeline(fixture.lines);
   for (const c of fixture.heard) {
     assert.equal(lineAt(fixture.lines, c.ms), c.line, c.name);
+    assert.equal(heardAt(c.ms), c.line, c.name);
   }
+});
+
+// spec: playback R2. Check ties, gaps, nested replies and older transcripts saved out of time order.
+test("seeks give the same line as checking the whole transcript in its saved order", () => {
+  const lines = Array.from({ length: 500 }, (_, i) => {
+    const startMs = Math.floor(i / 3) * 17;
+    return { id: String(i), startMs, endMs: startMs + (i * 157) % 313 };
+  });
+  for (const input of [[], lines, [...lines].reverse(), [...lines.slice(1), lines[0]]]) {
+    const heardAt = playbackTimeline(input);
+    for (let i = 0; i < 3200; i++) {
+      const ms = (i * 997) % 3200;
+      assert.equal(heardAt(ms), lineAt(input, ms), String(ms));
+    }
+  }
+});
+
+// spec: playback R2. Do not read the transcript on every audio time update.
+test("ordered playback and backward seeks reuse the prepared times", () => {
+  let reads = 0;
+  const lines = Array.from({ length: 4800 }, (_, i) => ({
+    id: String(i),
+    get startMs() { reads++; return i * 1000; },
+    get endMs() { reads++; return i * 1000 + 500; },
+  }));
+  const heardAt = playbackTimeline(lines);
+  reads = 0;
+  for (let i = 4799; i >= 0; --i) {
+    assert.equal(heardAt(i * 1000 + 250), String(i));
+    assert.equal(heardAt(i * 1000 + 999), null);
+  }
+  assert.equal(reads, 0);
 });
 
 // spec: playback R3

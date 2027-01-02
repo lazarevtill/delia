@@ -64,7 +64,16 @@ public final class TranscriptDisplay: Sendable {
 @MainActor @Observable public final class TranscriptModel {
     public private(set) var noteID:String?
     public private(set) var epoch=UUID()
-    public private(set) var lines:[NoteLine]=[] { didSet { displayRows = nil; previousLiveRows = nil; onlyLive = false } }
+    public private(set) var lines:[NoteLine]=[] {
+        didSet { displayRows = nil; previousLiveRows = nil; onlyLive = false; playback = nil }
+    }
+    @ObservationIgnored private var playback: PlaybackTimeline?
+    /// Playback R2: prepare only when the selected note plays. Replacement and edits invalidate the times.
+    public func heard(in note: String, at ms: Int64) -> String? {
+        guard note == noteID else { return nil }
+        if playback == nil { playback = PlaybackTimeline(lines) }
+        return playback?.line(at: ms)
+    }
     // True only after we have checked every row in this array. Any replacement resets it.
     @ObservationIgnored private var onlyLive = false
     @ObservationIgnored private var displayRows: TranscriptDisplay?

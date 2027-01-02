@@ -36,9 +36,28 @@ private struct MixFixture: Decodable {
     let f = try JSONDecoder().decode(PlayerFixture.self, from: Data(contentsOf: fixtures.appending(path: "player.json")))
     #expect(f.rules == ["R2", "R3", "R4"])
     let lines = f.lines.map { NoteLine(id: $0.id, speaker: "me", startMs: $0.startMs, endMs: $0.endMs, text: "") }
-    for c in f.heard { #expect(heardLine(lines, at: c.ms) == c.line, "\(c.name)") }
+    let timeline = PlaybackTimeline(lines)
+    for c in f.heard {
+        #expect(heardLine(lines, at: c.ms) == c.line, "\(c.name)")
+        #expect(timeline.line(at: c.ms) == c.line, "\(c.name)")
+    }
     for c in f.next { #expect(nextRun(f.runs, at: c.ms) == c.next, "\(c.name)") }
     for c in f.clips { #expect(clipSpan(lines, selected: Set(c.selected)) == c.clip, "\(c.name)") }
+}
+
+// spec: playback R2. Seeking back into an overlap or a gap gives the same line as a scan in saved order.
+@Test func thePlaybackTimelinePreservesSavedOrderOnEverySeek() {
+    let lines = (0..<500).map { i -> NoteLine in
+        let start = Int64(i / 3 * 17)
+        return NoteLine(id: String(i), speaker: "me", startMs: start, endMs: start + Int64(i * 157 % 313), text: "")
+    }
+    for input in [[], lines, Array(lines.reversed()), Array(lines.dropFirst()) + [lines[0]]] {
+        let timeline = PlaybackTimeline(input)
+        for i in 0..<3200 {
+            let ms = Int64(i * 997 % 3200)
+            #expect(timeline.line(at: ms) == heardLine(input, at: ms))
+        }
+    }
 }
 
 // spec: playback R1 R4

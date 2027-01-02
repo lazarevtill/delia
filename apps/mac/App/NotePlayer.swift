@@ -57,13 +57,14 @@ extension AVPlayer: Transport {
     let config: PlaybackConfig
     /// What plays: the page's AVPlayer, or a test's stand-in.
     @ObservationIgnored private(set) var transport: Transport?
-    /// The shown note's lines, for the line being heard.
-    @ObservationIgnored private let lines: @MainActor () -> [NoteLine]
+    /// Resolve a playback time only in the note that owns the recording.
+    @ObservationIgnored private let lineAt: @MainActor (String, Int64) -> String?
     /// Starts the player; a test holds it, so nothing is heard.
     @ObservationIgnored var start: @MainActor (Transport) -> Void = { $0.play() }
     /// A speaker's runs being played in turn (R3), and the observers that exist only while the recording plays.
     @ObservationIgnored private var runs: [[Int64]]?
     @ObservationIgnored private var ticks: Any?
+    @ObservationIgnored private var tickGeneration = 0
     @ObservationIgnored private var runEnd: Any?
     /// Bumped by every run end armed or dropped, so a run's end that fires late, for a run or seek since superseded, does nothing.
     @ObservationIgnored private var armed = 0
@@ -71,7 +72,9 @@ extension AVPlayer: Transport {
     @ObservationIgnored private var opening = 0
     /// The page that loaded the recording: a page going away lets go only of its own, never one another page loaded since.
     @ObservationIgnored private var owner: UUID?
-    init(config: PlaybackConfig, lines: @escaping @MainActor () -> [NoteLine]) { self.config = config; self.lines = lines }
+    init(config: PlaybackConfig, lineAt: @escaping @MainActor (String, Int64) -> String?) {
+        self.config = config; self.lineAt = lineAt
+    }
 
     /// Loads note `id`'s kept tracks as one: each an audio track of a composition from the start, which AVFoundation plays
     /// mixed, at the speed chosen with the pitch kept. A track that cannot be read is left out and the page says only part of
@@ -133,7 +136,8 @@ extension AVPlayer: Transport {
 
     /// The player's time reached `ms`: the line heard follows, and a speaker's runs go on, jump to the next or stop (R3).
     func reached(_ ms: Int64) {
-        let now = heardLine(lines(), at: ms)
+        guard let noteID else { return }
+        let now = lineAt(noteID, ms)
         if heard != now { heard = now }
         guard let runs, let transport else { return }
         switch nextRun(runs, at: ms) {
@@ -157,8 +161,12 @@ extension AVPlayer: Transport {
         if transport.itemFailed { let id = noteID; close(); unreadable = id; return }
         guard transport.timeControlStatus != .paused else { stopWatching(); return }
         guard ticks == nil else { return }
+        let token = tickGeneration
         ticks = transport.addPeriodicTimeObserver(forInterval: CMTime(value: Int64(config.timeIntervalMs), timescale: 1000), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.reached(milliseconds(time)) }
+            MainActor.assumeIsolated {
+                guard let self, self.tickGeneration == token else { return }
+                self.reached(milliseconds(time))
+            }
         }
         watchRunEnd(milliseconds(transport.currentTime()))
     }
@@ -180,6 +188,8 @@ extension AVPlayer: Transport {
         if let runEnd { transport?.removeTimeObserver(runEnd); self.runEnd = nil }
     }
     private func stopWatching() {
+        // Invalidate callbacks already queued before a pause, resume or change of recording.
+        tickGeneration += 1
         removeRunEnd()
         if let ticks { transport?.removeTimeObserver(ticks); self.ticks = nil }
     }

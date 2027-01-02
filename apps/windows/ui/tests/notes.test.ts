@@ -720,7 +720,10 @@ test("a live line joins the note being recorded by its start, once, and no other
   const recording: NoteFile = { ...fixture(), status: "recording", lines: [line("live-1", 0), line("live-3", 5000)] };
   const ids = (note: NoteFile) => note.lines.map((l) => l.id);
   const told = [line("live-3", 5000), line("live-2", 2000), line("live-4", 9000), line("live-5", 5000)];
-  assert.deepEqual(ids(withLive(recording, told)), ["live-1", "live-2", "live-3", "live-5", "live-4"]);
+  const next = withLive(recording, told);
+  assert.deepEqual(ids(next), ["live-1", "live-2", "live-3", "live-5", "live-4"]);
+  assert.notEqual(next, recording, "a fresh snapshot tells the page to update");
+  assert.deepEqual(ids(recording), ["live-1", "live-3"], "the old snapshot stays unchanged");
   assert.equal(withLive(recording, [line("live-1", 0)]), recording, "nothing new");
   const ready = fixture();
   assert.equal(withLive(ready, told), ready);
