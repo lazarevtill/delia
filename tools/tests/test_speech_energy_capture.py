@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "apps/mac/scripts/speech-energy.sh"
@@ -44,6 +45,7 @@ while True:
 CHILD = r'''
 import os, pathlib, sys, time
 mode, capture, events, output = sys.argv[1:5]
+pathlib.Path(os.environ["TEST_ROOT"], "worker.pid").write_text(str(os.getpid()))
 if mode == "failed-child":
     sys.exit(7)
 ready = pathlib.Path(sys.argv[sys.argv.index("--energy-ready") + 1])
@@ -145,23 +147,27 @@ class SpeechEnergyCapture(unittest.TestCase):
         with (root / "stdout.txt").open("w") as out, (root / "stderr.txt").open("w") as err:
             process = subprocess.Popen(["bash", "-c", HARNESS, "test", str(self.script)], cwd=ROOT,
                                        env=env, stdout=out, stderr=err, start_new_session=True)
+            cleanup_needed = True
             try:
                 process.wait(timeout=15)
-                result = subprocess.CompletedProcess(process.args, process.returncode,
-                    (root / "stdout.txt").read_text(), (root / "stderr.txt").read_text())
                 if mode != "shutdown-refused":
-                    for pid_file in (root / "sudo.pid", root / "sampler.pid"):
+                    for pid_file in (root / "sudo.pid", root / "sampler.pid", root / "worker.pid"):
                         if pid_file.exists():
                             with self.assertRaises(ProcessLookupError, msg=f"live process: {pid_file.name}"):
                                 os.kill(int(pid_file.read_text()), 0)
+                    # The group is gone. Its numeric ID can now be reused.
+                    cleanup_needed = False
+                result = subprocess.CompletedProcess(process.args, process.returncode,
+                    (root / "stdout.txt").read_text(), (root / "stderr.txt").read_text())
             except subprocess.TimeoutExpired:
                 self.fail("capture/cleanup did not finish within 15 seconds")
             finally:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=5)
+                if cleanup_needed:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=5)
         capture = root / "capture.txt"
         self.assertTrue(capture.exists(), result.stderr)
         return root, result, capture.read_text()
@@ -260,7 +266,10 @@ class SpeechEnergyCapture(unittest.TestCase):
         self.assert_sampler_failure("dead")
 
     def test_a_truncated_terminal_sample_never_acknowledges_the_child(self):
-        self.assert_sampler_failure("truncated")
+        # spec: speech R1. Once the test processes exited, their group needs no signal.
+        with patch.object(os, "killpg", wraps=os.killpg) as signal_group:
+            self.assert_sampler_failure("truncated")
+            signal_group.assert_not_called()
 
     def assert_sampler_failure(self, mode):
         root, result, capture = self.run_capture(mode)
