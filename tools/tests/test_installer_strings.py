@@ -55,6 +55,7 @@ class InstallerStrings(unittest.TestCase):
                     self.assertNotIn(key, entries)
                     entries[key] = text
                 self.assertIn("noPermissionToCloseApp", entries)
+                self.assertEqual(entries.pop("choowHowToInstall", None), entries["chooseHowToInstall"])
                 self.assertEqual(len(entries), 28)
                 for key in ("noPermissionToCloseApp", "appRunning", "appRunningOkKill", "failedToKillApp"):
                     self.assertIn("{{product_name}}", entries[key])

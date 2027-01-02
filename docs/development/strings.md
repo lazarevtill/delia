@@ -40,7 +40,7 @@ An app key becomes one function. Dots and hyphens are word breaks: `tray.open` i
 
 `apps/mac/scripts/privacy-strings.py` maps `capture.mic-usage`, `capture.system-usage` and `calendar.usage-mac` to NSMicrophoneUsageDescription, NSAudioCaptureUsageDescription and NSCalendarsFullAccessUsageDescription. It writes `InfoPlist.strings` in `apps/mac/App/Generated/en.lproj`, `ru.lproj` and `es.lproj`, one for each language of the catalog, and writes the English values into project.yml as the fallback. These descriptions are catalog data, not duplicated handwritten English.
 
-The Windows installer uses the `installer.*` keys. These have `platforms` set to `["windows"]` and generate only `LangString` symbols in the English, Russian and Spanish files under `apps/windows/shell/installer-text/`. The `NSIS_ARGS` table in `tools/delialib/strings.py` maps the numbered arguments to Tauri’s product, version and error values. Keep dollar signs, backslashes and straight double quotes out of these translations. Regenerate all three files together.
+The Windows installer uses the `installer.*` keys. These have `platforms` set to `["windows"]` and generate only `LangString` symbols in the English, Russian and Spanish files under `apps/windows/shell/installer-text/`. The `NSIS_ARGS` table in `tools/delialib/strings.py` maps the numbered arguments to Tauri’s product, version and error values. Keep dollar signs, backslashes and straight double quotes out of these translations. Regenerate all three files together. Tauri 2.13 also reads the old spelling `choowHowToInstall` during reinstall. The generator supplies the same text for that alias to prevent NSIS warning 6040.
 
 ## The language
 

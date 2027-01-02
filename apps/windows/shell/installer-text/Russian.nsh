@@ -7,6 +7,7 @@ LangString noPermissionToCloseApp ${LANG_RUSSIAN} "Установщику не �
 LangString appRunningOkKill ${LANG_RUSSIAN} "Приложение {{product_name}} работает. Нажмите ОК, чтобы закрыть его принудительно, или «Отмена», чтобы сначала закончить работу."
 LangString chooseMaintenanceOption ${LANG_RUSSIAN} "Выберите действие."
 LangString chooseHowToInstall ${LANG_RUSSIAN} "Выберите способ установки ${PRODUCTNAME}."
+LangString choowHowToInstall ${LANG_RUSSIAN} "Выберите способ установки ${PRODUCTNAME}."
 LangString createDesktop ${LANG_RUSSIAN} "Создать ярлык на рабочем столе"
 LangString dontUninstall ${LANG_RUSSIAN} "Установить поверх текущей версии"
 LangString dontUninstallDowngrade ${LANG_RUSSIAN} "Нельзя установить поверх более новой версии"

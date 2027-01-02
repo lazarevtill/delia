@@ -7,6 +7,7 @@ LangString noPermissionToCloseApp ${LANG_SPANISH} "El instalador no tiene permis
 LangString appRunningOkKill ${LANG_SPANISH} "{{product_name}} está en ejecución. Pulsa Aceptar para forzar el cierre o Cancelar para terminar tu trabajo primero."
 LangString chooseMaintenanceOption ${LANG_SPANISH} "Elige qué hacer a continuación."
 LangString chooseHowToInstall ${LANG_SPANISH} "Elige cómo instalar ${PRODUCTNAME}."
+LangString choowHowToInstall ${LANG_SPANISH} "Elige cómo instalar ${PRODUCTNAME}."
 LangString createDesktop ${LANG_SPANISH} "Crear un acceso directo en el escritorio"
 LangString dontUninstall ${LANG_SPANISH} "Instalar sobre la versión actual"
 LangString dontUninstallDowngrade ${LANG_SPANISH} "No se puede instalar sobre una versión más reciente"

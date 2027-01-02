@@ -7,6 +7,7 @@ LangString noPermissionToCloseApp ${LANG_ENGLISH} "The installer needs permissio
 LangString appRunningOkKill ${LANG_ENGLISH} "{{product_name}} is running. Choose OK to force it to close, or Cancel to finish your work first."
 LangString chooseMaintenanceOption ${LANG_ENGLISH} "Choose what to do next."
 LangString chooseHowToInstall ${LANG_ENGLISH} "Choose how to install ${PRODUCTNAME}."
+LangString choowHowToInstall ${LANG_ENGLISH} "Choose how to install ${PRODUCTNAME}."
 LangString createDesktop ${LANG_ENGLISH} "Create a desktop shortcut"
 LangString dontUninstall ${LANG_ENGLISH} "Install over the current version"
 LangString dontUninstallDowngrade ${LANG_ENGLISH} "Installing over a newer version is disabled"

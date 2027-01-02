@@ -423,6 +423,9 @@ def _nsis(entries, code):
         symbol = camel(key.removeprefix("installer."))
         text = HOLE.sub(lambda match: args[int(match[1])], entries[key][code])
         lines.append(f'LangString {symbol} ${{LANG_{language}}} "{text}"')
+        # Tauri 2.13 still reads the old spelling on reinstall. Its empty default emits NSIS warning 6040.
+        if symbol == "chooseHowToInstall":
+            lines.append(f'LangString choowHowToInstall ${{LANG_{language}}} "{text}"')
     return "\n".join(lines) + "\n"
 
 
