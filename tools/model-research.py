@@ -486,7 +486,8 @@ def misses(case, task, text, finish):
 
 
 def arguments(run, port, model, cpus, profile):
-    values = {"{model}": str(model), "{port}": str(port), "{gpuLayers}": str(run["gpuLayers"]), "{threads}": str(cpus)}
+    layers = 0 if profile.get("processor") else run["gpuLayers"]
+    values = {"{model}": str(model), "{port}": str(port), "{gpuLayers}": str(layers), "{threads}": str(cpus)}
     args = [values.get(arg, arg) for arg in run["arguments"]]
     required = {"--offline", "--no-ui", "--no-slots", "--no-ui-mcp-proxy", "--no-mmproj"}
     if (ENDPOINT.scheme != "http" or ENDPOINT.hostname != "127.0.0.1" or args.count("--host") != 1
@@ -502,6 +503,12 @@ def arguments(run, port, model, cpus, profile):
             args[args.index("--lazy-mode") + 1] = mode
         else:
             args += ["--lazy-mode", mode]
+    if profile.get("processor"):
+        extra = run["processorArguments"]
+        if "repack" in profile:
+            extra = [a for a in extra if a not in ("--repack", "--no-repack")]
+            extra.append("--repack" if profile["repack"] else "--no-repack")
+        args += extra
     return args
 
 

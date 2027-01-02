@@ -909,6 +909,24 @@ class ModelResearch(unittest.TestCase):
             self.assertEqual(run["arguments"], original)
 
     # spec: summary R28
+    def test_processor_trials_replay_the_fallback_and_isolate_the_cost_of_repacking(self):
+        profiles = bench.STUDY["profiles"]
+        for platform in ("llama-server", "llama-server-mac"):
+            run = bench.config(platform)["run"]
+            extra = list(run["processorArguments"])
+            chip = bench.arguments(run, 5423, "/model", 4, {})
+            processor = chip.copy()
+            processor[processor.index("-ngl") + 1] = "0"
+            self.assertEqual(bench.arguments(run, 5423, "/model", 4, profiles["processor"]), processor + extra)
+            for name, flag in [("processor-repack", "--repack"), ("processor-mapped", "--no-repack")]:
+                profile = profiles[name]
+                self.assertEqual(profile["temperature"], 0)
+                args = bench.arguments(run, 5423, "/model", 4, profile)
+                self.assertEqual(args, processor + ["--device", "none", flag])
+            self.assertEqual(run["processorArguments"], extra)
+            self.assertEqual(bench.arguments(run, 5423, "/model", 4, {}), chip)
+
+    # spec: summary R28
     def test_trial_follows_platform_launch_and_the_compact_profile_keeps_the_context(self):
         run = bench.config("llama-server-mac")["run"]
         plain = bench.arguments(run, 5678, "/fake model", 4, {})

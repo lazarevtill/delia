@@ -104,6 +104,12 @@ Both profiles set temperature to zero and keep the app's context size and prompt
 larger than 4 GiB. The second reads the rows of all eligible tensors as needed, including Gemma 4 E4B's
 per-layer token embeddings. Compare the actual answers as well as the measurements.
 
+Use `--profile processor` to exercise the app's processor fallback, with no GPU layers and the platform's
+`processorArguments`. To isolate the effect of repacking weights for CPU instructions, compare
+`--profile processor-repack --profile processor-mapped --rounds 2 --alternate`. Both use the same
+processor launch and set temperature to zero. The second leaves the weights in their mapped file layout.
+Repacking can cost extra memory at startup. Keep the memory guard on and count stopped launches.
+
 The default is the app's model and settings. `compact` tests flash attention
 and an 8-bit key/value cache at the same context length. `greedy` sets temperature to zero. `compact-greedy` combines
 the two. `previous` replays the earlier task and question prompts against the same cases. It keeps the original

@@ -322,6 +322,9 @@
     "greedy": {"temperature": 0},
     "auto-loading": {"lazyMode": "auto", "temperature": 0},
     "on-demand": {"lazyMode": "on", "temperature": 0},
+    "processor": {"processor": true},
+    "processor-repack": {"processor": true, "repack": true, "temperature": 0},
+    "processor-mapped": {"processor": true, "repack": false, "temperature": 0},
     "compact-greedy": {"cache": "q8_0", "temperature": 0},
     "previous": {
       "writtenClosing": "Write in the language most of the transcript is in.",
