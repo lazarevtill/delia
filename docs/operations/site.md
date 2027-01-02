@@ -8,7 +8,7 @@ The site is static: `site/public/` holds the page, its style, its script, one fo
 
 - **Only what is true on `main`.** A changed feature, platform or destination of data changes the page in the same pull request, as it changes the docs.
 - **The download is the owner's switch.** With `OFFER_DOWNLOAD` in `site/wrangler.jsonc` at `yes`, as it is, the page names the newest Windows version given out ([Give a version out](updates.md)) and links `/download`; a new version needs no deploy. With any other value, or before the first version, it says there is no installer. `/download` itself works either way.
-- **The call at the top is made up.** It plays once by itself, unless the system asks for less motion. Its button stops it and plays it again.
+- **The call at the top is made up.** It plays once on a visible page opened without a fragment, unless the system asks for less motion. Its button stops it and plays it again. Each replay has one animation loop. Hiding the page or switching to reduced motion stops the example, reveals the note and suspends blinking. Selecting a time in the note moves focus to the matching line.
 - **The window's picture** is the Windows app's own page with made-up calls, `site/public/img/`, light and dark. Take it again when the Notes page changes.
 
 Delia's shapes and colours are the brand's ([Brand identity](../brand/identity.md), [Brand colours](../brand/colours.md)), and her movement follows [Motion](../brand/motion.md), except that the check stands over her, where the red light was. `site/site.test.mjs` compares the drawing and the colours with `shared/brand/`.

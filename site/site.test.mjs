@@ -101,3 +101,47 @@ test("the made-up call speaks one line at a time, each of them once", () => {
   assert.equal(SCRIPT.length, page.match(/id="line-\d"/g).length);
   SCRIPT.forEach(({ line, at, until }, i) => assert.ok(line === i && until > at && at > (SCRIPT[i - 1]?.until ?? 0)));
 });
+
+test("replaying the example keeps one wave and reducing motion stops it immediately", async (t) => {
+  let id = 0;
+  const frames = new Set(), timers = new Set();
+  function element() {
+    const listeners = {};
+    return {
+      classList: { add() {}, remove() {} }, dataset: {}, style: {},
+      addEventListener: (type, handler) => { listeners[type] = handler; },
+      emit: (type) => listeners[type]?.(),
+      querySelector: () => element(), querySelectorAll: () => [],
+    };
+  }
+  const button = element(), call = element(), still = element(), document = element();
+  document.querySelector = (selector) => ({ "#call": call, "#record": button })[selector] ?? element();
+  const browser = {
+    document, location: { hash: "" }, addEventListener() {}, matchMedia: () => still,
+    requestAnimationFrame: () => { frames.add(++id); return id; },
+    cancelAnimationFrame: (frame) => frames.delete(frame),
+  };
+  for (const [key, value] of Object.entries(browser)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key]);
+  }
+  t.mock.method(globalThis, "setTimeout", () => { timers.add(++id); return id; });
+  t.mock.method(globalThis, "clearTimeout", (timer) => timers.delete(timer));
+  await import("./public/delia.js");
+  assert.equal(frames.size, 1);
+  button.emit("click");
+  button.emit("click");
+  assert.equal(frames.size, 1);
+  still.matches = true;
+  still.emit("change");
+  assert.equal(call.dataset.state, "ready");
+  assert.equal(frames.size, 0);
+  assert.equal(timers.size, 0);
+  still.matches = false;
+  still.emit("change");
+  assert.equal(timers.size, 1);
+  document.hidden = true;
+  document.emit("visibilitychange");
+  assert.equal(timers.size, 0);
+});
