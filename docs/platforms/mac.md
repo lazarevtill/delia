@@ -628,6 +628,22 @@ The app is accepted provisionally, as the transcription was: these owner checks 
 
 ## Speech reference accuracy
 
+### Local decoder comparison on 2 January 2027
+
+Parakeet Ultra remains the default for the final transcript. On the M1 MacBook Air with 16 GB of memory, the Release bench at `eb19ce06` scored all 57 public meeting excerpts with FluidAudio 0.18.7. The same 4,820.20 seconds of audio and 11,651 normalized reference words were used for both passes with [NVIDIA Nemotron 3.5 ASR Streaming](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b). This speech recognizer is separate from the optional speaker labeling model.
+
+| Decoder and language hint | English errors / 4,343 | Spanish errors / 3,426 | Russian errors / 3,882 | Pooled word error rate |
+|---|---:|---:|---:|---:|
+| Parakeet Ultra | 794 | 192 | 615 | 13.74% |
+| Nemotron 3.5, automatic | 1,106 | 246 | 848 | 18.88% |
+| Nemotron 3.5, known language | 1,062 | 248 | 846 | 18.50% |
+
+The streaming comparison used the [multilingual Core ML files](https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML/tree/a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59), with the 2,240 ms v2 encoder, a reset per excerpt and the final token timings. The second pass supplied `en-US`, `es-ES` or `ru-RU`. Both passes used the same WAV hashes as Ultra. These results measure final transcript accuracy. They do not measure time to first partial text or establish a speed ranking across engines.
+
+Ultra decoded these files in 54.96 seconds with 121.59 seconds of CPU time on AC power. That single run excludes model preparation and speaker labeling. On the Russian subset the two GigaAM v3 alternatives had 668 errors (RNNT) and 733 errors (E2E RNNT). Only two excerpts each represent English and Russian. Results can vary by meeting.
+
+The input decoder matters when repeating the test. Holding the PCM fixed, the adapter replay across FluidAudio 0.18.2 and 0.18.7 matched 11,430 words and their start and end times. Rebuilding the audio with FFmpeg 9.1 instead of 9.0.2 changed the words in three compressed excerpts. On the earlier audio the full Ultra bench counted 794 English, 193 Spanish and 619 Russian errors. Keep the input hashes with each score.
+
 ### Retained engine acceptance
 
 The clean implementation `88aa9ee603113e96d0d21b8ab1aa632d5e1a3d98` passed the complete `apps/mac/scripts/check-all.sh` with exit 0 and no warnings: 132 Python tool tests, the shared checks, 16 DeliaCore tests, 62 DeliaKit tests, Xcode project generation and the Debug app build. The tree stayed clean after the checks and measurements.
