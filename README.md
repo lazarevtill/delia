@@ -75,7 +75,12 @@ before relying on automatic labels.
 **Turn a conversation into something useful.** Generate a summary and action
 items, draft a follow-up email, or ask a question about saved meetings.
 Check the result and edit it before sharing. Local summary engines are the
-default; other engines are optional.
+default. To use your own Claude or OpenAI key, open **Settings → Summaries**.
+Choosing a hosted engine can turn on automatic summaries for new calls.
+Check the destination and automatic summaries switch before recording.
+At the provider's own address you can pick a model from the list and save
+it. Open the address settings to type a different name. Provider API usage
+is billed separately from a chat subscription.
 
 **Bring earlier conversations along.** Import an existing audio or video file
 to transcribe its audio. Export a note as Markdown, a simple text format you

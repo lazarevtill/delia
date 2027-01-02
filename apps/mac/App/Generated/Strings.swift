@@ -3231,6 +3231,41 @@ enum S {
         return pick(en, ru, es)
     }
 
+    static func summaryClaudeOptions() -> String {
+        let en = "Claude choices"
+        let ru = "Варианты Claude"
+        let es = "Opciones de Claude"
+        return pick(en, ru, es)
+    }
+
+    static func summaryClaudeCost() -> String {
+        let en = "Haiku costs the least, Sonnet costs more and Opus costs the most."
+        let ru = "Haiku стоит дешевле всех, Sonnet дороже, а Opus дороже всех."
+        let es = "Haiku es la opción más económica, Sonnet tiene un precio intermedio y Opus es la más cara."
+        return pick(en, ru, es)
+    }
+
+    static func summaryCustomName() -> String {
+        let en = "Custom name"
+        let ru = "Своё название"
+        let es = "Nombre personalizado"
+        return pick(en, ru, es)
+    }
+
+    static func summaryChooseModel() -> String {
+        let en = "Choose one"
+        let ru = "Выберите вариант"
+        let es = "Elige una opción"
+        return pick(en, ru, es)
+    }
+
+    static func summaryModelUnsaved() -> String {
+        let en = "You haven’t saved this choice yet."
+        let ru = "Вы пока не сохранили этот выбор."
+        let es = "Aún no has guardado esta elección."
+        return pick(en, ru, es)
+    }
+
     static func summaryOpenaiOptions() -> String {
         let en = "OpenAI choices"
         let ru = "Варианты OpenAI"
@@ -3239,9 +3274,9 @@ enum S {
     }
 
     static func summaryOpenaiCost() -> String {
-        let en = "Luna costs the least, while Astra handles harder tasks at a higher price."
-        let ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже."
-        let es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor."
+        let en = "From lowest to highest price, the options are Luna, Terra, Sol and Astra."
+        let ru = "В порядке роста цены идут Luna, Terra, Sol и Astra."
+        let es = "De menor a mayor precio, las opciones son Luna, Terra, Sol y Astra."
         return pick(en, ru, es)
     }
 

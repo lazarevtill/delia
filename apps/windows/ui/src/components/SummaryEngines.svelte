@@ -256,9 +256,6 @@
       <p class="detail" id="summary-auto-detail">{S.summaryOnThisPc()}</p>
     {:else if sends !== null}
       <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(sends)}</p>
-      {#if destination.unsaved !== null}
-        <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
-      {/if}
     {/if}
     {@const provider = offersKeyPage(engine, baseUrl)}
     {@const preview = modelPreview(engine, baseUrl, model)}
@@ -267,8 +264,10 @@
     {#if !engine.onThisPc}
       <details bind:open={fields}>
         <summary>
-          {S.summaryEngineDetails()}
-          {#if !fields && model}<bdi class="detail">{model}</bdi>{/if}
+          <span>
+            {S.summaryEngineDetails()}
+            {#if !fields && model && !preview.choices.includes(model.trim())}<bdi class="detail">{model}</bdi>{/if}
+          </span>
         </summary>
         <label class="field">
           {S.summaryBaseUrl()}
@@ -278,27 +277,7 @@
           {S.summaryModel()}
           <input type="text" bind:this={modelField} bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
         </label>
-        {#if preview.choices.length}
-          <div class="field">
-            <select
-              aria-label={S.summaryOpenaiOptions()}
-              aria-describedby="summary-model-cost"
-              onkeydown={openOnKey}
-              disabled={busy}
-              onchange={(event) => {
-                useModel(event.currentTarget.value);
-                event.currentTarget.value = "";
-              }}
-            >
-              <option value="" disabled selected>{S.summaryOpenaiOptions()}</option>
-              {#each preview.choices as choice (choice)}
-                <option value={choice}>{choice}</option>
-              {/each}
-            </select>
-            <p class="detail" id="summary-model-cost">{S.summaryOpenaiCost()}</p>
-          </div>
-        {/if}
-        {#if provider && engine.suggestedModel && !model.trim() && (!engine.responseOptions || preview.choices.length)}
+        {#if provider && engine.suggestedModel && !model.trim() && (!engine.modelOptions || preview.choices.length)}
           {@const suggested = engine.suggestedModel}
           <button type="button" disabled={busy} onclick={() => useModel(suggested)}>
             {S.summaryUseModel(suggested)}
@@ -308,6 +287,34 @@
           <p class="detail">{S.summaryEndpoint(preview.endpoint)}</p>
         {/if}
       </details>
+      <!-- The draft status and the provider picker change as the address is edited. Keep the fields still. -->
+      {#if sends !== null && destination.unsaved !== null}
+        <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
+      {/if}
+      {#if preview.choices.length}
+        {@const claude = engine.id === "anthropic"}
+        {@const name = model.trim()}
+        <div class="field">
+          <label for="summary-model-choice">{claude ? S.summaryClaudeOptions() : S.summaryOpenaiOptions()}</label>
+          <select
+            id="summary-model-choice"
+            aria-describedby="summary-model-cost"
+            value={name}
+            onkeydown={openOnKey}
+            disabled={busy}
+            onchange={(event) => (model = event.currentTarget.value)}
+          >
+            {#if !preview.choices.includes(name)}
+              <option value={name}>{name ? S.summaryCustomName() : S.summaryChooseModel()}</option>
+            {/if}
+            {#each preview.choices as choice (choice)}
+              <option value={choice}>{choice}</option>
+            {/each}
+          </select>
+          <p class="detail" id="summary-model-cost">{claude ? S.summaryClaudeCost() : S.summaryOpenaiCost()}</p>
+          <span class="detail" role="status">{name && name !== engine.model ? S.summaryModelUnsaved() : ""}</span>
+        </div>
+      {/if}
       {#if !fields && baseUrl !== engine.baseUrl}
         <p class="detail">{S.summaryBaseUrl()} <bdi>{baseUrl}</bdi></p>
       {/if}
@@ -420,8 +427,7 @@
     flex-shrink: 0;
   }
   summary bdi {
-    margin-inline-start: 8px;
-    overflow-wrap: anywhere;
+    display: block;
   }
   .row {
     display: flex;

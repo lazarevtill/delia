@@ -1229,6 +1229,14 @@
         "windows"
       ]
     },
+    "changes.model-choices": {
+      "en": "Pick a Claude or OpenAI model for summaries without typing its name.",
+      "ru": "Теперь для сводок можно выбрать модель Claude или OpenAI из списка.",
+      "es": "Elige un modelo de Claude u OpenAI para los resúmenes sin escribir su nombre.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "changes.assistant-setup": {
       "en": "See which AI apps Delia found and choose whether to replace an existing connection.",
       "ru": "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.",
@@ -5295,6 +5303,51 @@
         "windows"
       ]
     },
+    "summary.claude-options": {
+      "en": "Claude choices",
+      "ru": "Варианты Claude",
+      "es": "Opciones de Claude",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.claude-cost": {
+      "en": "Haiku costs the least, Sonnet costs more and Opus costs the most.",
+      "ru": "Haiku стоит дешевле всех, Sonnet дороже, а Opus дороже всех.",
+      "es": "Haiku es la opción más económica, Sonnet tiene un precio intermedio y Opus es la más cara.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.custom-name": {
+      "en": "Custom name",
+      "ru": "Своё название",
+      "es": "Nombre personalizado",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.choose-model": {
+      "en": "Choose one",
+      "ru": "Выберите вариант",
+      "es": "Elige una opción",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.model-unsaved": {
+      "en": "You haven’t saved this choice yet.",
+      "ru": "Вы пока не сохранили этот выбор.",
+      "es": "Aún no has guardado esta elección.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "summary.openai-options": {
       "en": "OpenAI choices",
       "ru": "Варианты OpenAI",
@@ -5305,9 +5358,9 @@
       ]
     },
     "summary.openai-cost": {
-      "en": "Luna costs the least, while Astra handles harder tasks at a higher price.",
-      "ru": "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.",
-      "es": "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.",
+      "en": "From lowest to highest price, the options are Luna, Terra, Sol and Astra.",
+      "ru": "В порядке роста цены идут Luna, Terra, Sol и Astra.",
+      "es": "De menor a mayor precio, las opciones son Luna, Terra, Sol y Astra.",
       "platforms": [
         "windows",
         "mac"

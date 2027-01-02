@@ -1,0 +1,19 @@
+{
+  "rules": ["R5", "R12", "R16"],
+  "cases": [
+    {
+      "id": "anthropic",
+      "base": "https://api.anthropic.com",
+      "choices": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+      "endpoint": "https://api.anthropic.com/v1/messages",
+      "other": "https://api.anthropic.com/v1/messages"
+    },
+    {
+      "id": "openai",
+      "base": "https://api.openai.com/v1",
+      "choices": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
+      "endpoint": "https://api.openai.com/v1/responses",
+      "other": "https://api.openai.com/v1/chat/completions"
+    }
+  ]
+}

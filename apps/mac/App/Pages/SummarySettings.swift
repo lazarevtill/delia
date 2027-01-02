@@ -139,6 +139,36 @@ struct SummariesSection: View {
         .onChange(of: engines.detail) { saidOpen = false }
     }
 
+    /// R12 R16: the picker's value is the same draft the text field edits. A pick never saves or sends.
+    func modelChoice(_ engine: EngineView) -> Binding<String> {
+        Binding(get: { whiteSpaceTrimmed(fields(engine).model) },
+                set: { drafts.typed = (engine.id, fields(engine).base, $0) })
+    }
+
+    @ViewBuilder private func modelMenu(_ engine: EngineView, preview: EngineView, open: Bool) -> some View {
+        let choices = runtime.engines.modelChoices(for: preview)
+        if !choices.isEmpty {
+            let claude = engine.id == "anthropic"
+            let title = claude ? S.summaryClaudeOptions() : S.summaryOpenaiOptions()
+            let cost = claude ? S.summaryClaudeCost() : S.summaryOpenaiCost()
+            let selection = modelChoice(engine), name = selection.wrappedValue
+            Picker(title, selection: selection) {
+                if !choices.contains(name) {
+                    Text(name.isEmpty ? S.summaryChooseModel() : S.summaryCustomName()).tag(name)
+                }
+                ForEach(choices, id: \.self) { model in Text(model).tag(model) }
+            }
+            .accessibilityHint(cost)
+            if !open && !name.isEmpty && !choices.contains(name) {
+                Text(name).lineLimit(2).truncationMode(.middle).help(name).textSelection(.enabled)
+            }
+            Text(cost).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !name.isEmpty && name != engine.model {
+                Text(S.summaryModelUnsaved()).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     /// A server engine: what it gets and when, its address and AI under Advanced with where its requests go, and its key with
     /// one Save, which saves the address and AI too.
     @ViewBuilder private func server(_ engine: EngineView) -> some View {
@@ -154,7 +184,6 @@ struct SummariesSection: View {
                 Text(engine.onThisMac ? S.summarySettingsDetailThisMacMac() : S.summarySettingsDetailNamedMac(engineTarget(engine)))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let unsaved = unsaved(engine, typed: shown.base) { Text(unsaved).fixedSize(horizontal: false, vertical: true) }
             // Open for a server the user runs, and around an address or AI its latest Test or run went wrong on.
             let open = advanced ?? (engine.ownServer || engine.base.isEmpty || engine.model.isEmpty || engines.addressFailed.contains(engine.id))
             Unfold(title: S.summaryAdvancedMac(), open: open) { advanced = !open }
@@ -163,20 +192,6 @@ struct SummariesSection: View {
                     .textFieldStyle(.roundedBorder).accessibilityIdentifier("external.address")
                 TextField(S.summaryModelMac(), text: Binding(get: { fields(engine).model }, set: { drafts.typed = (engine.id, fields(engine).base, $0) }))
                     .textFieldStyle(.roundedBorder).focused($editingModel).accessibilityIdentifier("external.model")
-                let choices = engines.modelChoices(for: preview)
-                if !choices.isEmpty {
-                    Menu(S.summaryOpenaiOptions()) {
-                        ForEach(choices, id: \.self) { model in
-                            Button(model) {
-                                drafts.typed = (engine.id, shown.base, model)
-                                editingModel = true
-                            }
-                        }
-                    }
-                    .accessibilityHint(S.summaryOpenaiCost())
-                    Text(S.summaryOpenaiCost()).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if whiteSpaceTrimmed(shown.model).isEmpty, let model = engines.suggestedModel(for: preview) {
                     Button(S.summaryUseModel(model)) {
                         drafts.typed = (engine.id, shown.base, model)
@@ -188,6 +203,9 @@ struct SummariesSection: View {
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("external.endpoint")
                 }
             }
+            // Keep changing hints below their fields, so typing an address or model never moves the editor.
+            if let unsaved = unsaved(engine, typed: shown.base) { Text(unsaved).fixedSize(horizontal: false, vertical: true) }
+            modelMenu(engine, preview: preview, open: open)
             // The key's own row, the field across it, so its prompt is whole in every language.
             VStack(alignment: .leading, spacing: 6) {
                 Text(S.summaryKey()).accessibilityHidden(true) // the field below is labelled the same

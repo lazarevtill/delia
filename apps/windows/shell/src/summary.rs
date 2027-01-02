@@ -40,7 +40,7 @@ struct Preset {
     /// A model filled only on a first explicit choice, and the provider's own page for creating a key.
     first_model: Option<String>,
     #[serde(default)]
-    response_models: Vec<String>,
+    model_choices: Vec<String>,
     key_page: Option<String>,
     protocol: String,
     base_url: String,
@@ -108,9 +108,26 @@ fn preset(id: &str) -> Result<&'static Preset, String> {
 }
 
 impl Preset {
+    /// R5 R7: a normalised HTTPS base may spell out port 443 or vary the host case.
+    /// Keep the path exact so an alternate API stays a gateway.
+    fn is_provider_base(&self, base: &str) -> bool {
+        if base == self.base_url {
+            return true;
+        }
+        let Some(rest) = base.strip_prefix("https://") else {
+            return false;
+        };
+        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        let host = authority.strip_suffix(":443").unwrap_or(authority);
+        self.base_url == format!("https://{}{path}", host.to_ascii_lowercase())
+    }
+
     /// R5: the same model on a custom gateway may require Chat Completions.
     fn protocol(&self, base: &str, model: &str) -> Protocol {
-        if self.base_url == base && self.response_models.iter().any(|name| name == model) {
+        if self.protocol == "openai"
+            && self.model_choices.iter().any(|name| name == model)
+            && self.is_provider_base(base)
+        {
             return Protocol::Responses;
         }
         match self.protocol.as_str() {
@@ -259,20 +276,21 @@ pub struct EngineView {
     key_needed: bool,
     key_page_host: Option<String>,
     suggested_model: Option<&'static str>,
-    response_options: Option<ResponseOptions>,
+    model_options: Option<ModelOptions>,
     endpoint: Option<String>,
     auto: bool,
     /// R29: the engine on this PC, which has no address, AI or key to change.
     on_this_pc: bool,
 }
 
-/// The two possible endpoints for the provider's own address, before edits are saved.
+/// R5 R12 R16: preview the actual endpoint for a preset choice or an unlisted name.
+/// For Claude both use Messages. Only the direct OpenAI preset switches by model.
 #[derive(Serialize)]
-struct ResponseOptions {
+struct ModelOptions {
     base: &'static str,
     choices: &'static [String],
-    responses: String,
-    chat: String,
+    endpoint: String,
+    other: String,
 }
 
 /// The engines, the one chosen, and why automatic summaries are paused, if they are (R26).
@@ -343,11 +361,11 @@ fn engine_views(settings: &Settings) -> Result<Vec<EngineView>, String> {
                     .key_page
                     .as_ref()
                     .map(|_| p.first_model.as_deref().unwrap_or(&p.model)),
-                response_options: (!p.response_models.is_empty()).then(|| ResponseOptions {
+                model_options: p.model_choices.first().map(|first| ModelOptions {
                     base: &p.base_url,
-                    choices: &p.response_models,
-                    responses: format!("{}{}", p.base_url, CONFIG.openai.responses_path),
-                    chat: format!("{}{}", p.base_url, CONFIG.openai.path),
+                    choices: &p.model_choices,
+                    endpoint: format!("{}{}", p.base_url, p.path(&p.base_url, first)),
+                    other: format!("{}{}", p.base_url, p.path(&p.base_url, "")),
                 }),
                 on_this_pc: p.program,
             })
@@ -1369,6 +1387,37 @@ mod tests {
         );
     }
 
+    // spec: summary R5 R12 R16. The labels and previews match a request for each listed and typed name.
+    #[test]
+    fn provider_choices_match_the_actual_endpoints() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../shared/fixtures/summary/model-choices.json"
+        ))
+        .unwrap();
+        assert_eq!(cases["rules"], serde_json::json!(["R5", "R12", "R16"]));
+        let settings = Settings::default();
+        let rows: Vec<_> = super::engine_views(&settings)
+            .unwrap()
+            .into_iter()
+            .filter_map(|view| {
+                let mut row = serde_json::to_value(view.model_options?).unwrap();
+                row["id"] = view.id.into();
+                Some(row)
+            })
+            .collect();
+        assert_eq!(rows, *cases["cases"].as_array().unwrap());
+        for row in rows {
+            let mut draft = engine(&settings, row["id"].as_str().unwrap()).unwrap();
+            assert_eq!(draft.base, row["base"]);
+            for model in row["choices"].as_array().unwrap() {
+                draft.model = model.as_str().unwrap().into();
+                assert_eq!(draft.endpoint().unwrap(), row["endpoint"]);
+            }
+            draft.model = "custom".into();
+            assert_eq!(draft.endpoint().unwrap(), row["other"]);
+        }
+    }
+
     // spec: summary R12 R25
     #[test]
     fn a_first_chatgpt_choice_includes_a_model_without_changing_a_saved_one() {
@@ -1396,6 +1445,21 @@ mod tests {
             Some("https://api.openai.com/v1/chat/completions")
         );
         draft.model = "gpt-6-luna".into();
+        draft.base = "https://API.openai.com:443/v1".into();
+        assert_eq!(
+            draft.endpoint().unwrap(),
+            "https://API.openai.com:443/v1/responses"
+        );
+        draft.base = "https://api.openai.com/V1".into();
+        assert_eq!(
+            draft.endpoint().unwrap(),
+            "https://api.openai.com/V1/chat/completions"
+        );
+        draft.base = "https://api.openai.com:8443/v1".into();
+        assert_eq!(
+            draft.endpoint().unwrap(),
+            "https://api.openai.com:8443/v1/chat/completions"
+        );
         draft.base = "https://gateway.example.com/v1".into();
         assert_eq!(
             draft.endpoint().as_deref(),

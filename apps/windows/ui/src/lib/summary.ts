@@ -14,7 +14,7 @@ export interface EngineView {
   keySaved?: boolean | null;
   keyPageHost?: string | null;
   suggestedModel?: string | null;
-  responseOptions?: { base: string; choices: string[]; responses: string; chat: string } | null;
+  modelOptions?: { base: string; choices: string[]; endpoint: string; other: string } | null;
   endpoint: string | null;
   auto: boolean;
   /** R29: the engine on this PC, which has no address, AI or key to change. */
@@ -46,11 +46,14 @@ export function displayedKey(engine: EngineView, address: string): "saved" | "no
 
 /** R5 R16: preview the endpoint for a draft without sending or saving anything. Keep a
  * gateway's own endpoint, even if the model name is the same as a provider's. */
-export function modelPreview(engine: EngineView, address: string, model: string) {
-  const options = engine.responseOptions;
+export function modelPreview(engine: EngineView, address: string, model: string): { choices: string[]; endpoint: string | null } {
+  const options = engine.modelOptions;
   const base = address.trim().replace(/^https:/i, "https:").replace(/\/+$/, "");
-  if (options && base === options.base) {
-    return { choices: options.choices, endpoint: options.choices.includes(model.trim()) ? options.responses : options.chat };
+  // Match the native R7 checks without letting URL parsing rewrite the path. Show the address as saved.
+  const provider = base.replace(/^https:\/\/([a-zA-Z0-9.-]+)(?::443)?(?=\/|$)/, (_, host: string) => "https://" + host.toLowerCase());
+  if (options && provider === options.base) {
+    const url = options.choices.includes(model.trim()) ? options.endpoint : options.other;
+    return { choices: options.choices, endpoint: base + url.slice(options.base.length) };
   }
   return { choices: [], endpoint: address === engine.baseUrl ? engine.endpoint : null };
 }

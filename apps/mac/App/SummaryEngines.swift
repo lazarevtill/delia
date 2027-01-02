@@ -140,13 +140,13 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         return URL(string: page)
     }
     func modelChoices(for engine: EngineView) -> [String] {
-        guard let provider = preset(engine.id), let models = provider.responseModels,
-              (try? engineBase(engine.base).get()) == provider.baseUrl else { return [] }
+        guard let provider = preset(engine.id), let models = provider.modelChoices,
+              let base = try? engineBase(engine.base).get(), provider.isProviderBase(base) else { return [] }
         return models
     }
     func suggestedModel(for engine: EngineView) -> String? {
         guard keyPage(for: engine) != nil, let provider = preset(engine.id) else { return nil }
-        if provider.responseModels != nil && modelChoices(for: engine).isEmpty { return nil }
+        if provider.modelChoices != nil && modelChoices(for: engine).isEmpty { return nil }
         return provider.firstModel ?? provider.model
     }
     private func view(_ id: String) -> EngineView {

@@ -21,6 +21,7 @@ import {
   startTemplate,
   templateName,
 } from "../src/lib/summary.ts";
+import providers from "../../../../shared/fixtures/summary/model-choices.json" with { type: "json" };
 import templates from "../../../../shared/fixtures/summary/templates.json" with { type: "json" };
 import { each, S } from "../src/lib/strings.ts";
 
@@ -33,23 +34,45 @@ test("local gateways can choose Responses without changing Chat Completions", ()
   });
 });
 
-// spec: summary R5 R12 R16. A draft model changes the preview before Save, without changing the saved engine.
-test("the direct OpenAI address offers current choices and previews their actual protocol", () => {
-  const base = "https://api.example.com/v1";
-  const choices = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"];
-  const responses = base + "/responses", chat = base + "/chat/completions";
-  const original = { ...engine("openai", base, false), model: "old", endpoint: chat, responseOptions: { base, choices, responses, chat } };
-  for (const choice of choices) {
-    assert.deepEqual(modelPreview(original, " " + base + "/ ", choice), { choices, endpoint: responses });
+// spec: summary R5 R12 R16. A draft changes the preview before Save, without changing the saved engine.
+test("each provider offers its own choices and previews the protocol for listed and typed names", () => {
+  assert.deepEqual(providers.rules, ["R5", "R12", "R16"]);
+  assert.deepEqual(providers.cases.map((row) => row.id), ["anthropic", "openai"]);
+  for (const { id, ...options } of providers.cases) {
+    const { base, choices, endpoint, other } = options;
+    const original = { ...engine(id, base, false), model: "old", endpoint: other, modelOptions: options };
+    for (const choice of choices) {
+      assert.deepEqual(modelPreview(original, " " + base + "/ ", " " + choice + " "), { choices, endpoint });
+    }
+    assert.deepEqual(modelPreview(original, base, "old"), { choices, endpoint: other });
+    for (const address of [base + "/proxy", "https://gateway.example.com/v1", "", base.replace("https:", "http:")]) {
+      assert.deepEqual(modelPreview(original, address, choices[0]), { choices: [], endpoint: null });
+    }
+    const gateway = { ...original, baseUrl: "https://gateway.example.com", endpoint: "https://gateway.example.com/custom" };
+    assert.deepEqual(modelPreview(gateway, gateway.baseUrl, choices[0]), { choices: [], endpoint: gateway.endpoint });
+    assert.deepEqual(modelPreview(gateway, base, choices[1]), { choices, endpoint });
+    assert.equal(original.model, "old");
+    assert.equal(original.endpoint, other);
   }
-  assert.deepEqual(modelPreview(original, base, "old"), { choices, endpoint: chat });
-  for (const other of [base + "/proxy", "https://gateway.example.com/v1", "", "http://api.example.com/v1"]) {
-    assert.deepEqual(modelPreview(original, other, choices[0]), { choices: [], endpoint: null });
+});
+
+// spec: summary R5 R7 R12 R16. Scheme and host case and an explicit HTTPS default port keep the same provider.
+test("the model menu recognises the original authority but preserves the exact path and shown address", () => {
+  for (const { id, ...options } of providers.cases) {
+    const provider = { ...engine(id, options.base, false), modelOptions: options };
+    const { base, choices } = options;
+    for (const alias of [base.replace("api.", "API."), base.replace(".com", ".com:443")]) {
+      const address = alias.replace("https:", "HTTPS:") + "/";
+      const endpoint = alias + options.endpoint.slice(base.length);
+      assert.deepEqual(modelPreview(provider, address, choices[0]), { choices, endpoint });
+    }
+    for (const other of [base.replace(".com", ".com:8443"), base + "/../v1", base + "/alternate", base.replace("api.", "x@api.")]) {
+      assert.deepEqual(modelPreview(provider, other, choices[0]), { choices: [], endpoint: null });
+    }
   }
-  const gateway = { ...original, baseUrl: "https://gateway.example.com/v1", endpoint: "https://gateway.example.com/v1/chat/completions" };
-  assert.deepEqual(modelPreview(gateway, gateway.baseUrl, choices[0]), { choices: [], endpoint: gateway.endpoint });
-  assert.equal(original.model, "old");
-  assert.equal(original.endpoint, chat);
+  const { id, ...options } = providers.cases[1];
+  const openai = { ...engine(id, options.base, false), modelOptions: options };
+  assert.deepEqual(modelPreview(openai, options.base.replace("/v1", "/V1"), options.choices[0]), { choices: [], endpoint: null });
 });
 
 // spec: summary R9 R12. An unavailable store must not suggest the user has no saved key.

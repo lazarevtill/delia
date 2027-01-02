@@ -10,7 +10,14 @@ export interface Changes {
 export const CHANGES: Changes[] = [
   {
     version: "0.7.0",
-    lines: [S.changesSimplerWindow, S.changesAssistantSetup, S.changesNarrowWindow, S.changesArrowKeys, S.changesWhatsNew],
+    lines: [
+      S.changesSimplerWindow,
+      S.changesAssistantSetup,
+      S.changesModelChoices,
+      S.changesNarrowWindow,
+      S.changesArrowKeys,
+      S.changesWhatsNew,
+    ],
   },
   { version: "0.6.0", lines: [S.changesClaudeRequest, S.changesSidebarFits, S.changesInstallerNotesStay] },
   { version: "0.5.0", lines: [S.changesAssistantsPage, S.changesToolbarHidden, S.changesNextCallOffered] },

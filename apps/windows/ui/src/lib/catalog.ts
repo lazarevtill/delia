@@ -1046,6 +1046,13 @@ function _changesSimplerWindow(): string {
   return pick(en, ru, es);
 }
 export { _changesSimplerWindow as changesSimplerWindow };
+function _changesModelChoices(): string {
+  const en = "Pick a Claude or OpenAI model for summaries without typing its name.";
+  const ru = "Теперь для сводок можно выбрать модель Claude или OpenAI из списка.";
+  const es = "Elige un modelo de Claude u OpenAI para los resúmenes sin escribir su nombre.";
+  return pick(en, ru, es);
+}
+export { _changesModelChoices as changesModelChoices };
 function _changesAssistantSetup(): string {
   const en = "See which AI apps Delia found and choose whether to replace an existing connection.";
   const ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.";
@@ -3179,6 +3186,41 @@ function _summaryEngineNone(): string {
   return pick(en, ru, es);
 }
 export { _summaryEngineNone as summaryEngineNone };
+function _summaryClaudeOptions(): string {
+  const en = "Claude choices";
+  const ru = "Варианты Claude";
+  const es = "Opciones de Claude";
+  return pick(en, ru, es);
+}
+export { _summaryClaudeOptions as summaryClaudeOptions };
+function _summaryClaudeCost(): string {
+  const en = "Haiku costs the least, Sonnet costs more and Opus costs the most.";
+  const ru = "Haiku стоит дешевле всех, Sonnet дороже, а Opus дороже всех.";
+  const es = "Haiku es la opción más económica, Sonnet tiene un precio intermedio y Opus es la más cara.";
+  return pick(en, ru, es);
+}
+export { _summaryClaudeCost as summaryClaudeCost };
+function _summaryCustomName(): string {
+  const en = "Custom name";
+  const ru = "Своё название";
+  const es = "Nombre personalizado";
+  return pick(en, ru, es);
+}
+export { _summaryCustomName as summaryCustomName };
+function _summaryChooseModel(): string {
+  const en = "Choose one";
+  const ru = "Выберите вариант";
+  const es = "Elige una opción";
+  return pick(en, ru, es);
+}
+export { _summaryChooseModel as summaryChooseModel };
+function _summaryModelUnsaved(): string {
+  const en = "You haven’t saved this choice yet.";
+  const ru = "Вы пока не сохранили этот выбор.";
+  const es = "Aún no has guardado esta elección.";
+  return pick(en, ru, es);
+}
+export { _summaryModelUnsaved as summaryModelUnsaved };
 function _summaryOpenaiOptions(): string {
   const en = "OpenAI choices";
   const ru = "Варианты OpenAI";
@@ -3187,9 +3229,9 @@ function _summaryOpenaiOptions(): string {
 }
 export { _summaryOpenaiOptions as summaryOpenaiOptions };
 function _summaryOpenaiCost(): string {
-  const en = "Luna costs the least, while Astra handles harder tasks at a higher price.";
-  const ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.";
-  const es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.";
+  const en = "From lowest to highest price, the options are Luna, Terra, Sol and Astra.";
+  const ru = "В порядке роста цены идут Luna, Terra, Sol и Astra.";
+  const es = "De menor a mayor precio, las opciones son Luna, Terra, Sol y Astra.";
   return pick(en, ru, es);
 }
 export { _summaryOpenaiCost as summaryOpenaiCost };

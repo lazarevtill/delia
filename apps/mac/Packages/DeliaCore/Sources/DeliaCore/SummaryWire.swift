@@ -15,12 +15,24 @@ public struct SummaryConfig: Sendable, Decodable {
         public var id: String, `protocol`: EngineProtocol, baseUrl: String, model: String, key: String, maxRequestChars: Int
         /// A model filled only on a first explicit choice, and the provider's page for creating a key.
         public var firstModel: String?, keyPage: String?
-        public var responseModels: [String]?
+        public var modelChoices: [String]?
+
+        /// R5 R7: use an already validated base. Only the HTTPS authority can differ in case
+        /// or spell out the default port. The API path stays case-sensitive.
+        public func isProviderBase(_ base: String) -> Bool {
+            if base == baseUrl { return true }
+            let scheme = "https://"
+            guard base.hasPrefix(scheme) else { return false }
+            let rest = base.dropFirst(scheme.count), authority = rest.prefix { $0 != "/" }
+            guard authority.utf8.allSatisfy({ $0 < 128 }) else { return false }
+            let host = authority.hasSuffix(":443") ? authority.dropLast(4) : authority
+            return scheme + host.lowercased() + rest.dropFirst(authority.count) == baseUrl
+        }
 
         /// Gate Responses on both the preset address and a supported model. An edited gateway
         /// can use the same model names and support only Chat Completions.
         public func wireProtocol(base: String, model: String) -> EngineProtocol {
-            base == baseUrl && responseModels?.contains(model) == true ? .responses : self.protocol
+            self.protocol == .openai && modelChoices?.contains(model) == true && isProviderBase(base) ? .responses : self.protocol
         }
     }
     public struct Anthropic: Sendable, Decodable {

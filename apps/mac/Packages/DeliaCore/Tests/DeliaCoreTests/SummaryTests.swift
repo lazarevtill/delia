@@ -1,4 +1,4 @@
-// Replays `shared/fixtures/summary/` request.json, protocol.json, url.json and engine.json (docs/specs/summary.md,
+// Replays `shared/fixtures/summary/` request.json, protocol.json, url.json, model-choices.json and engine.json (docs/specs/summary.md,
 // Fixtures) through the Mac's request builder and wire rules, each fixture read whole; `summary-closing/request.json` and
 // `summary-language/request.json` through the builder, and `summary-language/language.json` through the transcript's language.
 import DeliaCore
@@ -207,6 +207,41 @@ private func replay(_ f: RequestFixture) throws {
     }
 }
 
+// spec: summary R5 R12 R16. Compare the actual requests with the address the picker must preview.
+@Test func providerChoicesUseTheExpectedEndpointAndKeepTypedNames() throws {
+    struct Cases: Decodable {
+        struct Row: Decodable { let id, base, endpoint, other: String, choices: [String] }
+        let rules: [String], cases: [Row]
+    }
+    let shape = Shape.object(["rules": .list(.string), "cases": .list(.object([
+        "id": .string, "base": .string, "choices": .list(.string), "endpoint": .string, "other": .string
+    ]))])
+    let rows = try JSONDecoder().decode(Cases.self, from: fixture("model-choices.json", shape))
+    #expect(rows.rules == ["R5", "R12", "R16"])
+    let config = try shippedConfig()
+    #expect(rows.cases.map(\.id) == config.presets.filter { $0.modelChoices != nil }.map(\.id))
+    for row in rows.cases {
+        let preset = try #require(config.presets.first { $0.id == row.id })
+        #expect(preset.baseUrl == row.base && preset.modelChoices == row.choices)
+        #expect((preset.firstModel ?? preset.model) == row.choices.first)
+        for model in row.choices + ["custom"] {
+            let request = wireRequest(EngineRequest(system: "English", user: "Check"),
+                                      engine: preset.wireProtocol(base: row.base, model: model), base: row.base,
+                                      model: model, key: nil, config: config)
+            #expect(request.url == (model == "custom" ? row.other : row.endpoint))
+            if row.id == "anthropic" {
+                let fallback = ["claude-opus-5-5", "claude-sonnet-5-5"].contains(model)
+                let body = try #require(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+                #expect(body["model"] as? String == model)
+                #expect(body["output_config"] as? [String: String] == ["effort": "medium"])
+                #expect(body["fallbacks"] as? String == (fallback ? config.anthropic.fallback.value : nil))
+                #expect(request.headers["anthropic-version"] == config.anthropic.version)
+                #expect(request.headers["anthropic-beta"] == (fallback ? config.anthropic.fallback.beta : nil))
+            }
+        }
+    }
+}
+
 // spec: summary R5 R12
 @Test func responsesStayWithTheProviderAndModelsThatSupportThem() throws {
     let config = try shippedConfig()
@@ -214,13 +249,16 @@ private func replay(_ f: RequestFixture) throws {
     let explicit = try #require(config.presets.first { $0.id == "responses" })
     #expect(explicit.baseUrl.isEmpty && explicit.model.isEmpty && explicit.key == "optional")
     #expect(explicit.wireProtocol(base: "http://127.0.0.1:11434/v1", model: "local") == .responses)
-    let models = try #require(openai.responseModels)
+    let models = try #require(openai.modelChoices)
     #expect(config.openai.responsesPath == "/responses")
     #expect(models.first == openai.firstModel && models.contains("gpt-6.3-astra"))
     for model in models {
         #expect(openai.wireProtocol(base: openai.baseUrl, model: model) == .responses)
         #expect(openai.wireProtocol(base: "https://gateway.example.com/v1", model: model) == .openai)
         #expect(openai.wireProtocol(base: openai.baseUrl + "/other", model: model) == .openai)
+        #expect(openai.wireProtocol(base: "https://API.openai.com:443/v1", model: model) == .responses)
+        #expect(openai.wireProtocol(base: "https://API.openai.com:443/V1", model: model) == .openai)
+        #expect(openai.wireProtocol(base: "https://api.openai.com:8443/v1", model: model) == .openai)
         for preset in config.presets where preset.id != openai.id {
             #expect(preset.wireProtocol(base: openai.baseUrl, model: model) == preset.protocol)
         }

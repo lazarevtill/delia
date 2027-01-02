@@ -1,7 +1,7 @@
 {
   "presets": [
-    {"id": "anthropic", "keyPage": "https://platform.claude.com/settings/keys", "protocol": "anthropic", "baseUrl": "https://api.anthropic.com", "model": "claude-opus-5-5", "key": "required", "maxRequestChars": 400000},
-    {"id": "openai", "keyPage": "https://platform.openai.com/api-keys", "firstModel": "gpt-6-luna", "responseModels": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"], "protocol": "openai", "baseUrl": "https://api.openai.com/v1", "model": "", "key": "required", "maxRequestChars": 400000},
+    {"id": "anthropic", "keyPage": "https://platform.claude.com/settings/keys", "protocol": "anthropic", "baseUrl": "https://api.anthropic.com", "model": "claude-opus-5-5", "modelChoices": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "key": "required", "maxRequestChars": 400000},
+    {"id": "openai", "keyPage": "https://platform.openai.com/api-keys", "firstModel": "gpt-6-luna", "modelChoices": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"], "protocol": "openai", "baseUrl": "https://api.openai.com/v1", "model": "", "key": "required", "maxRequestChars": 400000},
     {"id": "litellm", "protocol": "openai", "baseUrl": "http://localhost:4000/v1", "model": "", "key": "optional", "maxRequestChars": 24000},
     {"id": "llamacpp", "protocol": "openai", "baseUrl": "http://localhost:8080/v1", "model": "", "key": "optional", "maxRequestChars": 24000},
     {"id": "ollama", "protocol": "openai", "baseUrl": "http://localhost:11434/v1", "model": "", "key": "optional", "maxRequestChars": 24000},

@@ -310,6 +310,49 @@ import Testing
         try await waitUntil { field(window, S.summaryModelMac()) == nil } // closing it wins
     }
 
+    // spec: summary R5 R12 R16. Pick with Advanced closed. The model and endpoint are drafts until Save.
+    @Test(.timeLimit(.minutes(1))) func directModelChoicesAppearBeforeAdvancedAndNeverSend() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, "OK") }, runtime = try summaryRuntime(dir, engine: engine), engines = runtime.engines
+        let window = try await showSettings(runtime); defer { window.close() }
+        for (id, title, hint, initial, choice, endpoint) in [
+            ("anthropic", S.summaryClaudeOptions(), S.summaryClaudeCost(), "claude-opus-5-5", "claude-haiku-5-5", "https://api.anthropic.com/v1/messages"),
+            ("openai", S.summaryOpenaiOptions(), S.summaryOpenaiCost(), "gpt-6-luna", "gpt-6.2-sol", "https://api.openai.com/v1/responses")
+        ] {
+            pick(runtime, id)
+            try await waitUntil { engines.chosen.id == id && shows(window, hint) }
+            try await idle(runtime)
+            #expect(shows(window, title) && field(window, S.summaryBaseUrlMac()) == nil)
+            let selection = SummariesSection(runtime: runtime, drafts: shownDrafts).modelChoice(engines.chosen)
+            #expect(selection.wrappedValue == initial)
+            selection.wrappedValue = choice
+            try await waitUntil { shows(window, S.summaryModelUnsaved()) }
+            #expect(engines.chosen.model == initial && engine.sent.isEmpty)
+            #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
+            try await waitUntil { field(window, S.summaryModelMac()) == choice && shows(window, S.summaryEndpoint(endpoint)) }
+            try await idle(runtime)
+            #expect(typeIntoField(window, label: S.summaryModelMac(), ""))
+            try await waitUntil { field(window, S.summaryModelMac()) == "" && !shows(window, S.summaryModelUnsaved()) }
+            selection.wrappedValue = choice
+            try await waitUntil { field(window, S.summaryModelMac()) == choice && shows(window, S.summaryModelUnsaved()) }
+            try await idle(runtime)
+            #expect(pressAccessibilityElement(window, label: S.summarySave()))
+            try await waitUntil { engines.chosen.model == choice && !shows(window, S.summaryModelUnsaved()) }
+            try await idle(runtime)
+            let custom = String(repeating: "unlisted-name", count: 16)
+            #expect(typeIntoField(window, label: S.summaryModelMac(), custom))
+            try await waitUntil { selection.wrappedValue == custom }
+            #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
+            try await waitUntil { field(window, S.summaryModelMac()) == nil && shows(window, custom) }
+            #expect(pressAccessibilityElement(window, label: S.summaryAdvancedMac()))
+            try await waitUntil { field(window, S.summaryModelMac()) == custom }
+            try await idle(runtime)
+            #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gateway.example.com/v1"))
+            try await waitUntil { !shows(window, title) && !shows(window, hint) }
+            #expect(engines.chosen.model == choice && engine.sent.isEmpty)
+        }
+    }
+
     // spec: recording R33 models R5. Only the in-memory stand-in receives these off-screen accessibility actions.
     @Test(.timeLimit(.minutes(1))) func fastSpeakersShowProgressStopAndRemoveAtNarrowWidth() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

@@ -1077,6 +1077,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn changes_model_choices() -> String {
+        let en = "Pick a Claude or OpenAI model for summaries without typing its name.";
+        let ru = "Теперь для сводок можно выбрать модель Claude или OpenAI из списка.";
+        let es = "Elige un modelo de Claude u OpenAI para los resúmenes sin escribir su nombre.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn changes_assistant_setup() -> String {
         let en = "See which AI apps Delia found and choose whether to replace an existing connection.";
         let ru = "Delia показывает, какие ИИ-приложения найдены, и позволяет решить, заменять ли прежнее подключение.";
@@ -3205,6 +3212,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_claude_options() -> String {
+        let en = "Claude choices";
+        let ru = "Варианты Claude";
+        let es = "Opciones de Claude";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_claude_cost() -> String {
+        let en = "Haiku costs the least, Sonnet costs more and Opus costs the most.";
+        let ru = "Haiku стоит дешевле всех, Sonnet дороже, а Opus дороже всех.";
+        let es = "Haiku es la opción más económica, Sonnet tiene un precio intermedio y Opus es la más cara.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_custom_name() -> String {
+        let en = "Custom name";
+        let ru = "Своё название";
+        let es = "Nombre personalizado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_choose_model() -> String {
+        let en = "Choose one";
+        let ru = "Выберите вариант";
+        let es = "Elige una opción";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_model_unsaved() -> String {
+        let en = "You haven’t saved this choice yet.";
+        let ru = "Вы пока не сохранили этот выбор.";
+        let es = "Aún no has guardado esta elección.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_openai_options() -> String {
         let en = "OpenAI choices";
         let ru = "Варианты OpenAI";
@@ -3213,9 +3255,9 @@ pub mod s {
     }
 
     pub fn summary_openai_cost() -> String {
-        let en = "Luna costs the least, while Astra handles harder tasks at a higher price.";
-        let ru = "Luna стоит дешевле всех, а Astra лучше справляется со сложными задачами и стоит дороже.";
-        let es = "Luna es la opción más económica y Astra resuelve tareas más complejas a un precio mayor.";
+        let en = "From lowest to highest price, the options are Luna, Terra, Sol and Astra.";
+        let ru = "В порядке роста цены идут Luna, Terra, Sol и Astra.";
+        let es = "De menor a mayor precio, las opciones son Luna, Terra, Sol y Astra.";
         pick(en, ru, es).to_string()
     }
 
