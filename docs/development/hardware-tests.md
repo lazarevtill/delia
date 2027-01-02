@@ -143,6 +143,8 @@ general summary and action list instructions. Scoring rejects unsupported transc
   It runs no microphone checks and needs no device permissions. The six spot checks per call each look for
   a specific fact, such as the release date or the budget, and an adjacent time from a point in the
   transcript where the same fact occurs. Several checked facts sharing one time get flagged for review.
+  Each task needs one transcript time because these calls have no written notes. Across writing suites,
+  empty or doubled checkboxes and a task written with the wrong list marker also get flagged.
   An omission can be a legitimate editorial choice. Check paraphrases,
   tasks, what each time actually supports and whether repeated topics crowd out later decisions by hand.
   This suite can take many minutes per call. For one pass, use the command above with `--profile shipped`,

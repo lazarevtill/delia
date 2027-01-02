@@ -415,6 +415,10 @@ def anchor_problems(anchors, lines):
 def writing_problems(case, task, text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     items = [line for line in lines if re.match(r"^- \[ \] \S", line)]
+    # A malformed item must not disappear from a count of zero or hide a second task.
+    marks = [line for line in lines if re.match(r"^(?:(?:[-*+•]|\d+[.)])\s*)?\[[ xX]?\]", line)]
+    if marks != items or any(re.search(r"\[[ xX]?\]", line[len("- [ ] "):]) for line in items):
+        yield "format: malformed task"
     if task == "actions" and not case["tasks"]:
         if len(lines) != 1 or re.search(r"^[-*#•]|[.!?…]\s+\S|\d|\[", text):
             yield "format: expected one sentence without a list"
@@ -440,6 +444,9 @@ def writing_problems(case, task, text):
             yield "citation: missing task time for " + action["words"][0]
     if case.get("anchors"):
         yield from anchor_problems(case["anchors"], lines)
+        # The long calls contain speech alone. There is no untimed source for an assignment.
+        if any(len(re.findall(rf"\({STAMP}\)", item)) != 1 for item in items):
+            yield "citation: expected one source per task"
     if task == "summary" and case["lines"]:
         if not re.search(rf"\({STAMP}\)", text):
             yield "citation: missing transcript time"

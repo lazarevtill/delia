@@ -543,6 +543,32 @@ class ModelResearch(unittest.TestCase):
             old = bench.misses(case, task, "\n".join([first, middle, lines[len(lines) // 4]]), "stop")
             self.assertIn("content: missing " + case["anchors"][-1]["name"], old)
 
+    # spec: summary R2 R22. These calls have no written notes to support an untimed task.
+    def test_long_calls_do_not_credit_tasks_without_one_source_per_line(self):
+        case, task, *_ = next(bench.requests({}, "recall"))
+        first, middle, last = (case["lines"][i] for i in (0, len(case["lines"]) // 2, -1))
+        facts = "\n".join((first, middle, last))
+        case["lines"][1] = "Sam (0:06): I'll check the spelling."
+        item = "- [ ] Sam will check the spelling (0:06)"
+        self.assertFalse(bench.misses(case, task, facts + "\n" + item, "stop"))
+        for extra in (item.removesuffix(" (0:06)"), item + " and discuss (0:00)", item.replace("(0:06)", "(0:05)"),
+                      item.replace("(0:06)", "(Sam, 0:06)")):
+            self.assertTrue(bench.misses(case, task, facts + "\n" + extra, "stop"), extra)
+
+    # spec: summary R2 R15. Bad checkboxes should not pass as either tasks or ordinary text.
+    def test_extra_empty_and_repeated_checkboxes_do_not_pass(self):
+        case = next(c for c, task, *_ in bench.requests({}, "discussion")
+                    if c["scenario"] == "discussion" and c["language"] == "en" and task == "summary")
+        recap = "Support has 27 open tickets (2:08)."
+        for extra in ("- [ ]", " * [ ] Send a reminder (2:08)", "[ ] Send a reminder (2:08)",
+                      "- [x] Send a reminder (2:08)", "1. [ ] Send a reminder (2:08)"):
+            self.assertTrue(bench.misses(case, "summary", recap + "\n" + extra, "stop"), extra)
+        accepted = next(c for c, task, *_ in bench.requests({}, "discussion")
+                        if c["scenario"] == "accepted" and c["language"] == "en" and task == "summary")
+        line = "- [ ] Noor will send the reminder by Wednesday (3:04)."
+        self.assertTrue(bench.misses(accepted, "summary", recap + "\n- [ ] " + line, "stop"))
+        self.assertTrue(bench.misses(accepted, "summary", recap + "\n" + line + " [ ] Call support.", "stop"))
+
     # spec: summary R2 R22, ask R8
     def test_foreign_headings_and_extra_unsupported_times_never_count_as_success(self):
         case = next(c for c, task, _, _ in bench.requests() if task == "summary" and c["language"] == "en")
