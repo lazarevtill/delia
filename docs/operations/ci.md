@@ -14,7 +14,7 @@ Start from the commit you are reviewing, not the most recent workflow with a sim
 
 ### Shared
 
-One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15.2 on `ubuntu-latest`. Python 3.9 is the supported floor. Each entry has a 15-minute timeout; `fail-fast: false` lets the other entry finish after a failure. Each runs:
+One matrix job has two entries: Python 3.9.25 on `ubuntu-24.04`, and Python 3.15.3 on `ubuntu-latest`. Python 3.9 is the supported floor. Each entry has a 15-minute timeout; `fail-fast: false` lets the other entry finish after a failure. Each runs:
 
 1. `python -m unittest discover -s tools/tests`
 2. `python tools/delia.py check`

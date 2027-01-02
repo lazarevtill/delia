@@ -14,9 +14,9 @@ On either computer, from the repository root. When somebody else runs the Cloudf
 2. Log in, make the bucket and deploy the Worker:
 
    ```
-   npx wrangler@4.173.1 login
-   npx wrangler@4.173.1 r2 bucket create delia-releases
-   npx wrangler@4.173.1 deploy --config site/wrangler.jsonc
+   npx wrangler@4.176.0 login
+   npx wrangler@4.176.0 r2 bucket create delia-releases
+   npx wrangler@4.176.0 deploy --config site/wrangler.jsonc
    ```
 
 3. Give the Worker its address: in the dashboard, add an own domain under the Worker's Settings › Domains & Routes. Without one, set `workers_dev` to `true` in `site/wrangler.jsonc` before `deploy`, which then prints the address.
@@ -69,7 +69,7 @@ python tools/release.py publish
 
 `build` makes the installer with the server's address in it and notes beside it the commit it came from. On the Mac it builds the Release app, signs llama.cpp's server, the helper for AI apps and the app with the Developer ID and Hardened Runtime, runs both of them signed, and makes `_prive/release/Delia_<version>_arm64.dmg`, which Apple notarizes; the notary's answer can take some minutes. An image Apple refuses stops the build: `xcrun notarytool log <id> --keychain-profile delia-notary` says why.
 
-`publish` needs a Cloudflare login: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the terminal's environment ([the upload token](hosting.md#the-upload-token)), or `npx wrangler@4.173.1 login`. It refuses an installer that this commit did not make, a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the list and pushes the tag, `v<version>` for Windows and `mac-v<version>` for the Mac. From then on installed apps find the version within a day.
+`publish` needs a Cloudflare login: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the terminal's environment ([the upload token](hosting.md#the-upload-token)), or `npx wrangler@4.176.0 login`. It refuses an installer that this commit did not make, a commit that is not on `origin/main`, uncommitted changes, a version whose tag names another commit, and a version not newer than the server's. It uploads the installer, reads it back, uploads the list and pushes the tag, `v<version>` for Windows and `mac-v<version>` for the Mac. From then on installed apps find the version within a day.
 
 A version that turns out bad is not taken back: raise the version, fix it and publish again.
 

@@ -17,8 +17,8 @@ The server is finished. Deploy the files of one commit on `main` unchanged, reco
 | | |
 |---|---|
 | Name | `delia` |
-| Code | `site/worker.js`, which imports `tools/updates/worker.js`: ES modules, no package. `npx wrangler@4.173.1 deploy --config site/wrangler.jsonc --dry-run --outdir <folder>` writes them as one file without deploying |
-| Settings | `site/wrangler.jsonc`, the source for the names and values below |
+| Code | `site/worker.js`, which imports `tools/updates/worker.js`: ES modules, no package. `npx wrangler@4.176.0 deploy --config site/wrangler.jsonc --dry-run --outdir <folder>` writes them as one file without deploying |
+| Settings | `site/wrangler.jsonc`, with the [Workers compatibility date](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) `2026-12-16` and the bindings below |
 | `ASSETS` | the files of `site/public/`, with `404-page` for what is not found; the Worker runs first for `/`, `/download`, `/download/*` and `/updates/*` |
 | `RELEASES` | the R2 bucket `delia-releases`, private, with no public address of its own, protected from deletion |
 | `OFFER_DOWNLOAD` | `yes`: the page shows the Windows download, for everyone, once a version was given out. Any other value hides it; the owner decides |

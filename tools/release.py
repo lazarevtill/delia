@@ -29,7 +29,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 APP = "apps/windows"
 CONFIG = "shared/config/updates.json"
-WRANGLER = "wrangler@4.173.1"
+WRANGLER = "wrangler@4.176.0"
 SECRET = "release-signing.cloud.lazarev.delia"
 MAC = "apps/mac"
 # The Keychain item `xcrun notarytool store-credentials` made.

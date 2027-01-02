@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
-xcodegen_version=2.46.0 # docs/architecture/dependencies.md
+xcodegen_version=2.49.1 # docs/architecture/dependencies.md
 
 # Each pass must run tests, including the timing check when run separately.
 swift_test() {
