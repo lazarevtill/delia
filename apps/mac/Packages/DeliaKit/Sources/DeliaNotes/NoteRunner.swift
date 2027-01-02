@@ -77,9 +77,9 @@ private actor RunContext {
         try await current();await io.progress(event)
         try Task.checkCancellation() // a cancel delivered while the observer ran stops the next step too
     }
-    /// The diarizer's progress: the first error stops the diarization, and the step throws it.
+    /// Save intermediate parts here. Only `diarize` can report completion, after the parts' voices are joined.
     func diarized(_ done:Int,_ total:Int) async {
-        guard progressFailure==nil else {return}
+        guard progressFailure==nil,done<total else {return}
         do {try await emit(.diarizing,completed:done,total:total)} catch {progressFailure=error;diarization?.cancel()}
     }
     func prepare() async throws -> ([[Bool]],Bool) {

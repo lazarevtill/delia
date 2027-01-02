@@ -1114,11 +1114,14 @@ private func report(_ id: String, _ stage: PipelineStage, _ completed: Int = 0, 
     #expect(runningProgress(progressHeader("1"), nil, waiting: [], call: false) == nil)
 }
 
-// spec: note R24: the bar is a source's transcribed parts of all its parts; a stage that counts nothing has a still, full bar
-@MainActor @Test func theBarCountsTheSourceAndStandsStillOtherwise() {
+// spec: note R24: the bar tracks source parts or samples processed for speaker labels, only when measured.
+@MainActor @Test func theBarCountsTheSourceAndSpeakerProgressAndStandsStillOtherwise() {
     let counting = progressBar(report("1", .transcribing(0, 2), 3, 12))
     #expect(counting.value == 3 && counting.total == 12 && !counting.still)
-    for stage in [PipelineStage.preparing, .diarizing, .saving] {
+    let voices = progressBar(report("1", .diarizing, 16000, 48000))
+    #expect(voices.value == 16000 && voices.total == 48000 && !voices.still)
+    #expect(progressBar(report("1", .diarizing)).still)
+    for stage in [PipelineStage.preparing, .saving] {
         let still = progressBar(report("1", stage, 5, 10))
         #expect(still.value == 1 && still.total == 1 && still.still, "\(stage)")
     }

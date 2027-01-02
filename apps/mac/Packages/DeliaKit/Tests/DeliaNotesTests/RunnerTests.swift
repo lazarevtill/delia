@@ -249,6 +249,26 @@ enum RunFault:CaseIterable {case prepare,length,decode,progress,diarize,save,swe
     }
 }
 
+/// The last part is followed by linking voices. Save and show completion only once, after that succeeds.
+// spec: recording R6 R33
+@Test(.timeLimit(.minutes(1))) func speakerProgressCompletesOnceAfterLinkingVoices() async throws {
+    let (store, root, id) = try await fixtureStore()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let count = Counts(), pool = DecoderPool(plans: fakePlans, factory: { _ in FakeDecoder(count) })
+    let counts = Mutex([Int]())
+    let io = RunIO(length: { _ in 40000 }, read: speech, diarize: { _, total, progress in
+        await progress(total / 2, total)
+        await progress(total, total)
+        #expect(counts.withLock { $0 } == [0, total / 2])
+        return [VoiceTurn(speaker: "a", start: 0, end: 3)]
+    }, sweep: { RetentionUpdate() }, publish: { _ in }, progress: { event in
+        if case .diarizing = event.stage { counts.withLock { $0.append(event.completed) } }
+    })
+    try await NoteRunner(store: store, pool: pool).run(id: id, purpose: .stopped, parameters: parameters(diarize: true),
+        io: io, activity: hooks(count))
+    #expect(counts.withLock { $0 } == [0, 20000, 40000])
+}
+
 // spec: recording R6 R33
 @Test(.timeLimit(.minutes(1))) func aProgressWriteFailureStopsTheDiarizer() async throws {
     let failNext=Mutex(false),parts=Mutex(0)

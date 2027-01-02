@@ -611,11 +611,14 @@ struct ProgressBar: View {
     }
 }
 
-/// Note R24: a source's transcribed parts of all its parts, as the runner counts them; for a stage that counts nothing, or
-/// no report, a still, full bar.
+/// Note R24: transcribed parts or samples covered by speaker detection. Stages without a count use a still bar.
 func progressBar(_ value: RunProgress?) -> (value: Double, total: Double, still: Bool) {
-    guard let value, case .transcribing = value.stage, value.total > 0 else { return (1, 1, true) }
-    return (Double(min(max(value.completed, 0), value.total)), Double(value.total), false)
+    guard let value, value.total > 0 else { return (1, 1, true) }
+    switch value.stage {
+    case .transcribing, .diarizing:
+        return (Double(min(max(value.completed, 0), value.total)), Double(value.total), false)
+    default: return (1, 1, true)
+    }
 }
 
 /// `NoteRunner` numbers only the note's recorded sources, in `CaptureSource` order, so the source being transcribed is
