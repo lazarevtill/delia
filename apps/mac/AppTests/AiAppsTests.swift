@@ -956,11 +956,16 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
 @MainActor @Test func foundAppsComeFirst() throws {
     let bench = try Bench(); defer { bench.remove() }
     try bench.program(bench.lib, "codex", bench.records("codex.log"))
+    try bench.program(bench.bin, "agy", bench.records("agy.log"))
     bench.apps.appURL = { $0 == "com.todesktop.230313mzl4w4u92" ? URL(filePath: "/Applications/Cursor.app") : nil }
-    #expect(bench.apps.rows.map(\.id) == ["claude-code", "codex", "copilot", "claude-desktop", "cursor", "vscode", "chatgpt-desktop", "other-mcp"])
+    let original = bench.apps.config.clients.map(\.id)
+    #expect(bench.apps.rows.map(\.id) == original)
     bench.apps.refresh()
-    #expect(bench.apps.rows.map(\.id) == ["codex", "cursor", "claude-code", "copilot", "claude-desktop", "vscode", "chatgpt-desktop", "other-mcp"])
-    #expect(bench.apps.found == ["codex", "cursor"] && bench.runs("codex.log").isEmpty)
+    let found = ["codex", "antigravity", "cursor"]
+    let others = original.filter { !found.contains($0) }
+    #expect(bench.apps.rows.map(\.id) == found + others)
+    #expect(bench.apps.found == Set(found))
+    #expect(bench.runs("codex.log").isEmpty && bench.runs("agy.log").isEmpty)
 }
 
 // spec: mcp R1. Access may be withdrawn while the client is removing its old entry.
