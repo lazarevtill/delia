@@ -584,14 +584,15 @@ def memory_guard(process, baseline):
             if process.poll() is None:
                 process.kill()
 
-    monitor = threading.Thread(target=watch)
-    monitor.start()
+    monitor = threading.Thread(target=watch, daemon=True)
     try:
         try:
+            monitor.start()
             yield
         finally:
             done.set()
-            monitor.join()
+            if monitor.ident is not None:
+                monitor.join()
     except TRIAL_ERRORS:
         # The probe or HTTP request can fail as a result of stopping the server.
         if stopped is None:
@@ -618,20 +619,25 @@ def server(program, run, model, cpus, profile):
     key = secrets.token_hex(32)
     env["LLAMA_API_KEY"] = key
     started = time.monotonic()
-    process = subprocess.Popen([str(program), *args], cwd=program.parent, env=env,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = None
     try:
+        process = subprocess.Popen([str(program), *args], cwd=program.parent, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with memory_guard(process, baseline):
             probe(port, process, run)
             yield port, process, time.monotonic() - started, key
     finally:
-        if process.poll() is None:
-            process.terminate()
+        if process is not None and process.poll() is None:
             try:
+                process.terminate()
                 process.wait(timeout=run.get("stopSeconds", STUDY["stopSeconds"]))
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+            except KeyboardInterrupt:
+                process.kill()
+                process.wait()
+                raise
 
 
 def script_grammar(text, scripts):

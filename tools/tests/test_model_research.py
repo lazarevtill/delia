@@ -191,6 +191,8 @@ class ModelResearch(unittest.TestCase):
             def wait_for_shutdown(*_):
                 waiting.set()
                 self.assertTrue(stopped.wait(timeout=5))
+                if phase == "writing":
+                    raise bench.http.client.IncompleteRead(b"unrelated detail")
                 raise ConnectionResetError("unrelated detail")
 
             with self.subTest(phase=phase, sample=sample), patch.object(bench, "memory_sample", read_memory), \
@@ -235,6 +237,33 @@ class ModelResearch(unittest.TestCase):
             with patch.object(bench.sys, "platform", host), patch.object(bench, "darwin_reader") as reader:
                 with bench.memory_guard(child, bench.checked_swap()):
                     reader.assert_not_called()
+
+    # spec: summary R28. An interrupt can arrive after the thread starts but before start() returns.
+    def test_interrupt_during_start_still_releases_the_memory_monitor(self):
+        for identity in (None, 1):
+            with self.subTest(identity=identity), patch.object(bench.threading, "Thread") as make, \
+                    patch.object(bench.threading, "Event") as make_event:
+                monitor = make.return_value
+                monitor.ident = identity
+                monitor.start.side_effect = KeyboardInterrupt
+                with self.assertRaises(KeyboardInterrupt):
+                    with bench.memory_guard(unittest.mock.Mock(), 0):
+                        self.fail("a trial must not start")
+                make_event.return_value.set.assert_called_once()
+                self.assertEqual(monitor.join.call_count, int(identity is not None))
+
+    # spec: summary R28. Another interrupt during shutdown must still reap our server.
+    @patch.object(bench, "memory_sample", lambda: None)
+    def test_interrupt_during_shutdown_reaps_our_server(self):
+        with patch.object(bench.subprocess, "Popen") as start, patch.object(bench, "probe"):
+            child = start.return_value
+            child.poll.return_value = None
+            child.wait.side_effect = [KeyboardInterrupt, -9]
+            with self.assertRaises(KeyboardInterrupt):
+                with bench.server(Path("/test/llama-server"), bench.config("llama-server-mac")["run"], Path("m"), 1, {}):
+                    pass
+            child.kill.assert_called_once()
+            self.assertEqual(child.wait.call_count, 2)
 
     # spec: summary R28. Stopping a long evaluation keeps completed answers and starts no other model.
     def test_interrupt_keeps_partial_work_without_ranking_it_or_printing_the_answer(self):
