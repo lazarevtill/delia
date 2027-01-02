@@ -77,7 +77,7 @@
       ]
     },
     {
-      "name": "a modern version the server does not serve, and missing client capabilities",
+      "name": "modern requests check version and capabilities and reject retired methods",
       "rules": [
         "R4"
       ],
@@ -125,6 +125,30 @@
               "io.modelcontextprotocol/clientCapabilities": {}
             }
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "e",
+          "method": "server/discover",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": null,
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "f",
+          "method": "server/discover",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": {
+                "version": "2026-07-28"
+              },
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
         }
       ],
       "replies": [
@@ -153,15 +177,9 @@
         {
           "jsonrpc": "2.0",
           "id": "c",
-          "result": {
-            "resultType": "complete",
-            "_meta": {
-              "io.modelcontextprotocol/serverInfo": {
-                "name": "delia",
-                "title": "Delia",
-                "version": "9.9.9-test"
-              }
-            }
+          "error": {
+            "code": -32601,
+            "message": "Method not found"
           }
         },
         {
@@ -171,6 +189,22 @@
             "code": -32601,
             "message": "Method not found"
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "e",
+          "error": {
+            "code": -32602,
+            "message": "Invalid params"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "f",
+          "error": {
+            "code": -32602,
+            "message": "Invalid params"
+          }
         }
       ]
     },
@@ -179,7 +213,8 @@
       "rules": [
         "R5",
         "R6",
-        "R8"
+        "R8",
+        "R4"
       ],
       "switch": true,
       "messages": [
@@ -239,6 +274,22 @@
             "protocolVersion": "2099-01-01",
             "capabilities": {}
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "modern",
+          "method": "ping",
+          "params": {
+            "_meta": {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "legacy",
+          "method": "ping"
         }
       ],
       "replies": [
@@ -288,7 +339,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               },
               {
@@ -315,7 +367,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               },
               {
@@ -339,7 +392,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               }
             ]
@@ -391,6 +445,19 @@
             },
             "instructions": "Delia's saved calls on this computer. list_calls gives the newest ready calls, search_calls finds calls by words in their title, the user's notes, summary or transcript, and read_call gives one call as Markdown with the user's notes, its summary and its transcript."
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "modern",
+          "error": {
+            "code": -32601,
+            "message": "Method not found"
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "legacy",
+          "result": {}
         }
       ]
     },
@@ -435,7 +502,6 @@
         null,
         {
           "jsonrpc": "2.0",
-          "id": null,
           "error": {
             "code": -32700,
             "message": "Parse error"
@@ -443,7 +509,6 @@
         },
         {
           "jsonrpc": "2.0",
-          "id": null,
           "error": {
             "code": -32600,
             "message": "Invalid request"
@@ -459,7 +524,6 @@
         },
         {
           "jsonrpc": "2.0",
-          "id": null,
           "error": {
             "code": -32600,
             "message": "Invalid request"
@@ -467,7 +531,6 @@
         },
         {
           "jsonrpc": "2.0",
-          "id": null,
           "error": {
             "code": -32600,
             "message": "Invalid request"
@@ -554,7 +617,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               },
               {
@@ -581,7 +645,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               },
               {
@@ -605,7 +670,8 @@
                   "additionalProperties": false
                 },
                 "annotations": {
-                  "readOnlyHint": true
+                  "readOnlyHint": true,
+                  "openWorldHint": false
                 }
               }
             ],

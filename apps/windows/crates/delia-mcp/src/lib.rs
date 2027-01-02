@@ -257,10 +257,10 @@ impl Server {
         meta: Option<&Value>,
         asked: &Value,
     ) -> Value {
-        if !asked
-            .as_str()
-            .is_some_and(|v| CONFIG.versions.modern.iter().any(|m| m == v))
-        {
+        let Some(version) = asked.as_str() else {
+            return error(id, -32602, &CONFIG.errors.invalid_params, None);
+        };
+        if !CONFIG.versions.modern.iter().any(|v| v == version) {
             let data = json!({"supported": CONFIG.versions.modern, "requested": asked});
             return error(id, -32022, &CONFIG.errors.unsupported_version, Some(data));
         }
@@ -276,7 +276,6 @@ impl Server {
                 "capabilities": {"tools": {}},
                 "instructions": CONFIG.instructions,
             })),
-            "ping" => Ok(json!({})),
             "tools/list" => Ok(tools_list()),
             "tools/call" => self.tools_call(params),
             _ => Err((-32601, CONFIG.errors.method_not_found.clone())),
@@ -497,7 +496,7 @@ fn tools_list() -> Value {
                 "title": tool.title,
                 "description": tool.description,
                 "inputSchema": schema,
-                "annotations": {"readOnlyHint": true},
+                "annotations": {"readOnlyHint": true, "openWorldHint": false},
             })
         })
         .collect();
@@ -573,7 +572,12 @@ fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
     if let Some(data) = data {
         error["data"] = data;
     }
-    json!({"jsonrpc": "2.0", "id": id, "error": error})
+    // MCP permits an absent request ID on malformed input, never a null one.
+    let mut reply = json!({"jsonrpc": "2.0", "error": error});
+    if !id.is_null() {
+        reply["id"] = id;
+    }
+    reply
 }
 
 fn done(text: &str) -> Value {

@@ -63,21 +63,21 @@ public struct McpServer {
     }
 
     /// R3: the reply to a line that is not JSON, as one line; also to one that is not UTF-8, which the helper reads.
-    public static func parseError(_ config: McpConfig) -> String { line(error(NSNull(), -32700, config.errors.parse)) }
+    public static func parseError(_ config: McpConfig) -> String { line(error(nil, -32700, config.errors.parse)) }
 
     private mutating func reply(_ message: Any) -> [String: Any]? {
-        guard let object = message as? [String: Any] else { return Self.error(NSNull(), -32600, config.errors.invalidRequest) }
+        guard let object = message as? [String: Any] else { return Self.error(nil, -32600, config.errors.invalidRequest) }
         let id = object["id"], usable: Any? = id is String || integer(id) != nil ? id : nil
         guard object["jsonrpc"] as? String == "2.0", let method = object["method"] as? String else {
-            return Self.error(usable ?? NSNull(), -32600, config.errors.invalidRequest)
+            return Self.error(usable, -32600, config.errors.invalidRequest)
         }
         guard id != nil else { return nil } // a notification
-        guard let id = usable else { return Self.error(NSNull(), -32600, config.errors.invalidRequest) }
+        guard let id = usable else { return Self.error(nil, -32600, config.errors.invalidRequest) }
         let params = object["params"], meta = (params as? [String: Any])?["_meta"] as? [String: Any]
         if let asked = meta?[versionKey] { return modern(id, method, params, meta, asked) }
         if method == "initialize" { return initialize(id, params) }
         guard legacy != nil else { return Self.error(id, -32602, config.errors.missingMeta) }
-        switch result(method, params, discover: false) {
+        switch result(method, params, modern: false) {
         case .success(let result): return ["jsonrpc": "2.0", "id": id, "result": result]
         case .failure(let failure): return Self.error(id, failure.code, failure.message)
         }
@@ -85,11 +85,12 @@ public struct McpServer {
 
     /// R4: a request of a per-request revision.
     private func modern(_ id: Any, _ method: String, _ params: Any?, _ meta: [String: Any]?, _ asked: Any) -> [String: Any] {
-        guard let asked = asked as? String, config.versions.modern.contains(asked) else {
+        guard let asked = asked as? String else { return Self.error(id, -32602, config.errors.invalidParams) }
+        guard config.versions.modern.contains(asked) else {
             return Self.error(id, -32022, config.errors.unsupportedVersion, data: ["supported": config.versions.modern, "requested": asked])
         }
         guard meta?[capabilitiesKey] is [String: Any] else { return Self.error(id, -32602, config.errors.missingMeta) }
-        switch result(method, params, discover: true) {
+        switch result(method, params, modern: true) {
         case .success(var result):
             if method == "server/discover" || method == "tools/list" {
                 result["ttlMs"] = config.cache.ttlMs; result["cacheScope"] = config.cache.scope
@@ -114,13 +115,13 @@ public struct McpServer {
 
     private struct Failure: Error { let code: Int, message: String }
 
-    /// The methods both revisions serve; server/discover only a modern request.
-    private func result(_ method: String, _ params: Any?, discover: Bool) -> Result<[String: Any], Failure> {
+    /// R4 and R5: server/discover belongs to the modern revision and ping to the legacy handshake.
+    private func result(_ method: String, _ params: Any?, modern: Bool) -> Result<[String: Any], Failure> {
         switch method {
-        case "server/discover" where discover:
+        case "server/discover" where modern:
             .success(["supportedVersions": config.versions.modern, "capabilities": ["tools": [:] as [String: Any]],
                       "instructions": config.instructions])
-        case "ping": .success([:])
+        case "ping" where !modern: .success([:])
         case "tools/list": .success(["tools": toolsList()])
         case "tools/call": toolsCall(params)
         default: .failure(Failure(code: -32601, message: config.errors.methodNotFound))
@@ -141,7 +142,7 @@ public struct McpServer {
                       "required": ["id"], "additionalProperties": false]
             }
             return ["name": tool.name, "title": tool.title, "description": tool.description, "inputSchema": schema,
-                    "annotations": ["readOnlyHint": true]]
+                    "annotations": ["readOnlyHint": true, "openWorldHint": false]]
         }
     }
 
@@ -246,10 +247,12 @@ public struct McpServer {
         return whole(value).flatMap { $0 >= 1 ? (id, $0) : nil }
     }
 
-    private static func error(_ id: Any, _ code: Int, _ message: String, data: [String: Any]? = nil) -> [String: Any] {
+    private static func error(_ id: Any?, _ code: Int, _ message: String, data: [String: Any]? = nil) -> [String: Any] {
         var error: [String: Any] = ["code": code, "message": message]
         error["data"] = data
-        return ["jsonrpc": "2.0", "id": id, "error": error]
+        var reply: [String: Any] = ["jsonrpc": "2.0", "error": error]
+        reply["id"] = id // An unreadable ID is omitted. MCP does not accept null.
+        return reply
     }
 
     private static func done(_ text: String) -> [String: Any] { ["content": [["type": "text", "text": text]], "isError": false] }

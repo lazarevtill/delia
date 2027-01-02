@@ -89,7 +89,7 @@ assert [(c['id'], c['title'], c['start']) for c in calls] == [(ready['id'], read
 text = replies[2]['result']['content'][0]['text']
 assert not replies[2]['result']['isError'] and text.startswith(f"# {ready['title']}\n\n_{ready['startLocal']} · "), text
 assert all(words in text for words in export_words('en')), text
-assert replies[3]['error']['code'] == -32700 and replies[4]['result'] == {}, replies
+assert replies[3]['error']['code'] == -32700 and 'id' not in replies[3] and replies[4]['result'] == {}, replies
 # The draft, typed before any call, reaches no reply.
 for words in (draft['header']['title'], draft['body']['myNotes']):
     assert words not in run.stdout.decode(), words
@@ -106,9 +106,11 @@ assert all(words in text for words in export_words('ru')), text
 # spec: mcp R3: a long line comes in many reads, each of which is searched for its line break once, so it is answered in
 # time; a search of the whole line again at each read took over a minute for these 8 MB.
 meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}
-long_line = json.dumps({'jsonrpc': '2.0', 'id': 5, 'method': 'ping', 'params': {'_meta': meta, 'pad': 'x' * 8_000_000}}).encode() + b'\n'
+long_line = json.dumps({'jsonrpc': '2.0', 'id': 5, 'method': 'server/discover', 'params': {'_meta': meta, 'pad': 'x' * 8_000_000}}).encode() + b'\n'
 run = subprocess.run([str(helper), '-DeliaCheckData', str(folder)], input=long_line, capture_output=True, timeout=timeout)
-assert run.returncode == 0 and run.stderr == b'' and json.loads(run.stdout)['id'] == 5, (run.returncode, run.stdout[:200], run.stderr)
+assert run.returncode == 0 and run.stderr == b'', (run.returncode, run.stdout[:200], run.stderr)
+discovery = json.loads(run.stdout)
+assert discovery['id'] == 5 and discovery['result']['resultType'] == 'complete', discovery
 
 
 def peak(requests):

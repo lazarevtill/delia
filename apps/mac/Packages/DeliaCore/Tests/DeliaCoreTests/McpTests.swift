@@ -77,17 +77,17 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
 @Test func aReplyKeepsTheIdAsItCame() throws {
     var server = McpServer(config: try config(), library: Memory(on: true), version: "1", labels: english)
     for id in ["0", "-7", "9223372036854775807", "18446744073709551615", "1762070400000", #""a b""#, #""""#, #""1.5""#] {
-        let line = server.handle(#"{"jsonrpc":"2.0","id":\#(id),"method":"ping","params":{\#(modern)}}"#)
+        let line = server.handle(#"{"jsonrpc":"2.0","id":\#(id),"method":"server/discover","params":{\#(modern)}}"#)
         let reply = try #require(line)
         #expect(reply.contains(#""id":\#(id)"#) && !reply.contains("\n"), "\(id): \(reply)")
     }
     for id in ["1.5", "1.0", "1e2", "true", "null", "[1]", "{}", "18446744073709551616"] {
         let reply = try object(server.handle(#"{"jsonrpc":"2.0","id":\#(id),"method":"ping"}"#))
-        #expect(reply["id"] is NSNull && (reply["error"] as? [String: Any])?["code"] as? Int == -32600, "\(id)")
+        #expect(reply["id"] == nil && (reply["error"] as? [String: Any])?["code"] as? Int == -32600, "\(id)")
     }
     // A number JSON can hold but no reply could write back is no JSON at all, as Windows reads it.
     let huge = try object(server.handle(#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":-1e400}}"#))
-    #expect(huge["id"] is NSNull && (huge["error"] as? [String: Any])?["code"] as? Int == -32700)
+    #expect(huge["id"] == nil && (huge["error"] as? [String: Any])?["code"] as? Int == -32700)
 }
 
 // spec: mcp R2
@@ -160,7 +160,7 @@ private func toolText(_ line: String?) throws -> (String, Bool) {
     var utf16 = Data(); for unit in request.utf16 { utf16.append(UInt8(unit & 0xFF)); utf16.append(UInt8(unit >> 8)) }
     for line in [String(decoding: utf16, as: UTF8.self), "\u{FEFF}" + request, #"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"\#u{0}"}}"#] {
         let reply = try object(server.handle(line))
-        #expect(reply["id"] is NSNull && (reply["error"] as? [String: Any])?["code"] as? Int == -32700, "\(Array(line.utf8.prefix(8)))")
+        #expect(reply["id"] == nil && (reply["error"] as? [String: Any])?["code"] as? Int == -32700, "\(Array(line.utf8.prefix(8)))")
     }
     #expect(try object(server.handle(request))["result"] != nil)
 }
