@@ -383,21 +383,26 @@ fn response_text(response: &Value) -> Result<String, &'static str> {
             _ => return Err("invalid"),
         }
         let blocks = item["content"].as_array().ok_or("invalid")?;
-        if item["phase"] == "commentary" {
-            continue;
-        }
-        if !item["phase"].is_null() && item["phase"] != "final_answer" {
+        let commentary = item["phase"] == "commentary";
+        if !commentary && !item["phase"].is_null() && item["phase"] != "final_answer" {
             return Err("invalid");
         }
         let mut text = String::new();
         for block in blocks {
             match block["type"].as_str() {
                 Some("refusal") => return Err("refused"),
-                Some("output_text") => text.push_str(block["text"].as_str().ok_or("invalid")?),
+                Some("output_text") => {
+                    let value = block["text"].as_str().ok_or("invalid")?;
+                    if !commentary {
+                        text.push_str(value);
+                    }
+                }
                 _ => return Err("invalid"),
             }
         }
-        messages.push(text);
+        if !commentary {
+            messages.push(text);
+        }
     }
     Ok(messages.join("\n"))
 }
@@ -449,50 +454,63 @@ pub fn answer(
     let Some(json) = json else {
         return Err(fail("invalid"));
     };
-    let (text, stop) = match protocol {
+    let text = match protocol {
         Protocol::Anthropic => {
-            let Some(blocks) = json["content"].as_array() else {
+            match json["stop_reason"].as_str() {
+                Some("refusal") => return Err(fail("refused")),
+                Some(
+                    "max_tokens"
+                    | "model_context_window_exceeded"
+                    | "server_timeout"
+                    | "pause_turn",
+                ) => {
+                    return Err(fail("cut"));
+                }
+                Some("end_turn" | "stop_sequence") => {}
+                _ => return Err(fail("invalid")),
+            }
+            if json.get("role").is_some_and(|role| role != "assistant") {
                 return Err(fail("invalid"));
-            };
-            let text: String = blocks
-                .iter()
-                .filter(|b| b["type"] == "text")
-                .filter_map(|b| b["text"].as_str())
-                .collect();
-            let stop = match json["stop_reason"].as_str() {
-                Some("refusal") => Some("refused"),
-                Some("max_tokens") => Some("cut"),
-                _ => None,
-            };
-            (text, stop)
+            }
+            let mut text = String::new();
+            for block in json["content"].as_array().ok_or_else(|| fail("invalid"))? {
+                match block["type"].as_str() {
+                    Some("thinking" | "redacted_thinking") => continue,
+                    Some("text") => {
+                        text.push_str(block["text"].as_str().ok_or_else(|| fail("invalid"))?)
+                    }
+                    _ => return Err(fail("invalid")),
+                }
+            }
+            text
         }
-        Protocol::Responses => (response_text(&json).map_err(fail)?, None),
+        Protocol::Responses => response_text(&json).map_err(fail)?,
         Protocol::OpenAi => {
             let choice = &json["choices"][0];
-            if choice["message"]["refusal"]
+            let message = &choice["message"];
+            if message["refusal"]
                 .as_str()
                 .is_some_and(|r| !r.trim().is_empty())
             {
                 return Err(fail("refused"));
             }
-            let Some(text) = choice["message"]["content"].as_str() else {
-                return match choice["finish_reason"].as_str() {
-                    Some("content_filter") => Err(fail("refused")),
-                    Some("length") => Err(fail("cut")),
-                    _ => Err(fail("invalid")),
-                };
-            };
-            let stop = match choice["finish_reason"].as_str() {
-                Some("content_filter") => Some("refused"),
-                Some("length") => Some("cut"),
-                _ => None,
-            };
-            (text.to_string(), stop)
+            if let Some(reason) = choice.get("finish_reason") {
+                match reason.as_str() {
+                    Some("stop" | "eos_token" | "stop_sequence") => {}
+                    Some("content_filter") => return Err(fail("refused")),
+                    Some("length") => return Err(fail("cut")),
+                    _ => return Err(fail("invalid")),
+                }
+            }
+            if message.get("role").is_some_and(|role| role != "assistant") {
+                return Err(fail("invalid"));
+            }
+            message["content"]
+                .as_str()
+                .ok_or_else(|| fail("invalid"))?
+                .to_owned()
         }
     };
-    if let Some(code) = stop {
-        return Err(fail(code));
-    }
     if text.trim().is_empty() {
         return Err(fail("empty"));
     }

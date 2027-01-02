@@ -324,6 +324,288 @@
       }
     },
     {
+      "name": "anthropic-model-context-window-exceeded",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "model_context_window_exceeded"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-server-timeout",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "server_timeout"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-pause-turn",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "pause_turn"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "cut",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-tool-use",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "tool_use"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-unknown",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "unknown"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-null",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": null
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-missing-reason",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-stop-sequence",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Ready."
+          }
+        ],
+        "stop_reason": "stop_sequence"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "Ready."
+      }
+    },
+    {
+      "name": "anthropic-broken-text",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          },
+          {
+            "type": "text"
+          }
+        ],
+        "stop_reason": "end_turn"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-unexpected-tool",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          },
+          {
+            "type": "tool_use"
+          }
+        ],
+        "stop_reason": "end_turn"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-missing-type",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          },
+          {}
+        ],
+        "stop_reason": "end_turn"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "anthropic-wrong-role",
+      "protocol": "anthropic",
+      "status": 200,
+      "key": null,
+      "body": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Partial."
+          }
+        ],
+        "stop_reason": "end_turn"
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
       "name": "anthropic-unauthorized",
       "protocol": "anthropic",
       "status": 401,
@@ -673,6 +955,149 @@
       "expected": {
         "error": "cut",
         "detail": null
+      }
+    },
+    {
+      "name": "openai-tool-request",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Partial."
+            },
+            "finish_reason": "tool_calls"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-function-request",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Partial."
+            },
+            "finish_reason": "function_call"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-unexpected-stop",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Partial."
+            },
+            "finish_reason": "unknown"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-stream-fragment",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Partial."
+            },
+            "finish_reason": null
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-wrong-role",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Partial.",
+              "role": "user"
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-without-finish-reason",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "content": "Ready."
+            }
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "Ready."
       }
     },
     {
@@ -1119,6 +1544,137 @@
       ],
       "expected": {
         "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "openai-tgi-eos-token",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "role": "assistant",
+              "content": "Ready."
+            },
+            "finish_reason": "eos_token"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "Ready."
+      }
+    },
+    {
+      "name": "openai-tgi-stop-sequence",
+      "protocol": "openai",
+      "status": 200,
+      "key": null,
+      "body": {
+        "choices": [
+          {
+            "message": {
+              "role": "assistant",
+              "content": "Ready."
+            },
+            "finish_reason": "stop_sequence"
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "text": "Ready."
+      }
+    },
+    {
+      "name": "responses-broken-commentary",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "commentary",
+            "content": [
+              null
+            ]
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "final_answer",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial."
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "invalid",
+        "detail": null
+      }
+    },
+    {
+      "name": "responses-refused-commentary",
+      "protocol": "responses",
+      "status": 200,
+      "key": null,
+      "body": {
+        "status": "completed",
+        "output": [
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "commentary",
+            "content": [
+              {
+                "type": "refusal",
+                "refusal": "Declined."
+              }
+            ]
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "final_answer",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Partial."
+              }
+            ]
+          }
+        ]
+      },
+      "detailChars": 500,
+      "rules": [
+        "R6"
+      ],
+      "expected": {
+        "error": "refused",
         "detail": null
       }
     }

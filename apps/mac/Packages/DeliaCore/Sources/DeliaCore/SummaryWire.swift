@@ -203,27 +203,43 @@ public func engineAnswer(status: Int, body: Data, engine: EngineProtocol, key: S
     let text: String
     switch engine {
     case .anthropic:
-        guard let blocks = object["content"] as? [Any] else { return fail(.invalid) }
-        text = blocks.compactMap { ($0 as? [String: Any]).flatMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil } }.joined()
         switch object["stop_reason"] as? String {
         case "refusal": return fail(.refused)
-        case "max_tokens": return fail(.cut)
-        default: break
+        case "max_tokens", "model_context_window_exceeded", "server_timeout", "pause_turn": return fail(.cut)
+        case "end_turn", "stop_sequence": break
+        default: return fail(.invalid)
         }
+        guard object["role"] == nil || object["role"] as? String == "assistant",
+              let blocks = object["content"] as? [[String: Any]] else { return fail(.invalid) }
+        var answer = ""
+        for block in blocks {
+            switch block["type"] as? String {
+            case "thinking", "redacted_thinking": continue
+            case "text":
+                guard let part = block["text"] as? String else { return fail(.invalid) }
+                answer += part
+            default: return fail(.invalid)
+            }
+        }
+        text = answer
     case .responses:
         switch responseText(object) {
         case .success(let answer): text = answer
         case .failure(let reason): return fail(reason)
         }
     case .openai:
-        let choice = (object["choices"] as? [Any])?.first as? [String: Any], message = choice?["message"] as? [String: Any]
+        guard let choice = (object["choices"] as? [Any])?.first as? [String: Any] else { return fail(.invalid) }
+        let message = choice["message"] as? [String: Any]
         if let refusal = message?["refusal"] as? String, !whiteSpaceTrimmed(refusal).isEmpty { return fail(.refused) }
-        switch choice?["finish_reason"] as? String {
+        switch choice["finish_reason"] as? String {
         case "content_filter": return fail(.refused)
         case "length": return fail(.cut)
-        default: break
+        case "stop", "eos_token", "stop_sequence": break
+        case nil where choice["finish_reason"] == nil: break // Some compatible servers omit the field.
+        default: return fail(.invalid)
         }
-        guard let content = message?["content"] as? String else { return fail(.invalid) }
+        guard let message, message["role"] == nil || message["role"] as? String == "assistant",
+              let content = message["content"] as? String else { return fail(.invalid) }
         text = content
     }
     let trimmed = whiteSpaceTrimmed(text)
@@ -249,17 +265,17 @@ private func responseText(_ response: [String: Any]) -> Result<String, EngineFai
         guard type == "message", item["role"] as? String == "assistant" else { return .failure(.invalid) }
         if item["status"] as? String == "incomplete" { return .failure(.cut) }
         guard item["status"] as? String == "completed", let blocks = item["content"] as? [[String: Any]] else { return .failure(.invalid) }
-        if let phase = item["phase"], !(phase is NSNull) {
-            if phase as? String == "commentary" { continue }
-            guard phase as? String == "final_answer" else { return .failure(.invalid) }
+        let commentary = item["phase"] as? String == "commentary"
+        if let phase = item["phase"], !(phase is NSNull), !commentary, phase as? String != "final_answer" {
+            return .failure(.invalid)
         }
         var text = ""
         for block in blocks {
             if block["type"] as? String == "refusal" { return .failure(.refused) }
             guard block["type"] as? String == "output_text", let value = block["text"] as? String else { return .failure(.invalid) }
-            text += value
+            if !commentary { text += value }
         }
-        messages.append(text)
+        if !commentary { messages.append(text) }
     }
     return .success(messages.joined(separator: "\n"))
 }

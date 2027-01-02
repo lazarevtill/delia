@@ -130,6 +130,30 @@ struct WaitTimedOut: Error { let line: Int }
     #expect(try await file(runtime, id)?.summary?.text == "Summary." && runner.saved[id] == 1)
 }
 
+// spec: summary R6 R14 R15. A turn that asks for a tool is unfinished even when it includes text.
+@MainActor @Test(.timeLimit(.minutes(1))) func anUnfinishedRewriteKeepsTheSummaryAndFollowUps() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let runtime = try summaryRuntime(dir), runner = runtime.summaries
+    await runtime.engines.choose("ollama")
+    let id = try await readySummaryNote(runtime)
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    runner.followUp(id, "email")
+    await finished(runtime, id)
+    let before = try await summaryBytes(runtime, id)
+    #expect(before != nil && runner.saved[id] == 2)
+    let requests = Shared(0)
+    runner.send = { _, _, _, _, _ in
+        requests.value += 1
+        return .success((200, Data(#"{"choices":[{"message":{"content":"Partial."},"finish_reason":"tool_calls"}]}"#.utf8)))
+    }
+    runner.write(id, template: "general")
+    await finished(runtime, id)
+    #expect(runner.problems[id] == .engine(.invalid, detail: nil))
+    #expect(requests.value == 1 && runner.saved[id] == 2)
+    #expect(try await summaryBytes(runtime, id) == before)
+}
+
 // spec: summary R14: an engine that answers after a Cancel, as one that ignores it would: the answer is dropped
 @MainActor @Test(.timeLimit(.minutes(1))) func anAnswerThatComesAfterCancelIsDropped() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }

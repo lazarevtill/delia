@@ -1022,6 +1022,14 @@ class ModelResearch(unittest.TestCase):
                 self.assertTrue(bool(options["env"].get("LLAMA_API_KEY")))
 
     # spec: summary R5 R6 R28
+    def test_local_trials_also_reject_malformed_or_refused_commentary(self):
+        rows = json.loads((ROOT / "shared/fixtures/summary/protocol.json").read_text(encoding="utf-8"))["responses"]
+        for name in ("responses-refused-commentary", "responses-broken-commentary"):
+            case = next(row for row in rows if row["name"] == name)
+            with self.assertRaises(ValueError, msg=name):
+                bench.local_answer(case["body"])
+
+    # spec: summary R5 R6 R28
     def test_only_finished_assistant_text_can_pass_and_the_cut_text_survives_for_diagnosis(self):
         data = answered("Answer.", 7)
         data["output"].insert(0, {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "Skip."}]})

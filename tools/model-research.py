@@ -720,14 +720,13 @@ def local_answer(data):
             raise ValueError("invalid local message")
         if item["status"] == "incomplete" and finish == "stop":
             finish = "incomplete"
-        if item.get("phase") == "commentary":
-            continue
         blocks = []
         for block in item["content"]:
             if not isinstance(block, dict) or block.get("type") != "output_text" or not isinstance(block.get("text"), str):
                 raise ValueError("invalid local answer")
             blocks.append(block["text"])
-        messages.append("".join(blocks))
+        if item.get("phase") != "commentary":
+            messages.append("".join(blocks))
     return "\n".join(messages).strip(), finish
 
 
