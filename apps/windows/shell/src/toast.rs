@@ -280,7 +280,7 @@ mod tests {
             .unwrap()
             .GetXml()
             .unwrap()
-            .to_string();
+            .to_string_lossy();
         assert_eq!(
             xml,
             "<toast><visual><binding template=\"ToastGeneric\"><text>Notes ready</text><text>Q&amp;A &lt;draft&gt; \"v2\"</text></binding></visual></toast>"

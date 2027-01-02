@@ -1468,8 +1468,8 @@ fn draw(
                 Part::Line => {
                     if let Some(line) = card.and_then(|card| card.line.as_ref()) {
                         let corner = Vector2 {
-                            X: at.left,
-                            Y: at.top,
+                            x: at.left,
+                            y: at.top,
                         };
                         target.DrawTextLayout(corner, line, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }
@@ -1477,8 +1477,8 @@ fn draw(
                 Part::Warning(i) => {
                     if let Some(warning) = card.and_then(|card| card.warnings.get(i)) {
                         let corner = Vector2 {
-                            X: at.left,
-                            Y: at.top,
+                            x: at.left,
+                            y: at.top,
                         };
                         target.DrawTextLayout(corner, warning, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }
@@ -1489,8 +1489,8 @@ fn draw(
                         scene.card.as_ref().and_then(|card| card.sources.get(i)),
                     ) {
                         let corner = Vector2 {
-                            X: at.left,
-                            Y: at.top,
+                            x: at.left,
+                            y: at.top,
                         };
                         target.DrawTextLayout(corner, name, &ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                         // The level, as the window's meter shows it: its fraction of the row's width.
@@ -1515,8 +1515,8 @@ fn draw(
                     if let Some(text) = text {
                         target.DrawTextLayout(
                             Vector2 {
-                                X: at.left,
-                                Y: at.top,
+                                x: at.left,
+                                y: at.top,
                             },
                             text,
                             &ink,
@@ -1552,25 +1552,25 @@ fn draw(
                     let tall = at.bottom - at.top;
                     let wide = at.right - at.left > 1.5 * tall;
                     let centre = Vector2 {
-                        X: if wide {
+                        x: if wide {
                             at.left + tall / 2.0
                         } else {
                             (at.left + at.right) / 2.0
                         },
-                        Y: (at.top + at.bottom) / 2.0,
+                        y: (at.top + at.bottom) / 2.0,
                     };
                     if wide && let Some(label) = card.map(|card| &card.button) {
                         let height = text_height(label)?;
                         let corner = Vector2 {
-                            X: at.left + tall,
-                            Y: centre.Y - height / 2.0,
+                            x: at.left + tall,
+                            y: centre.y - height / 2.0,
                         };
                         target.DrawTextLayout(corner, label, ink, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }
                     // The icons are drawn on a 24-unit grid, `iconDip` across, centred on the button.
                     let p = |x: f32, y: f32| Vector2 {
-                        X: centre.X + (x - 12.0) * unit,
-                        Y: centre.Y + (y - 12.0) * unit,
+                        x: centre.x + (x - 12.0) * unit,
+                        y: centre.y + (y - 12.0) * unit,
                     };
                     match command {
                         Command::Record | Command::RecordMeeting => {
@@ -1591,10 +1591,10 @@ fn draw(
                             let (a, b) = (p(3.5, 5.0), p(20.5, 19.0));
                             target.DrawRectangle(
                                 &D2D_RECT_F {
-                                    left: a.X,
-                                    top: a.Y,
-                                    right: b.X,
-                                    bottom: b.Y,
+                                    left: a.x,
+                                    top: a.y,
+                                    right: b.x,
+                                    bottom: b.y,
                                 },
                                 ink,
                                 stroke,
@@ -1617,10 +1617,10 @@ fn draw(
                             target.FillRoundedRectangle(
                                 &rounded(
                                     D2D_RECT_F {
-                                        left: centre.X - half,
-                                        top: centre.Y - half,
-                                        right: centre.X + half,
-                                        bottom: centre.Y + half,
+                                        left: centre.x - half,
+                                        top: centre.y - half,
+                                        right: centre.x + half,
+                                        bottom: centre.y + half,
                                     },
                                     size.stop_corner_dip * scale,
                                 ),
@@ -1632,10 +1632,10 @@ fn draw(
                             target.DrawRoundedRectangle(
                                 &rounded(
                                     D2D_RECT_F {
-                                        left: a.X,
-                                        top: a.Y,
-                                        right: b.X,
-                                        bottom: b.Y,
+                                        left: a.x,
+                                        top: a.y,
+                                        right: b.x,
+                                        bottom: b.y,
                                     },
                                     2.0 * unit,
                                 ),
@@ -1840,8 +1840,8 @@ impl Mascot {
 
 fn vector(p: mascot::Point) -> Vector2 {
     Vector2 {
-        X: p.x as f32,
-        Y: p.y as f32,
+        x: p.x as f32,
+        y: p.y as f32,
     }
 }
 
@@ -1915,8 +1915,8 @@ fn play(
 ) -> windows::core::Result<ID2D1PathGeometry> {
     let (cx, cy) = ((at.left + at.right) / 2.0, (at.top + at.bottom) / 2.0);
     let p = |x: f32, y: f32| Vector2 {
-        X: cx + (x - 12.0) * unit,
-        Y: cy + (y - 12.0) * unit,
+        x: cx + (x - 12.0) * unit,
+        y: cy + (y - 12.0) * unit,
     };
     // SAFETY: plain geometry calls on objects made here; the sink is closed before the geometry is used.
     unsafe {

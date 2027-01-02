@@ -21,7 +21,7 @@ use windows::Win32::UI::Shell::{
     SIGDN_FILESYSPATH,
 };
 #[cfg(windows)]
-use windows::core::{HRESULT, HSTRING, w};
+use windows::core::{HSTRING, w};
 
 /// A COM apartment entered for this thread only, and left when the guard drops.
 #[cfg(windows)]
@@ -90,7 +90,7 @@ fn show(
     let dialog = configured_dialog(name, title, kind)?;
     unsafe {
         if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
-            return if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+            return if error.code() == ERROR_CANCELLED.to_hresult() {
                 Ok(None)
             } else {
                 Err(error)

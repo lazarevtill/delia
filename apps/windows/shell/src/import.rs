@@ -24,7 +24,7 @@ use windows::Win32::UI::Shell::{
     IFileOpenDialog, SIGDN_FILESYSPATH,
 };
 #[cfg(windows)]
-use windows::core::{HRESULT, HSTRING};
+use windows::core::HSTRING;
 
 /// `shared/config/import.json`.
 #[derive(Deserialize)]
@@ -280,7 +280,7 @@ fn dialog(
             dialog.SetTitle(&HSTRING::from(title))?;
         }
         if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
-            return if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+            return if error.code() == ERROR_CANCELLED.to_hresult() {
                 Ok(None)
             } else {
                 Err(error)
