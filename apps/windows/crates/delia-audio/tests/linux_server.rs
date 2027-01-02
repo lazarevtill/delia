@@ -157,6 +157,15 @@ fn separate_microphone_and_sink_monitor_reach_the_shared_timeline() {
         Track::start(Source::Microphone, origin, &root.join("microphone.wav")).unwrap();
     let mut system = Track::start(Source::System, origin, &root.join("system.wav")).unwrap();
     assert!(microphone.status().connected && system.status().connected);
+    // A newly connected null sink can still be waiting for its first clock tick.
+    // Start the tones once both clocks are running, keeping the original capture origin.
+    while !microphone.status().received || !system.status().received {
+        assert!(
+            origin.elapsed() < Duration::from_secs(6),
+            "both sinks must deliver silence"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let mut mic_tone = play("delia_test_input", 330.0, &root.join("mic-tone.wav"));
     let mut system_tone = play("delia_test_output", 660.0, &root.join("system-tone.wav"));
     assert!(mic_tone.wait().unwrap().success());
