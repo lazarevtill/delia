@@ -3162,16 +3162,23 @@ enum S {
     }
 
     static func summarySettingsDetailNamedMac(_ a0: String) -> String {
-        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen."
+        let en = "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed."
+        let ru = "Только по вашему запросу Delia передаёт в {0} заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и итоги."
+        let es = "Solo cuando pides un resumen, Delia envía a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summarySettingsDetailThisMacMac() -> String {
-        let en = "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary."
-        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги»."
-        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen."
+        let en = "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to the AI server on this Mac, then the summary if a title is needed."
+        let ru = "Только по вашему запросу Delia передаёт серверу ИИ на этом Mac заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и итоги."
+        let es = "Solo cuando pides un resumen, Delia envía al servidor de IA de este Mac el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título."
+        return pick(en, ru, es)
+    }
+
+    static func summaryAutoAfterSave() -> String {
+        let en = "Summarize new calls automatically after I save an address"
+        let ru = "Автоматически подводить итоги новых звонков после сохранения адреса"
+        let es = "Resumir automáticamente las nuevas llamadas cuando guarde una dirección"
         return pick(en, ru, es)
     }
 
@@ -3183,44 +3190,44 @@ enum S {
     }
 
     static func summaryAutoChoiceMac() -> String {
-        let en = "Whoever you choose here also gets each new call and writes its summary and title by itself, unless you turn that off below."
-        let ru = "Тот, кого вы выберете здесь, будет сам получать каждый новый звонок и писать его итоги и заголовок, пока вы не выключите это ниже."
-        let es = "Quien elijas aquí también recibirá cada llamada nueva y escribirá su resumen y su título por sí solo, a menos que lo desactives abajo."
+        let en = "Choosing an engine or saving its address allows automatic summaries and titles for new calls unless you turn this off for that engine below."
+        let ru = "Выбирая сервис или сохраняя адрес, вы разрешаете автоматически составлять итоги и заголовки новых звонков, если не отключили эту функцию для сервиса ниже."
+        let es = "Al elegir un motor o guardar su dirección, autorizas los resúmenes y títulos automáticos de nuevas llamadas salvo que desactives esta opción para ese motor abajo."
         return pick(en, ru, es)
     }
 
     static func summaryAutoSendsThisMacMac() -> String {
-        let en = "When a call is ready, Delia gives its title, people, agenda, your notes and transcript to the AI server on this Mac by itself, then its summary, to name it."
-        let ru = "Когда звонок готов, Delia сама передаёт его заголовок, участников, повестку, ваши заметки и расшифровку ИИ-серверу на этом Mac, а затем итоги, чтобы назвать заметку."
-        let es = "Cuando una llamada está lista, Delia entrega por sí sola su título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac, y luego su resumen, para ponerle título."
+        let en = "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to the AI server on this Mac, then the summary if a title is needed."
+        let ru = "Когда новый звонок готов, Delia автоматически отправляет серверу ИИ на этом Mac заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и итоги."
+        let es = "Cuando una nueva llamada está lista, Delia envía automáticamente al servidor de IA de este Mac el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título."
         return pick(en, ru, es)
     }
 
     static func summaryAutoSendsMac(_ a0: String) -> String {
-        let en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} by itself, then its summary, to name it."
-        let ru = "Когда звонок готов, Delia сама отправляет его заголовок, участников, повестку, ваши заметки и расшифровку в {0}, а затем итоги, чтобы назвать заметку."
-        let es = "Cuando una llamada está lista, Delia envía por sí sola su título, las personas, la agenda, tus notas y la transcripción a {0}, y luego su resumen, para ponerle título."
+        let en = "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed."
+        let ru = "Когда новый звонок готов, Delia автоматически отправляет в {0} заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и итоги."
+        let es = "Cuando una nueva llamada está lista, Delia envía automáticamente a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryAutoUnsavedMac(_ a0: String) -> String {
-        let en = "This address is not saved yet, so calls still go to {0} until you click Save."
-        let ru = "Этот адрес ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить»."
-        let es = "Esta dirección aún no está guardada, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar."
+        let en = "Until you save this address, the switch applies to {0}."
+        let ru = "Пока вы не сохранили этот адрес, переключатель относится к {0}."
+        let es = "Hasta que guardes esta dirección, el interruptor se aplica a {0}."
         return fill(pick(en, ru, es), [a0])
     }
 
     static func summaryAutoUnsavedThisMacMac() -> String {
-        let en = "This address is not saved yet, so calls still go to the AI server on this Mac until you click Save."
-        let ru = "Этот адрес ещё не сохранён, поэтому звонки уходят ИИ-серверу на этом Mac, пока вы не нажмёте «Сохранить»."
-        let es = "Esta dirección aún no está guardada, así que las llamadas siguen yendo al servidor de IA de este Mac hasta que hagas clic en Guardar."
+        let en = "Until you save this address, the switch applies to the AI server on this Mac."
+        let ru = "Пока вы не сохранили этот адрес, переключатель относится к серверу ИИ на этом Mac."
+        let es = "Hasta que guardes esta dirección, el interruptor se aplica al servidor de IA de este Mac."
         return pick(en, ru, es)
     }
 
     static func summaryAutoUnsavedNoneMac() -> String {
-        let en = "This address is not saved yet, so nothing is sent by itself until you click Save."
-        let ru = "Этот адрес ещё не сохранён, поэтому сама Delia ничего не отправляет, пока вы не нажмёте «Сохранить»."
-        let es = "Esta dirección aún no está guardada, así que no se envía nada por sí solo hasta que hagas clic en Guardar."
+        let en = "This server receives nothing until you save a valid address."
+        let ru = "Этот сервер ничего не получит, пока вы не сохраните действующий адрес."
+        let es = "Este servidor no recibirá nada hasta que guardes una dirección válida."
         return pick(en, ru, es)
     }
 
@@ -3498,9 +3505,9 @@ enum S {
     }
 
     static func summaryCheckSends() -> String {
-        let en = "The check sends one fixed line with none of your notes."
-        let ru = "Для проверки отправится одна готовая строка без ваших заметок."
-        let es = "La prueba envía una línea fija sin incluir tus notas."
+        let en = "The check saves the address, AI choice and any new key, then sends one fixed line without your notes."
+        let ru = "При проверке Delia сохраняет адрес, выбор ИИ и введённый ключ, а затем отправляет одну готовую строку без ваших заметок."
+        let es = "La prueba guarda la dirección, la IA elegida y la clave nueva, si la hay, y después envía una línea fija sin tus notas."
         return pick(en, ru, es)
     }
 

@@ -344,15 +344,28 @@ private final class Keychains: Sendable {
         #expect(!engines.auto(engines.chosen) && entry(runtime, "ollama") == nil)
     }
 
-    // spec: summary R25: a server with no saved address writes nothing, even with an entry turned on, and its switch saves nothing
-    @Test(.timeLimit(.minutes(1))) func aServerWithNoSavedAddressWritesNothingAndItsSwitchIsOff() async throws {
+    // spec: summary R25. A preference for a server with no saved host never grants access.
+    @Test(.timeLimit(.minutes(1))) func aFirstServerCanStayManualBeforeItsFirstAddressIsSaved() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
-        let runtime = try engines(dir), engines = runtime.engines
-        await engines.choose("custom")
-        #expect(!engines.auto(engines.chosen))
-        #expect(await !engines.setAuto("custom", on: true) && entry(runtime, "custom") == nil)
-        try await runtime.appSettings.update { $0.setAuto("custom", AutoChoice(host: nil, on: true)) } // as written by hand
-        #expect(!engines.auto(engines.chosen))
+        let runtime = try engines(dir), service = runtime.engines
+        await service.choose("custom")
+        let shown = service.chosen
+        #expect(!service.auto(shown) && service.switchOn(shown))
+        #expect(await service.setAuto("custom", on: false, shown: shown))
+        #expect(entry(runtime, "custom") == AutoChoice(host: nil, on: false))
+        #expect(!service.auto(shown) && !service.switchOn(shown))
+        let again = try engines(dir)
+        let restored = again.engines
+        #expect(!restored.switchOn(restored.chosen))
+        #expect(await restored.setAuto("custom", on: true))
+        #expect(restored.switchOn(restored.chosen) && !restored.auto(restored.chosen))
+        #expect(await restored.setAuto("custom", on: false))
+        #expect(await restored.save("custom", base: "https://gpu.example.net/v1", model: "test"))
+        #expect(!restored.auto(restored.chosen) && !restored.switchOn(restored.chosen))
+        #expect(await !restored.setAuto("custom", on: true, shown: shown))
+        #expect(!restored.auto(restored.chosen))
+        #expect(await restored.setAuto("custom", on: true, shown: restored.chosen))
+        #expect(restored.auto(restored.chosen))
     }
 
     // spec: summary R25: the switch acts on the saved engine alone, so turning it off saves while the address typed is refused

@@ -21,10 +21,14 @@
   import {
     type EngineView,
     type EnginesView,
+    applyAutoChoice,
+    autoChoice,
+    autoSwitchOn,
     autoDestination,
     displayedKey,
     readKeyStatus,
     engineName,
+    hostOf,
     keepsFields,
     latestRead,
     offersKeyPage,
@@ -39,16 +43,15 @@
   let keyField = $state<HTMLInputElement>();
   let modelField = $state<HTMLInputElement>();
   let error = $state<string | null>(null);
-  let busy = $state(false);
+  let saving = $state(false);
   let retrying = $state.raw<EngineView>();
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
   const hasKeyDraft = $derived(!!chosen && !chosen.onThisPc && key.trim() !== "");
   // A check can end once another engine is chosen: what it said shows only with the engine it asked.
   const checked = $derived(check.engine === view?.chosen);
-  // R25: the switch's sentence names the host of the address shown, which the switch saves first.
-  // R25: where ready calls go without a click is the saved address's host; one typed and not saved is named as such.
-  const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { sends: null, unsaved: null });
+  const busy = $derived(saving || (checked && check.running));
+  const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { saved: null, unsaved: null });
 
   // The key stays in reach. Open the settings for missing fields and paused engines.
   let fields = $state(false);
@@ -96,15 +99,15 @@
     }
   }
 
-  // One action at a time; each shows its own result and reads the engines again, so the page shows what is saved.
-  async function act(action: () => Promise<void>, keepFields = false) {
-    if (busy) {
-      return;
-    }
-    busy = true;
+  // Serialize settings writes. A pending fixed-line check holds the server fields still but never the switch.
+  async function act(action: () => Promise<void>, refresh: "replace" | "keep" | "switch" = "replace") {
+    if (saving || (busy && refresh !== "switch")) return false;
+    saving = true;
     error = null;
-    check.answer = null;
-    check.error = null;
+    if (refresh !== "switch") {
+      check.answer = null;
+      check.error = null;
+    }
     let refused = false;
     try {
       await action();
@@ -112,9 +115,10 @@
       error = e instanceof Error ? e.message : String(e);
       refused = true;
     } finally {
-      await load(refused || keepFields); // the fields stay read-only until then, so the reload replaces nothing typed
-      busy = false;
+      await load(refused || refresh !== "replace");
+      saving = false;
     }
+    return !refused;
   }
 
   async function retryKey(button: HTMLButtonElement) {
@@ -173,50 +177,42 @@
   }
 
   function removeKey(id: string) {
-    void act(() => invoke("summary_key_clear", { preset: id }), true); // saves no field, so it resets none
+    void act(() => invoke("summary_key_clear", { preset: id }), "keep"); // saves no field, so it resets none
   }
 
-  // R25: the choice is saved for the host of the address shown; the switch then shows what is saved, also when the
-  // change is refused.
+  // R25: the switch affects only the saved engine, even halfway through typing a new server address.
   function setAuto(engine: EngineView, input: HTMLInputElement) {
     const on = input.checked;
-    const showSaved = () => (input.checked = chosen?.auto ?? false);
-    if (busy) {
+    const showSaved = () => (input.checked = chosen ? autoSwitchOn(chosen) : false);
+    if (saving) {
       showSaved();
       return;
     }
-    // The address and model shown are saved with the switch in one save, so one typed as it is turned off never turns
-    // it on for that address meanwhile (R25).
-    // R29: the engine on this PC has no address or AI to save with it.
-    const shown = engine.onThisPc ? {} : { baseUrl, model };
-    void act(() => invoke("summary_auto_set", { id: engine.id, on, ...shown })).then(showSaved);
+    void act(async () => {
+      await invoke("summary_auto_set", autoChoice(engine, on));
+      applyAutoChoice(chosen, engine, on);
+    }, "switch").then(showSaved);
   }
 
-  function runCheck(engine: EngineView) {
-    if (check.running || busy) {
-      return;
-    }
-    void act(async () => {
-      check.engine = engine.id;
-      check.running = true;
-      const shown = { id: engine.id, baseUrl, model };
-      let saved = false;
-      try {
-        if (!engine.onThisPc && !baseUrl.trim()) {
-          throw new Error(S.summaryUrlInvalid());
-        }
-        await saveShown(engine);
-        saved = true;
-        check.answer = await invoke<string>("summary_check", shown);
-      } catch (e) {
-        check.error = e instanceof Error ? e.message : String(e);
-        if (!saved) {
-          throw e; // keep any refused fields, reload the canonical values after a successful save
-        }
-      } finally {
-        check.running = false;
-      }
+  async function runCheck(engine: EngineView) {
+    if (check.running || busy) return;
+    const shown = { id: engine.id, baseUrl, model };
+    // Reload the address and its automatic consent after saving, before the network wait.
+    const saved = await act(async () => {
+      if (!engine.onThisPc && !baseUrl.trim()) throw new Error(S.summaryUrlInvalid());
+      await saveShown(engine);
     });
+    if (!saved) return;
+    check.engine = engine.id;
+    check.running = true;
+    try {
+      check.answer = await invoke<string>("summary_check", shown);
+    } catch (e) {
+      check.error = e instanceof Error ? e.message : String(e);
+    } finally {
+      check.running = false;
+      void load(true);
+    }
   }
 
   onMount(() => {
@@ -227,13 +223,16 @@
   });
 </script>
 
-<p class="detail">{S.summarySettingsDetail()}</p>
+<p class="detail" id="summary-consent">
+  {chosen && !chosen.onThisPc && destination.saved !== null ? S.summaryAutoChoice() : S.summarySettingsDetail()}
+</p>
 {#if view !== null}
   <div class="setting">
     <label for="summary-engine">{S.summaryEngine()}</label>
     <span class="controls">
       <select
         id="summary-engine"
+        aria-describedby="summary-consent"
         value={view.chosen ?? ""}
         onkeydown={openOnKey}
         onchange={(event) => choose(event.currentTarget)}
@@ -248,14 +247,16 @@
   </div>
   {#if chosen}
     {@const engine = chosen}
-    {@const sends = destination.sends}
+    {@const saved = destination.saved}
     <!-- R25: choosing an engine or saving its address turns its switch on, so the host its calls go to without a click
          is named here, where the engine is chosen: the saved address's, with one typed and not saved named as such. -->
     {#if engine.onThisPc}
       <!-- R29: the engine on this PC sends nothing anywhere, and has no address, AI or key to change. -->
       <p class="detail" id="summary-auto-detail">{S.summaryOnThisPc()}</p>
-    {:else if sends !== null}
-      <p class="detail" id="summary-auto-detail">{S.summaryAutoSends(sends)}</p>
+    {:else if saved !== null}
+      <p class="detail" id="summary-auto-detail">{engine.auto ? S.summaryAutoSends(saved) : S.summaryAutoManual(saved)}</p>
+    {:else}
+      <p class="detail" id="summary-auto-detail">{S.summaryAutoMissing()}</p>
     {/if}
     {@const provider = offersKeyPage(engine, baseUrl)}
     {@const preview = modelPreview(engine, baseUrl, model)}
@@ -288,8 +289,10 @@
         {/if}
       </details>
       <!-- The draft status and the provider picker change as the address is edited. Keep the fields still. -->
-      {#if sends !== null && destination.unsaved !== null}
-        <p class="detail">{S.summaryAutoUnsaved(sends, destination.unsaved)}</p>
+      {#if saved !== null && destination.unsaved !== null}
+        <p class="detail">{S.summaryAutoUnsaved(saved, destination.unsaved)}</p>
+      {:else if saved !== null && baseUrl !== engine.baseUrl && !hostOf(baseUrl)}
+        <p class="detail">{S.summaryAutoDraft(saved)}</p>
       {/if}
       {#if preview.choices.length}
         {@const claude = engine.id === "anthropic"}
@@ -383,24 +386,27 @@
     {#if check.answer !== null && checked}
       <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
     {/if}
+    {#if check.error && checked}
+      <p class="error" role="alert">{check.error}</p>
+    {/if}
     <label>
       <input
         type="checkbox"
         role="switch"
-        aria-describedby={sends !== null ? "summary-auto-detail" : undefined}
-        checked={engine.auto}
-        aria-disabled={busy}
+        aria-describedby="summary-auto-detail"
+        checked={autoSwitchOn(engine)}
+        aria-disabled={saving}
         onchange={(event) => setAuto(engine, event.currentTarget)}
       />
-      {S.summaryAuto()}
+      {engine.endpoint === null ? S.summaryAutoAfterSave() : S.summaryAuto()}
     </label>
     {#if engine.auto && view.autoPaused !== null}
       <p class="error" role="status">{S.summaryAutoPaused(view.autoPaused)}</p>
     {/if}
   {/if}
 {/if}
-{#if (checked ? check.error : null) ?? error}
-  <p class="error" role="alert">{(checked ? check.error : null) ?? error}</p>
+{#if error}
+  <p class="error" role="alert">{error}</p>
 {/if}
 
 <style>

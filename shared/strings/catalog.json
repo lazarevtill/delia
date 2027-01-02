@@ -5168,25 +5168,25 @@
       ]
     },
     "summary.settings.detail-named-mac": {
-      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to {0} only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку в {0}, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción a {0} solo cuando haces clic en Escribir resumen.",
+      "en": "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.",
+      "ru": "Только по вашему запросу Delia передаёт в {0} заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и итоги.",
+      "es": "Solo cuando pides un resumen, Delia envía a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
       "platforms": [
         "mac"
       ]
     },
     "summary.settings.detail-this-mac-mac": {
-      "en": "Delia sends a note's title, people, agenda, your notes and its transcript to the AI server on this Mac only when you click Write summary.",
-      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку на сервер ИИ на этом Mac, только когда вы нажимаете «Написать итоги».",
-      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción al servidor de IA de este Mac solo cuando haces clic en Escribir resumen.",
+      "en": "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to the AI server on this Mac, then the summary if a title is needed.",
+      "ru": "Только по вашему запросу Delia передаёт серверу ИИ на этом Mac заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и итоги.",
+      "es": "Solo cuando pides un resumen, Delia envía al servidor de IA de este Mac el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
       "platforms": [
         "mac"
       ]
     },
     "summary.settings.detail": {
-      "en": "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose. Choosing it, or saving its address, also lets Delia send each call there by itself once the call is ready; the switch below turns that off.",
-      "ru": "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису. Когда вы выбираете его или сохраняете его адрес, Delia будет и сама отправлять туда каждый звонок, как только он готов; переключатель ниже это выключает.",
-      "es": "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas. Al elegirlo o guardar su dirección, Delia también le enviará cada llamada por sí sola en cuanto esté lista; el interruptor de abajo lo desactiva.",
+      "en": "Choosing an engine or saving its address lets Delia send it the title, people, agenda, notes and transcript of each new call automatically unless you turn this off below.",
+      "ru": "Выбрав сервис или сохранив адрес, вы разрешаете Delia автоматически отправлять туда заголовок, список участников, повестку, заметки и расшифровку каждого нового звонка, если не отключили эту функцию ниже.",
+      "es": "Al elegir un motor o guardar su dirección, permites que Delia le envíe automáticamente el título, los participantes, la agenda, tus notas y la transcripción de cada llamada nueva, salvo que desactives esta opción abajo.",
       "platforms": [
         "windows"
       ]
@@ -5199,18 +5199,59 @@
         "windows"
       ]
     },
+    "summary.auto.after-save": {
+      "en": "Summarize new calls automatically after I save an address",
+      "ru": "Автоматически подводить итоги новых звонков после сохранения адреса",
+      "es": "Resumir automáticamente las nuevas llamadas cuando guarde una dirección",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "summary.auto.choice": {
+      "en": "Choosing an engine or saving its address allows automatic summaries and titles for new calls unless you turn this off for that engine below.",
+      "ru": "Выбирая сервис или сохраняя адрес, вы разрешаете автоматически составлять итоги и заголовки новых звонков, если не отключили эту функцию для сервиса ниже.",
+      "es": "Al elegir un motor o guardar su dirección, autorizas los resúmenes y títulos automáticos de nuevas llamadas salvo que desactives esta opción para ese motor abajo.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "summary.auto.sends": {
-      "en": "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.",
-      "ru": "Когда звонок готов, Delia без нажатия отправляет его заголовок, участников, повестку, ваши заметки и расшифровку на {0}, а затем резюме, чтобы назвать заметку.",
-      "es": "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.",
+      "en": "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.",
+      "ru": "Когда новый звонок готов, Delia автоматически отправляет в {0} заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и резюме.",
+      "es": "Cuando una nueva llamada está lista, Delia envía automáticamente a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.auto.manual": {
+      "en": "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.",
+      "ru": "Только по вашему запросу Delia передаёт в {0} заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и резюме.",
+      "es": "Solo cuando pides un resumen, Delia envía a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.auto.missing": {
+      "en": "This server receives nothing until you save a valid address.",
+      "ru": "Этот сервер ничего не получит, пока вы не сохраните действующий адрес.",
+      "es": "Este servidor no recibirá nada hasta que guardes una dirección válida.",
       "platforms": [
         "windows"
       ]
     },
     "summary.auto.unsaved": {
-      "en": "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.",
-      "ru": "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».",
-      "es": "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.",
+      "en": "Until you save {1}, the switch controls automatic summaries for {0}.",
+      "ru": "Пока вы не сохранили {1}, переключатель управляет автоматическими резюме для {0}.",
+      "es": "Hasta que guardes {1}, el interruptor controla los resúmenes automáticos de {0}.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "summary.auto.draft": {
+      "en": "Until you save this address, the switch applies to {0}.",
+      "ru": "Пока вы не сохранили этот адрес, переключатель относится к {0}.",
+      "es": "Hasta que guardes esta dirección, el interruptor se aplica a {0}.",
       "platforms": [
         "windows"
       ]
@@ -5232,49 +5273,49 @@
       ]
     },
     "summary.auto.choice-mac": {
-      "en": "Whoever you choose here also gets each new call and writes its summary and title by itself, unless you turn that off below.",
-      "ru": "Тот, кого вы выберете здесь, будет сам получать каждый новый звонок и писать его итоги и заголовок, пока вы не выключите это ниже.",
-      "es": "Quien elijas aquí también recibirá cada llamada nueva y escribirá su resumen y su título por sí solo, a menos que lo desactives abajo.",
+      "en": "Choosing an engine or saving its address allows automatic summaries and titles for new calls unless you turn this off for that engine below.",
+      "ru": "Выбирая сервис или сохраняя адрес, вы разрешаете автоматически составлять итоги и заголовки новых звонков, если не отключили эту функцию для сервиса ниже.",
+      "es": "Al elegir un motor o guardar su dirección, autorizas los resúmenes y títulos automáticos de nuevas llamadas salvo que desactives esta opción para ese motor abajo.",
       "platforms": [
         "mac"
       ]
     },
     "summary.auto.sends-this-mac-mac": {
-      "en": "When a call is ready, Delia gives its title, people, agenda, your notes and transcript to the AI server on this Mac by itself, then its summary, to name it.",
-      "ru": "Когда звонок готов, Delia сама передаёт его заголовок, участников, повестку, ваши заметки и расшифровку ИИ-серверу на этом Mac, а затем итоги, чтобы назвать заметку.",
-      "es": "Cuando una llamada está lista, Delia entrega por sí sola su título, las personas, la agenda, tus notas y la transcripción al servidor de IA de este Mac, y luego su resumen, para ponerle título.",
+      "en": "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to the AI server on this Mac, then the summary if a title is needed.",
+      "ru": "Когда новый звонок готов, Delia автоматически отправляет серверу ИИ на этом Mac заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и итоги.",
+      "es": "Cuando una nueva llamada está lista, Delia envía automáticamente al servidor de IA de este Mac el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
       "platforms": [
         "mac"
       ]
     },
     "summary.auto.sends-mac": {
-      "en": "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} by itself, then its summary, to name it.",
-      "ru": "Когда звонок готов, Delia сама отправляет его заголовок, участников, повестку, ваши заметки и расшифровку в {0}, а затем итоги, чтобы назвать заметку.",
-      "es": "Cuando una llamada está lista, Delia envía por sí sola su título, las personas, la agenda, tus notas y la transcripción a {0}, y luego su resumen, para ponerle título.",
+      "en": "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.",
+      "ru": "Когда новый звонок готов, Delia автоматически отправляет в {0} заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и итоги.",
+      "es": "Cuando una nueva llamada está lista, Delia envía automáticamente a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.",
       "platforms": [
         "mac"
       ]
     },
     "summary.auto.unsaved-mac": {
-      "en": "This address is not saved yet, so calls still go to {0} until you click Save.",
-      "ru": "Этот адрес ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».",
-      "es": "Esta dirección aún no está guardada, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.",
+      "en": "Until you save this address, the switch applies to {0}.",
+      "ru": "Пока вы не сохранили этот адрес, переключатель относится к {0}.",
+      "es": "Hasta que guardes esta dirección, el interruptor se aplica a {0}.",
       "platforms": [
         "mac"
       ]
     },
     "summary.auto.unsaved-this-mac-mac": {
-      "en": "This address is not saved yet, so calls still go to the AI server on this Mac until you click Save.",
-      "ru": "Этот адрес ещё не сохранён, поэтому звонки уходят ИИ-серверу на этом Mac, пока вы не нажмёте «Сохранить».",
-      "es": "Esta dirección aún no está guardada, así que las llamadas siguen yendo al servidor de IA de este Mac hasta que hagas clic en Guardar.",
+      "en": "Until you save this address, the switch applies to the AI server on this Mac.",
+      "ru": "Пока вы не сохранили этот адрес, переключатель относится к серверу ИИ на этом Mac.",
+      "es": "Hasta que guardes esta dirección, el interruptor se aplica al servidor de IA de este Mac.",
       "platforms": [
         "mac"
       ]
     },
     "summary.auto.unsaved-none-mac": {
-      "en": "This address is not saved yet, so nothing is sent by itself until you click Save.",
-      "ru": "Этот адрес ещё не сохранён, поэтому сама Delia ничего не отправляет, пока вы не нажмёте «Сохранить».",
-      "es": "Esta dirección aún no está guardada, así que no se envía nada por sí solo hasta que hagas clic en Guardar.",
+      "en": "This server receives nothing until you save a valid address.",
+      "ru": "Этот сервер ничего не получит, пока вы не сохраните действующий адрес.",
+      "es": "Este servidor no recibirá nada hasta que guardes una dirección válida.",
       "platforms": [
         "mac"
       ]
@@ -5740,9 +5781,9 @@
       ]
     },
     "summary.check.sends": {
-      "en": "The check sends one fixed line with none of your notes.",
-      "ru": "Для проверки отправится одна готовая строка без ваших заметок.",
-      "es": "La prueba envía una línea fija sin incluir tus notas.",
+      "en": "The check saves the address, AI choice and any new key, then sends one fixed line without your notes.",
+      "ru": "При проверке Delia сохраняет адрес, выбор ИИ и введённый ключ, а затем отправляет одну готовую строку без ваших заметок.",
+      "es": "La prueba guarda la dirección, la IA elegida y la clave nueva, si la hay, y después envía una línea fija sin tus notas.",
       "platforms": [
         "windows",
         "mac"

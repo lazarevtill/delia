@@ -3138,9 +3138,9 @@ function _summarySettingsHeading(): string {
 }
 export { _summarySettingsHeading as summarySettingsHeading };
 function _summarySettingsDetail(): string {
-  const en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose. Choosing it, or saving its address, also lets Delia send each call there by itself once the call is ready; the switch below turns that off.";
-  const ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису. Когда вы выбираете его или сохраняете его адрес, Delia будет и сама отправлять туда каждый звонок, как только он готов; переключатель ниже это выключает.";
-  const es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas. Al elegirlo o guardar su dirección, Delia también le enviará cada llamada por sí sola en cuanto esté lista; el interruptor de abajo lo desactiva.";
+  const en = "Choosing an engine or saving its address lets Delia send it the title, people, agenda, notes and transcript of each new call automatically unless you turn this off below.";
+  const ru = "Выбрав сервис или сохранив адрес, вы разрешаете Delia автоматически отправлять туда заголовок, список участников, повестку, заметки и расшифровку каждого нового звонка, если не отключили эту функцию ниже.";
+  const es = "Al elegir un motor o guardar su dirección, permites que Delia le envíe automáticamente el título, los participantes, la agenda, tus notas y la transcripción de cada llamada nueva, salvo que desactives esta opción abajo.";
   return pick(en, ru, es);
 }
 export { _summarySettingsDetail as summarySettingsDetail };
@@ -3151,20 +3151,55 @@ function _summaryAuto(): string {
   return pick(en, ru, es);
 }
 export { _summaryAuto as summaryAuto };
+function _summaryAutoAfterSave(): string {
+  const en = "Summarize new calls automatically after I save an address";
+  const ru = "Автоматически подводить итоги новых звонков после сохранения адреса";
+  const es = "Resumir automáticamente las nuevas llamadas cuando guarde una dirección";
+  return pick(en, ru, es);
+}
+export { _summaryAutoAfterSave as summaryAutoAfterSave };
+function _summaryAutoChoice(): string {
+  const en = "Choosing an engine or saving its address allows automatic summaries and titles for new calls unless you turn this off for that engine below.";
+  const ru = "Выбирая сервис или сохраняя адрес, вы разрешаете автоматически составлять итоги и заголовки новых звонков, если не отключили эту функцию для сервиса ниже.";
+  const es = "Al elegir un motor o guardar su dirección, autorizas los resúmenes y títulos automáticos de nuevas llamadas salvo que desactives esta opción para ese motor abajo.";
+  return pick(en, ru, es);
+}
+export { _summaryAutoChoice as summaryAutoChoice };
 function _summaryAutoSends(a0: string): string {
-  const en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.";
-  const ru = "Когда звонок готов, Delia без нажатия отправляет его заголовок, участников, повестку, ваши заметки и расшифровку на {0}, а затем резюме, чтобы назвать заметку.";
-  const es = "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.";
+  const en = "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.";
+  const ru = "Когда новый звонок готов, Delia автоматически отправляет в {0} заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и резюме.";
+  const es = "Cuando una nueva llamada está lista, Delia envía automáticamente a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.";
   return fill(pick(en, ru, es), [a0]);
 }
 export { _summaryAutoSends as summaryAutoSends };
+function _summaryAutoManual(a0: string): string {
+  const en = "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.";
+  const ru = "Только по вашему запросу Delia передаёт в {0} заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и резюме.";
+  const es = "Solo cuando pides un resumen, Delia envía a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.";
+  return fill(pick(en, ru, es), [a0]);
+}
+export { _summaryAutoManual as summaryAutoManual };
+function _summaryAutoMissing(): string {
+  const en = "This server receives nothing until you save a valid address.";
+  const ru = "Этот сервер ничего не получит, пока вы не сохраните действующий адрес.";
+  const es = "Este servidor no recibirá nada hasta que guardes una dirección válida.";
+  return pick(en, ru, es);
+}
+export { _summaryAutoMissing as summaryAutoMissing };
 function _summaryAutoUnsaved(a0: string, a1: string): string {
-  const en = "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.";
-  const ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».";
-  const es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.";
+  const en = "Until you save {1}, the switch controls automatic summaries for {0}.";
+  const ru = "Пока вы не сохранили {1}, переключатель управляет автоматическими резюме для {0}.";
+  const es = "Hasta que guardes {1}, el interruptor controla los resúmenes automáticos de {0}.";
   return fill(pick(en, ru, es), [a0, a1]);
 }
 export { _summaryAutoUnsaved as summaryAutoUnsaved };
+function _summaryAutoDraft(a0: string): string {
+  const en = "Until you save this address, the switch applies to {0}.";
+  const ru = "Пока вы не сохранили этот адрес, переключатель относится к {0}.";
+  const es = "Hasta que guardes esta dirección, el interruptor se aplica a {0}.";
+  return fill(pick(en, ru, es), [a0]);
+}
+export { _summaryAutoDraft as summaryAutoDraft };
 function _summaryAutoPaused(a0: string): string {
   const en = "Automatic summaries are paused: {0} They go on once you change the engine, its address or its key, or Check works.";
   const ru = "Автоматические резюме приостановлены: {0} Они продолжатся, когда вы смените сервис, его адрес или ключ или когда пройдёт проверка.";
@@ -3440,9 +3475,9 @@ function _summaryCheckOk(a0: string): string {
 }
 export { _summaryCheckOk as summaryCheckOk };
 function _summaryCheckSends(): string {
-  const en = "The check sends one fixed line with none of your notes.";
-  const ru = "Для проверки отправится одна готовая строка без ваших заметок.";
-  const es = "La prueba envía una línea fija sin incluir tus notas.";
+  const en = "The check saves the address, AI choice and any new key, then sends one fixed line without your notes.";
+  const ru = "При проверке Delia сохраняет адрес, выбор ИИ и введённый ключ, а затем отправляет одну готовую строку без ваших заметок.";
+  const es = "La prueba guarda la dirección, la IA elegida y la clave nueva, si la hay, y después envía una línea fija sin tus notas.";
   return pick(en, ru, es);
 }
 export { _summaryCheckSends as summaryCheckSends };

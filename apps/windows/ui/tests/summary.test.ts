@@ -5,6 +5,9 @@ import {
   type EngineView,
   type EnginesView,
   autoDestination,
+  autoChoice,
+  applyAutoChoice,
+  autoSwitchOn,
   displayedKey,
   readKeyStatus,
   offersKeyPage,
@@ -242,27 +245,46 @@ function engine(id: string, baseUrl: string, auto: boolean): EngineView {
     keyNeeded: false,
     endpoint: `${baseUrl}/chat/completions`,
     auto,
+    autoWhenSaved: auto,
     onThisPc: false,
   };
 }
 
 // spec: summary R25
-test("the host calls go to without a click is the saved address's, and a typed one is named as not saved yet", () => {
-  const cloud = engine("litellm", "https://llm.example.org/v1", true);
-  assert.deepEqual(autoDestination(cloud, "https://llm.example.org/v1"), { sends: "llm.example.org", unsaved: null });
-  // A path or a model typed on the same host changes nothing of where calls go.
-  assert.deepEqual(autoDestination(cloud, " https://llm.example.org/v2 "), { sends: "llm.example.org", unsaved: null });
-  // Another host typed and not saved: calls still go to the saved one.
-  assert.deepEqual(autoDestination(cloud, "http://localhost:11434/v1"), {
-    sends: "llm.example.org",
-    unsaved: "localhost:11434",
-  });
-  assert.deepEqual(autoDestination(cloud, "not a url"), { sends: "llm.example.org", unsaved: null });
-  // An engine that does not write by itself sends nothing without a click.
-  assert.deepEqual(autoDestination(engine("litellm", "https://llm.example.org/v1", false), "http://localhost/v1"), {
-    sends: null,
-    unsaved: null,
-  });
+test("the automatic switch names and checks only the saved address and model, even while off", () => {
+  const base = "https://llm.example.org/v1";
+  const draft = "http://localhost:11434/v1";
+  for (const on of [true, false]) {
+    const cloud = engine("litellm", base, !on);
+    // A changed path or an invalid draft never hides the saved destination.
+    for (const shown of [base, " https://llm.example.org/v2 ", "not a url"]) {
+      assert.deepEqual(autoDestination(cloud, shown), { saved: "llm.example.org", unsaved: null });
+    }
+    assert.deepEqual(autoDestination(cloud, draft), { saved: "llm.example.org", unsaved: "localhost:11434" });
+    assert.deepEqual(autoChoice(cloud, on), { id: "litellm", on, expectedBaseUrl: base, expectedModel: "m" });
+  }
+  // With no saved address, there is no destination to enable yet.
+  const blank = { ...engine("custom", "", false), endpoint: null };
+  assert.deepEqual(autoDestination(blank, draft), { saved: null, unsaved: null });
+});
+
+// spec: summary R25
+test("a saved switch stays visible through a failed refresh, and an empty server only has a preference", () => {
+  const empty = { ...engine("custom", "", false), endpoint: null, autoWhenSaved: true };
+  assert.ok(autoSwitchOn(empty) && !empty.auto);
+  for (const on of [false, true]) {
+    applyAutoChoice(empty, empty, on);
+    assert.equal(autoSwitchOn(empty), on);
+    assert.equal(empty.auto, false);
+  }
+  const saved = engine("custom", "https://old.example.org", true);
+  const current = { ...saved };
+  applyAutoChoice(current, saved, false);
+  assert.equal(autoSwitchOn(current), false);
+  for (const changed of [{ model: "other" }, { id: "ollama" }, { baseUrl: "https://new.example.org" }]) {
+    applyAutoChoice(current, { ...saved, ...changed }, true);
+    assert.equal(autoSwitchOn(current), false);
+  }
 });
 
 // spec: summary R16 R26

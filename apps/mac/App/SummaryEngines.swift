@@ -78,8 +78,13 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var detail: String?
     /// Test's answer: the engine's one word, which the page never shows; it says the engine is working.
     private(set) var answer: String?
-    /// An action is saving or checking: one runs at a time, and Settings' fields wait for it.
-    private(set) var busy = false
+    /// The switch can finish before or after a Test. Each action owns its own result.
+    private(set) var switchFailed = false
+    private var hasCheck = false
+    /// A check keeps the engine fixed while it waits for a reply. The switch needs only the save lock.
+    private(set) var saving = false
+    private var checking = false
+    var busy: Bool { saving || checking }
     /// Counts each switch of engine asked for, taken or not, so the page empties a key typed and not saved (R16).
     private(set) var switches = 0
     /// R26: the pause's generation: every change of Settings that took effect and every Test that got an answer.
@@ -90,7 +95,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private(set) var consents = 0
     /// Told once for each change that moved `moves`, with whether it moved `stops` too, after the counts moved.
     @ObservationIgnored var moved: ((_ stops: Bool) -> Void)?
-    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var waiting: [(switchOnly: Bool, turn: CheckedContinuation<Void, Never>)] = []
     /// The host each engine's key was saved for, as last read; the key itself is never kept here.
     private var keyHosts: [String: String] = [:]
     @ObservationIgnored var send: EngineSend
@@ -182,14 +187,24 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         guard let host = saved.host else { return false }
         return autoOn(onThisMac: writesOnThisMac(host: host), host: host, chosen: choice)
     }
-    /// R25: engine `id`'s switch, its entry alone, for its saved address's host, saved before it is taken; false when it is
-    /// not saved, and for a server with no usable saved address, whose switch is off.
-    func setAuto(_ id: String, on: Bool) async -> Bool {
+    /// R25: before a server has a usable address this is a preference for the first save.
+    /// No address means no automatic send, regardless of what the switch says.
+    func switchOn(_ view: EngineView) -> Bool {
+        if !view.onDevice && view.host == nil { return settings.value.autoChoice(view.id)?.on != false }
+        return auto(view)
+    }
+    /// Compare the saved engine shown on the page after waiting. Never take the address or model being typed.
+    func setAuto(_ id: String, on: Bool, shown: EngineView? = nil) async -> Bool {
+        await turn(switchOnly: true); defer { done() }
+        if !hasCheck { clear() }
         let saved = view(id)
-        guard saved.onDevice || saved.host != nil else { return false }
-        await turn(); defer { done() }
-        clear()
-        return await saveEntry(id, AutoChoice(host: saved.host, on: on))
+        if let shown, chosenID != id || shown.id != id || !shown.base.unicodeScalars.elementsEqual(saved.base.unicodeScalars)
+            || !shown.model.unicodeScalars.elementsEqual(saved.model.unicodeScalars) {
+            switchFailed = true; return false
+        }
+        let accepted = await saveEntry(id, AutoChoice(host: saved.host, on: on))
+        switchFailed = !accepted
+        return accepted
     }
     /// R26: a change of Settings outside the engines that took effect, a template or the default: the pause ends.
     func pauseMoved() { changes(stops: false, consent: false) }
@@ -197,7 +212,7 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     private func saveEntry(_ id: String, _ choice: AutoChoice) async -> Bool {
         var changed = false
         do { try await settings.update { let before = $0; $0.setAuto(id, choice); changed = $0 != before } }
-        catch { appLog.error("settings-save-failed"); message = S.captureChoiceNotSaved(); return false }
+        catch { appLog.error("settings-save-failed"); return false }
         if changed { changes(stops: true, consent: true) }
         return true
     }
@@ -293,19 +308,28 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         let (saved, saving) = AsyncStream.makeStream(of: Never.self)
         work.run { for await _ in saved {} }
         return Task {
-            await turn(); defer { done() }
-            clear()
-            if preset(id) != nil {
-                guard !whiteSpaceTrimmed(base).isEmpty else { failed(.url(.invalid), id); saving.finish(); return }
-                guard await edit(id, base: base, model: model) else { saving.finish(); return }
-                if !whiteSpaceTrimmed(key).isEmpty {
-                    guard await storeKey(id, key) else { saving.finish(); return }
-                    keySaved()
-                }
-            }
+            let ready = await prepareCheck(id, base: base, model: model, key: key, keySaved: keySaved)
             saving.finish()
+            guard ready else { return }
+            defer { checking = false; resumeNext() }
             await sendCheck(id)
         }
+    }
+    private func prepareCheck(_ id: String, base: String, model: String, key: String,
+                              keySaved: @MainActor () -> Void) async -> Bool {
+        await turn(); defer { done() }
+        clear()
+        if preset(id) != nil {
+            guard !whiteSpaceTrimmed(base).isEmpty else { failed(.url(.invalid), id); return false }
+            guard await edit(id, base: base, model: model) else { return false }
+            if !whiteSpaceTrimmed(key).isEmpty {
+                guard await storeKey(id, key) else { return false }
+                keySaved()
+            }
+        }
+        hasCheck = true
+        checking = true
+        return true
     }
     /// Check's request to engine `id`, after its save.
     private func sendCheck(_ id: String) async {
@@ -382,7 +406,10 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
         guard preset(id) != nil, let host = try? await keychain(id, { try $0.read()?.host }) else { keyHosts[id] = nil; return }
         keyHosts[id] = host
     }
-    private func clear() { message = ""; problem = nil; detail = nil; answer = nil }
+    private func clear() {
+        message = ""; problem = nil; detail = nil; answer = nil
+        hasCheck = false; switchFailed = false
+    }
     /// A refusal of engine `id` in plain words, which name it; a key it lacks or did not accept is to be pasted here. The
     /// engine's own message comes with it when it gave one; the log gets its code alone.
     private func failed(_ problem: SummaryProblem, _ id: String) {
@@ -400,12 +427,16 @@ struct RunWriter: Equatable, Sendable { let engine: String; let onThisMac: Bool 
     func noted(_ problem: SummaryProblem?, by id: String) {
         if problem?.aboutAddress == true { addressFailed.insert(id) } else { addressFailed.remove(id) }
     }
-    private func turn() async {
-        if !busy { busy = true; return }
-        await withCheckedContinuation { waiting.append($0) }
+    private func turn(switchOnly: Bool = false) async {
+        if !saving && (!checking || switchOnly) { saving = true; return }
+        await withCheckedContinuation { waiting.append((switchOnly, $0)) }
     }
-    private func done() {
-        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    private func done() { saving = false; resumeNext() }
+    /// During the fixed-line request only consent can change. Saves remain serial, even if the reply arrives mid-save.
+    private func resumeNext() {
+        guard !saving, let next = waiting.firstIndex(where: { !checking || $0.switchOnly }) else { return }
+        saving = true
+        waiting.remove(at: next).turn.resume()
     }
     /// Engine `id`'s Keychain service, opened once.
     func keys(_ id: String) -> WebhookKeys {

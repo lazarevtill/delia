@@ -279,6 +279,8 @@ pub struct EngineView {
     model_options: Option<ModelOptions>,
     endpoint: Option<String>,
     auto: bool,
+    /// R25: when the saved address is unusable, show the preference for its first valid save.
+    auto_when_saved: bool,
     /// R29: the engine on this PC, which has no address, AI or key to change.
     on_this_pc: bool,
 }
@@ -350,6 +352,7 @@ fn engine_views(settings: &Settings) -> Result<Vec<EngineView>, String> {
                 .map(|c| (c.host.as_str(), c.on));
             Ok(EngineView {
                 auto: auto_on(&engine.base, chosen),
+                auto_when_saved: chosen.is_none_or(|(_, on)| on),
                 id: &p.id,
                 protocol: &p.protocol,
                 endpoint: engine.endpoint(),
@@ -518,70 +521,51 @@ fn choose<H: Host>(app: &H, engine: Option<String>, by_default: bool) -> Result<
     Ok(true)
 }
 
-/// R25: whether the engine `id` writes a ready note's summary by itself, saved for the host of its address now, with
-/// the address and AI the page shows when it gives them; an address R7 refuses is refused.
+/// R25: change the switch alone. The page identifies the saved engine it showed,
+/// never an edit to its address, model or key.
 #[tauri::command(async)]
 pub fn summary_auto_set(
     app: AppHandle,
     id: String,
     on: bool,
-    base_url: Option<String>,
-    model: Option<String>,
+    expected_base_url: String,
+    expected_model: String,
 ) -> Result<(), String> {
-    let shown = base_url.zip(model);
-    set_auto(
-        &app,
-        &id,
-        on,
-        shown
-            .as_ref()
-            .map(|(base, model)| (base.as_str(), model.as_str())),
-    )
+    set_auto(&app, &id, on, &expected_base_url, &expected_model)
 }
 
-/// R25: the switch of the engine `id`, and the address and AI `shown` typed with it, in one save, so an address typed
-/// as the switch is turned off never turns it on for a moment; a changed address or AI is an engine change, as
-/// `summary_engine_edit` makes it, that stops a run going on and ends a pause (R26).
 pub(crate) fn set_auto<H: Host>(
     app: &H,
     id: &str,
     on: bool,
-    shown: Option<(&str, &str)>,
+    expected_base: &str,
+    expected_model: &str,
 ) -> Result<(), String> {
     let state = app.notes_state();
     let mut settings = state.settings.lock().unwrap();
-    let before = engine(&settings, id)?;
-    let (mut changed, drop_key) = match shown {
-        Some((base, model)) => edited(&settings, id, base, model)?,
-        None => (settings.clone(), false),
-    };
-    let now = engine(&changed, id)?;
-    base_url(&now.base).map_err(url_words)?;
-    changed.summary_auto.insert(
-        now.preset.id.clone(),
-        AutoChoice {
-            host: host(&now.base).unwrap_or_default(),
-            on,
-        },
-    );
-    if drop_key {
-        credentials::delete(&credentials::target(id))
-            .map_err(|e| s::summary_error_key(&e.to_string()))?;
+    if settings.summary_engine.as_deref() != Some(id) {
+        return Err(s::summary_error_engine_changed());
     }
-    // R24, R25: the engine on this PC turned off, or moved, owes nothing more, in the same save.
-    if id == on_this_pc_id() && (!on || before.base != now.base || before.model != now.model) {
+    let saved = engine(&settings, id)?;
+    if saved.base != expected_base || saved.model != expected_model {
+        return Err(s::summary_error_engine_changed());
+    }
+    // R25: no host authorizes no destination. Store the preference so that the
+    // first Save or Check can keep automatic summaries off in that same save.
+    let host = host(&saved.base).unwrap_or_default();
+    let mut changed = settings.clone();
+    changed
+        .summary_auto
+        .insert(id.to_owned(), AutoChoice { host, on });
+    // R24 R25: turning off the engine on this PC also releases its waiting notes.
+    if saved.on_this_pc() && !on {
         changed.summary_auto_waiting.clear();
     }
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     drop(settings);
-    let moved = before.base != now.base || before.model != now.model;
-    // R25: turned off, or another address or AI, the automatic run going on stops too.
-    if !on || moved {
+    if !on {
         crate::summary_run::cancel_autos();
-    }
-    if moved {
-        crate::summary_auto::resume(app);
     }
     Ok(())
 }
@@ -1534,76 +1518,81 @@ mod tests {
 
     // spec: summary R25
     #[test]
-    fn the_switch_saves_an_address_typed_with_it_in_one_save_and_off_stays_off() {
+    fn the_switch_changes_only_the_saved_engines_consent_and_rejects_stale_choices() {
         use crate::summary_run::Host;
         use delia_store::settings::{AutoChoice, load_settings};
         let _serial = crate::summary_auto::testing::serial();
         let (host, _, root) =
             crate::summary_auto::testing::app("switch-and-address", "http://127.0.0.1:9", &[]);
         let state = host.notes_state();
-        let custom = |state: &crate::notes::NotesState| {
-            let settings = state.settings.lock().unwrap().clone();
-            let engine = engine(&settings, "custom").unwrap();
-            (
-                engine.base().to_string(),
-                engine.model().to_string(),
-                settings.summary_auto.get("custom").cloned(),
-            )
+        let base = "http://127.0.0.1:9/v1";
+        let snapshot = || state.settings.lock().unwrap().clone();
+        for on in [false, true] {
+            let before = snapshot();
+            // The page sends the saved values as preconditions. A draft or stale page
+            // cannot edit the server, drop its key, change the model or grant consent.
+            for (id, address, model) in [
+                ("custom", "https://new.example.org", "local"),
+                ("custom", "http://127.0.0.1:9/another", "local"),
+                ("custom", "incomplete", "local"),
+                ("custom", base, "other"),
+                ("ollama", "http://localhost:11434/v1", ""),
+            ] {
+                assert!(super::set_auto(&host, id, on, address, model).is_err());
+                assert_eq!(snapshot(), before);
+            }
+            super::set_auto(&host, "custom", on, base, "local").unwrap();
+            let mut expected = before;
+            expected.summary_auto.insert(
+                "custom".into(),
+                AutoChoice {
+                    host: "127.0.0.1".into(),
+                    on,
+                },
+            );
+            assert_eq!(snapshot(), expected);
+            assert_eq!(load_settings(&state.data_dir), expected);
+        }
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // spec: summary R25. Opt out before saving the very first server address.
+    #[test]
+    fn a_blank_server_can_stay_manual_through_the_first_save() {
+        use crate::summary_run::Host;
+        let _serial = crate::summary_auto::testing::serial();
+        let (host, _, root) =
+            crate::summary_auto::testing::app("first-server", "http://127.0.0.1:9", &[]);
+        let state = host.notes_state();
+        state
+            .settings
+            .lock()
+            .unwrap()
+            .summary_engines
+            .remove("custom");
+        let view = || {
+            super::engine_views(&state.settings.lock().unwrap())
+                .unwrap()
+                .into_iter()
+                .find(|v| v.id == "custom")
+                .unwrap()
         };
-        // Turned off while another address is typed: the address and the switch off land in one save, and no
-        // choice of that address turns it on.
-        super::set_auto(
-            &host,
-            "custom",
-            false,
-            Some(("http://127.0.0.1:11434/v1/", "other")),
-        )
-        .unwrap();
-        let off = AutoChoice {
-            host: "127.0.0.1".into(),
-            on: false,
-        };
-        assert_eq!(
-            custom(state),
-            (
-                "http://127.0.0.1:11434/v1".into(),
-                "other".into(),
-                Some(off)
-            )
-        );
-        assert_eq!(
-            load_settings(&state.data_dir),
-            state.settings.lock().unwrap().clone(),
-            "saved"
-        );
-        // Turned on with an address typed: on for that address.
-        super::set_auto(
-            &host,
-            "custom",
-            true,
-            Some(("http://127.0.0.1:8080/v1", "m")),
-        )
-        .unwrap();
-        let on = AutoChoice {
-            host: "127.0.0.1".into(),
-            on: true,
-        };
-        assert_eq!(
-            custom(state),
-            ("http://127.0.0.1:8080/v1".into(), "m".into(), Some(on))
-        );
-        // An address R7 refuses changes nothing.
-        let before = state.settings.lock().unwrap().clone();
-        assert!(
-            super::set_auto(
-                &host,
-                "custom",
-                false,
-                Some(("http://api.example.org/v1", "m"))
-            )
-            .is_err()
-        );
-        assert_eq!(*state.settings.lock().unwrap(), before);
+        assert!(view().auto_when_saved && !view().auto);
+        for on in [false, true, false] {
+            super::set_auto(&host, "custom", on, "", "").unwrap();
+            assert_eq!(view().auto_when_saved, on);
+            assert!(!view().auto && view().endpoint.is_none());
+        }
+        {
+            let mut settings = state.settings.lock().unwrap();
+            let (changed, _) =
+                edited(&settings, "custom", "http://localhost:11434/v1", "test").unwrap();
+            *settings = super::consented(changed, "custom");
+        }
+        assert!(!view().auto && view().endpoint.is_some());
+        assert!(super::set_auto(&host, "custom", true, "", "").is_err());
+        assert!(!view().auto);
         drop(host);
         let _ = std::fs::remove_dir_all(&root);
     }

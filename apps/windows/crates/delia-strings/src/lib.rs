@@ -3164,9 +3164,9 @@ pub mod s {
     }
 
     pub fn summary_settings_detail() -> String {
-        let en = "Delia sends a note's title, people, agenda, your notes and its transcript only to the engine you choose. Choosing it, or saving its address, also lets Delia send each call there by itself once the call is ready; the switch below turns that off.";
-        let ru = "Delia отправляет заголовок заметки, участников, повестку, ваши заметки и расшифровку только выбранному сервису. Когда вы выбираете его или сохраняете его адрес, Delia будет и сама отправлять туда каждый звонок, как только он готов; переключатель ниже это выключает.";
-        let es = "Delia envía el título de una nota, las personas, la agenda, tus notas y su transcripción solo al motor que elijas. Al elegirlo o guardar su dirección, Delia también le enviará cada llamada por sí sola en cuanto esté lista; el interruptor de abajo lo desactiva.";
+        let en = "Choosing an engine or saving its address lets Delia send it the title, people, agenda, notes and transcript of each new call automatically unless you turn this off below.";
+        let ru = "Выбрав сервис или сохранив адрес, вы разрешаете Delia автоматически отправлять туда заголовок, список участников, повестку, заметки и расшифровку каждого нового звонка, если не отключили эту функцию ниже.";
+        let es = "Al elegir un motor o guardar su dirección, permites que Delia le envíe automáticamente el título, los participantes, la agenda, tus notas y la transcripción de cada llamada nueva, salvo que desactives esta opción abajo.";
         pick(en, ru, es).to_string()
     }
 
@@ -3177,18 +3177,53 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn summary_auto_after_save() -> String {
+        let en = "Summarize new calls automatically after I save an address";
+        let ru = "Автоматически подводить итоги новых звонков после сохранения адреса";
+        let es = "Resumir automáticamente las nuevas llamadas cuando guarde una dirección";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_auto_choice() -> String {
+        let en = "Choosing an engine or saving its address allows automatic summaries and titles for new calls unless you turn this off for that engine below.";
+        let ru = "Выбирая сервис или сохраняя адрес, вы разрешаете автоматически составлять итоги и заголовки новых звонков, если не отключили эту функцию для сервиса ниже.";
+        let es = "Al elegir un motor o guardar su dirección, autorizas los resúmenes y títulos automáticos de nuevas llamadas salvo que desactives esta opción para ese motor abajo.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_auto_sends(a0: &str) -> String {
-        let en = "When a call is ready, Delia sends its title, people, agenda, your notes and transcript to {0} without a click, then its summary, to name it.";
-        let ru = "Когда звонок готов, Delia без нажатия отправляет его заголовок, участников, повестку, ваши заметки и расшифровку на {0}, а затем резюме, чтобы назвать заметку.";
-        let es = "Cuando una llamada está lista, Delia envía su título, las personas, la agenda, tus notas y la transcripción a {0} sin un clic, y luego su resumen, para ponerle título.";
+        let en = "When a new call is ready, Delia automatically sends its title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.";
+        let ru = "Когда новый звонок готов, Delia автоматически отправляет в {0} заголовок, список участников, повестку, ваши заметки и расшифровку, а если нужен заголовок, то и резюме.";
+        let es = "Cuando una nueva llamada está lista, Delia envía automáticamente a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.";
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn summary_auto_manual(a0: &str) -> String {
+        let en = "When you ask for a summary, Delia sends the title, people, agenda, your notes and transcript to {0}, then the summary if a title is needed.";
+        let ru = "Только по вашему запросу Delia передаёт в {0} заголовок, список участников, повестку, заметки и расшифровку, а если нужен заголовок, то и резюме.";
+        let es = "Solo cuando pides un resumen, Delia envía a {0} el título, los participantes, la agenda, tus notas y la transcripción, y después el resumen si hace falta un título.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn summary_auto_missing() -> String {
+        let en = "This server receives nothing until you save a valid address.";
+        let ru = "Этот сервер ничего не получит, пока вы не сохраните действующий адрес.";
+        let es = "Este servidor no recibirá nada hasta que guardes una dirección válida.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn summary_auto_unsaved(a0: &str, a1: &str) -> String {
-        let en = "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.";
-        let ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».";
-        let es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.";
+        let en = "Until you save {1}, the switch controls automatic summaries for {0}.";
+        let ru = "Пока вы не сохранили {1}, переключатель управляет автоматическими резюме для {0}.";
+        let es = "Hasta que guardes {1}, el interruptor controla los resúmenes automáticos de {0}.";
         fill(pick(en, ru, es), &[a0, a1])
+    }
+
+    pub fn summary_auto_draft(a0: &str) -> String {
+        let en = "Until you save this address, the switch applies to {0}.";
+        let ru = "Пока вы не сохранили этот адрес, переключатель относится к {0}.";
+        let es = "Hasta que guardes esta dirección, el interruptor se aplica a {0}.";
+        fill(pick(en, ru, es), &[a0])
     }
 
     pub fn summary_auto_paused(a0: &str) -> String {
@@ -3465,9 +3500,9 @@ pub mod s {
     }
 
     pub fn summary_check_sends() -> String {
-        let en = "The check sends one fixed line with none of your notes.";
-        let ru = "Для проверки отправится одна готовая строка без ваших заметок.";
-        let es = "La prueba envía una línea fija sin incluir tus notas.";
+        let en = "The check saves the address, AI choice and any new key, then sends one fixed line without your notes.";
+        let ru = "При проверке Delia сохраняет адрес, выбор ИИ и введённый ключ, а затем отправляет одну готовую строку без ваших заметок.";
+        let es = "La prueba guarda la dirección, la IA elegida y la clave nueva, si la hay, y después envía una línea fija sin tus notas.";
         pick(en, ru, es).to_string()
     }
 

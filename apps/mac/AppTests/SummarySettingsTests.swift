@@ -264,6 +264,72 @@ import Testing
         try await waitUntil { engines.answer == "OK" }
     }
 
+    // spec: summary R13 R25. A slow test must not delay turning off the saved server.
+    @Test(.timeLimit(.minutes(1))) func theAutomaticSwitchStaysAvailableDuringATest() async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+        let engine = FakeEngine { _ in (200, "OK") }, runtime = try summaryRuntime(dir, engine: engine)
+        await runtime.engines.choose("ollama")
+        let window = try await showSettings(runtime); defer { window.close() }
+        try await idle(runtime)
+        let target = "gpu.example.net"
+        #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://\(target)/v1"))
+        try await idle(runtime)
+        engine.hold()
+        defer { engine.release() }
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(S.summaryEngineOllama())))
+        try await waitUntil { engine.sent.count == 1 && shows(window, S.summaryAutoSendsMac(target)) }
+        try #require(autoSwitch(window)?.enabled == true)
+        #expect(pressAccessibilityElement(window, label: S.summaryAutoMac()))
+        try await waitUntil { runtime.appSettings.value.autoChoice("ollama")?.on == false }
+        #expect(!runtime.engines.auto(runtime.engines.chosen))
+        #expect(runtime.engines.answer == nil && runtime.engines.busy)
+        engine.release()
+        try await waitUntil { runtime.engines.answer == "OK" && !runtime.engines.busy }
+        #expect(!runtime.engines.auto(runtime.engines.chosen))
+    }
+
+    // spec: summary R13 R25. A rejected opt-out stays visible independently of the test result.
+    @Test(.timeLimit(.minutes(1))) func retryingAFailedSwitchDuringATestClearsOnlyTheSwitchFailure() async throws {
+        for retryFirst in [true, false] {
+            let dir = try launchedBefore(tempDir()); defer { try? FileManager.default.removeItem(at: dir.root) }
+            let failing = Shared(false)
+            let engine = FakeEngine { _ in (404, "Unknown AI") }
+            let runtime = try AppRuntime(dir: dir, reconcileModels: false, settingsWrite: { data, url in
+                if failing.value { throw CocoaError(.fileWriteNoPermission) }
+                try writeAtomic(data, to: url)
+            })
+            let service = runtime.engines
+            service.send = engine.send
+            #expect(await service.choose("ollama"))
+            let window = try await showSettings(runtime); defer { window.close() }
+            try await idle(runtime)
+            engine.hold(); defer { engine.release() }
+            let check = service.check("ollama", base: service.chosen.base, model: "local")
+            try await waitUntil { engine.sent.count == 1 }
+            failing.value = true
+            #expect(await !service.setAuto("ollama", on: false))
+            try await waitUntil { shows(window, S.captureChoiceNotSaved()) }
+            #expect(service.auto(service.chosen))
+            if !retryFirst {
+                engine.release(); await check.value
+                #expect(service.problem != nil)
+                try await waitUntil { shows(window, service.message) }
+                #expect(shows(window, S.captureChoiceNotSaved()))
+            }
+            failing.value = false
+            #expect(await service.setAuto("ollama", on: false))
+            #expect(!service.auto(service.chosen))
+            if retryFirst {
+                await Task.yield()
+                #expect(service.message.isEmpty)
+                engine.release(); await check.value
+            }
+            try await waitUntil { !shows(window, S.captureChoiceNotSaved()) }
+            #expect(service.problem != nil)
+            #expect(!service.message.isEmpty && shows(window, service.message))
+        }
+    }
+
     // spec: summary R12 R14: when the chosen engine's latest run failed on its address or AI, as a note's card says before its
     // Open Settings, Settings shows Advanced open around them; once a run with it works, Advanced starts closed again
     @Test(.timeLimit(.minutes(1))) func aRunThatFailedOnTheAddressOpensAdvancedInSettings() async throws {
@@ -448,10 +514,10 @@ import Testing
 }
 
 /// The automatic summary's switch on the page shown: whether it is on, and whether it can be changed.
-@MainActor private func autoSwitch(_ window: NSWindow) -> (on: Bool, enabled: Bool)? {
+@MainActor private func autoSwitch(_ window: NSWindow, label: String = S.summaryAutoMac()) -> (on: Bool, enabled: Bool)? {
     var state: (on: Bool, enabled: Bool)?
     _ = accessibilityNodes(window, stop: { node, object in
-        guard node.role == "AXCheckBox", node.label == S.summaryAutoMac() else { return false }
+        guard node.role == "AXCheckBox", node.label == label else { return false }
         state = (node.value == "1", object.value(forKey: "accessibilityEnabled") as? Bool ?? false); return true
     })
     return state
@@ -490,7 +556,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await waitUntil { shows(window, S.summaryAppleStays()) && button(window, S.summaryLocalRemove()) == nil }
     }
 
-    // spec: summary R25: the switch shows for every engine, on for Apple's model, off and disabled for a server with no address
+    // spec: summary R25: the switch shows for every engine, on for Apple's model, a preference for a server with no address
     @Test(.timeLimit(.minutes(1))) func theSwitchShowsForEveryEngineAndIsOnForApplesModel() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
         let runtime = try summaryRuntime(dir), window = try await showSettings(runtime); defer { window.close() }
@@ -498,7 +564,7 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         pick(runtime, "anthropic")
         try await waitUntil { runtime.engines.chosen.id == "anthropic" && autoSwitch(window).map { $0.on && $0.enabled } == true }
         pick(runtime, "custom")
-        try await waitUntil { runtime.engines.chosen.id == "custom" && autoSwitch(window).map { !$0.on && !$0.enabled } == true }
+        try await waitUntil { runtime.engines.chosen.id == "custom" && autoSwitch(window, label: S.summaryAutoAfterSave()).map { $0.on && $0.enabled } == true }
         try await idle(runtime)
         #expect(runtime.appSettings.value.autoChoice("custom") == nil)
     }
@@ -630,7 +696,16 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         try await waitUntil { runtime.engines.chosen.id == "custom" }
         try await idle(runtime)
         #expect(typeIntoField(window, label: S.summaryBaseUrlMac(), "https://gpu.example.net/v1"))
-        try await waitUntil { shows(window, S.summaryAutoUnsavedNoneMac()) && autoSwitch(window).map { !$0.on && !$0.enabled } == true }
+        let label = S.summaryAutoAfterSave()
+        try await waitUntil { shows(window, S.summaryAutoUnsavedNoneMac()) && autoSwitch(window, label: label)?.on == true }
+        #expect(!runtime.engines.auto(runtime.engines.chosen))
+        #expect(pressAccessibilityElement(window, label: label))
+        try await waitUntil { runtime.appSettings.value.autoChoice("custom")?.on == false }
+        #expect(runtime.engines.chosen.host == nil && field(window, S.summaryBaseUrlMac()) == "https://gpu.example.net/v1")
+        try await idle(runtime)
+        #expect(pressAccessibilityElement(window, label: S.summaryCheckNamedMac(engineName("custom"))))
+        try await waitUntil { runtime.engines.chosen.host == "gpu.example.net" && autoSwitch(window)?.on == false }
+        #expect(!runtime.engines.auto(runtime.engines.chosen))
     }
 
     // spec: summary R25: after a Test of a typed address, which saves it, Settings names that host and it gets calls by itself
@@ -699,7 +774,8 @@ private func legacy(_ dir: DataDir, _ engine: String, _ base: String) throws {
         let strings = try #require(catalog["strings"] as? [String: [String: Any]])
         let plain = try JSONDecoder().decode(PlainWords.self, from: Data(contentsOf: root.appending(path: "shared/config/plain-language.json")))
         for key in ["summary.auto-mac", "summary.auto.choice-mac", "summary.auto.sends-this-mac-mac", "summary.auto.sends-mac", "summary.auto.unsaved-mac",
-                    "summary.auto.unsaved-this-mac-mac", "summary.auto.unsaved-none-mac", "summary.auto.paused-mac"] {
+                    "summary.auto.unsaved-this-mac-mac", "summary.auto.unsaved-none-mac", "summary.auto.paused-mac", "summary.auto.after-save",
+                    "summary.settings.detail-named-mac", "summary.settings.detail-this-mac-mac", "summary.check.sends"] {
             let entry = try #require(strings[key], "\(key)")
             for language in ["en", "ru", "es"] {
                 let text = try #require(entry[language] as? String, "\(key) \(language)").replacingOccurrences(of: "{0}", with: "Claude")

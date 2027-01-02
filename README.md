@@ -78,6 +78,9 @@ Check the result and edit it before sharing. Local summary engines are the
 default. To use your own Claude or OpenAI key, open **Settings → Summaries**.
 Choosing a hosted engine can turn on automatic summaries for new calls.
 Check the destination and automatic summaries switch before recording.
+The switch uses the saved engine. For a new server, you can turn it off
+before the first save. Checking a connection saves the address, model
+and any new key, then sends a fixed message without call content.
 At the provider's own address you can pick a model from the list and save
 it. Open the address settings to type a different name. Provider API usage
 is billed separately from a chat subscription.

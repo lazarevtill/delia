@@ -17,6 +17,7 @@ export interface EngineView {
   modelOptions?: { base: string; choices: string[]; endpoint: string; other: string } | null;
   endpoint: string | null;
   auto: boolean;
+  autoWhenSaved: boolean;
   /** R29: the engine on this PC, which has no address, AI or key to change. */
   onThisPc: boolean;
 }
@@ -336,12 +337,28 @@ export function hostOf(endpoint: string | null): string | null {
   }
 }
 
-/** R25: the host a ready call goes to without a click, its saved address's, which the runs take, while the engine
- * writes by itself, else null; and the host of an address typed as `typed` and not saved yet, when it is another. */
-export function autoDestination(engine: EngineView, typed: string): { sends: string | null; unsaved: string | null } {
-  const sends = engine.auto ? hostOf(engine.endpoint) : null;
+/** R25: name the saved destination even when the switch is off. Editing the address never moves the switch. */
+export function autoDestination(engine: EngineView, typed: string): { saved: string | null; unsaved: string | null } {
+  const saved = hostOf(engine.endpoint);
   const shown = hostOf(typed.trim());
-  return { sends, unsaved: sends !== null && shown !== null && shown !== sends ? shown : null };
+  return { saved, unsaved: saved !== null && shown !== saved ? shown : null };
+}
+
+/** R25: no saved address can send anything until the first save. Never show a preference as active consent. */
+export function autoSwitchOn(engine: EngineView): boolean {
+  return engine.endpoint === null ? engine.autoWhenSaved : engine.auto;
+}
+
+/** A successful save is authoritative even if the following refresh fails. An intervening edit takes precedence. */
+export function applyAutoChoice(now: EngineView | undefined, saved: EngineView, on: boolean): void {
+  if (!now || now.id !== saved.id || now.baseUrl !== saved.baseUrl || now.model !== saved.model) return;
+  now.autoWhenSaved = on;
+  now.auto = now.endpoint !== null && on;
+}
+
+/** R25: the saved fields are preconditions checked under the settings lock. Drafts stay on the page. */
+export function autoChoice(engine: EngineView, on: boolean) {
+  return { id: engine.id, on, expectedBaseUrl: engine.baseUrl, expectedModel: engine.model };
 }
 
 /** R16, R26: whether a read of the engines, `after`, keeps the address and model typed on the page: only when the

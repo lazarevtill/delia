@@ -109,13 +109,16 @@ struct SummariesSection: View {
                         .accessibilityIdentifier("external.check-detail")
                 }
             }
-            // R25: the saved engine's switch, under Test and its answer, saved alone; off and disabled for a server with no usable saved address.
-            Toggle(S.summaryAutoMac(), isOn: Binding(get: { engines.auto(engines.chosen) }, set: { on in
-                let id = engines.chosen.id
-                runtime.settingsWork.run { _ = await engines.setAuto(id, on: on) }
+            // With no valid saved address the label describes a preference for the first save.
+            let switchTitle = chosen.onDevice || chosen.host != nil ? S.summaryAutoMac() : S.summaryAutoAfterSave()
+            Toggle(switchTitle, isOn: Binding(get: { engines.switchOn(chosen) }, set: { on in
+                runtime.settingsWork.run { _ = await engines.setAuto(chosen.id, on: on, shown: chosen) }
             }))
-            .disabled(engines.busy || !(chosen.onDevice || chosen.host != nil))
-            .accessibilityLabel(S.summaryAutoMac())
+            .disabled(engines.saving)
+            .accessibilityLabel(switchTitle)
+            if engines.switchFailed {
+                Text(S.captureChoiceNotSaved()).fixedSize(horizontal: false, vertical: true)
+            }
             // R26: why automatic runs are paused, and that they go on once it is fixed.
             if let paused = runtime.auto.paused {
                 Text(paused.problem.words(paused.writer.engine, onThisMac: paused.writer.onThisMac).text)
@@ -177,7 +180,9 @@ struct SummariesSection: View {
         let typed = whiteSpaceTrimmed(drafts.keys[engine.id] ?? "")
         Group {
             // R25: what goes by itself, and to whom, or only on a click, both from the saved engine, never from what is typed.
-            if engines.auto(engine) {
+            if engine.host == nil {
+                Text(S.summaryAutoUnsavedNoneMac()).fixedSize(horizontal: false, vertical: true)
+            } else if engines.auto(engine) {
                 Text(engine.onThisMac ? S.summaryAutoSendsThisMacMac() : S.summaryAutoSendsMac(engines.autoTarget(engine.id)))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -255,7 +260,7 @@ struct SummariesSection: View {
         default: false
         }
         guard whiteSpaceTrimmed(base) != engine.base, !sameHost else { return nil }
-        guard let host = engine.host else { return S.summaryAutoUnsavedNoneMac() }
+        guard let host = engine.host else { return nil }
         return engine.onThisMac ? S.summaryAutoUnsavedThisMacMac() : S.summaryAutoUnsavedMac(host)
     }
     /// The address and AI the page shows for `engine`: as typed for it, else as saved.
