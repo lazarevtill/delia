@@ -22,6 +22,8 @@ On the Mac, `Voice.swift` holds the same pure math (R1 to R6), with the vectors 
   - otherwise, to the solid voice whose turn is nearest to the fragment's midpoint
 
   Turn times never change.
+
+  On the Mac the single-turn threshold adjusts to the speech in each part. Multiply the sum of turn lengths by `fragmentLongestShare` and clamp the result between `fragmentLongestSeconds` and `fragmentLongestLimitSeconds`. Overlapping voices each contribute their own time. Pauses contribute nothing. The Mac sets the minimum share for the total-duration test to zero. A participant with many short turns can reach the total even in a long meeting.
 - **R3** A voice's centroid is the mean of its turns' prints, weighted by turn length and scaled to unit length unless the resulting vector is zero. A voice with no printed turn has no centroid.
 - **R4** A speaker's stored print is its centroid in `q15`: each component × 32767, rounded half away from zero and clamped to −32767…32767, saved with the embedding model's sha256. Me never gets one; a room recording has no Me, so each of its persons can, the user included.
 - **R5** Single turns are never compared with each other. Matching is always against a centroid.
@@ -47,6 +49,8 @@ On the Mac, `Voice.swift` holds the same pure math (R1 to R6), with the vectors 
 | `fragmentShare` | 0.1 | Minimum share for the total-duration branch of R2; the duration threshold must also be met. |
 | `linkSimilarity` | 0.5 | How alike, as a cosine, two voices of different parts must be to be one person (R6). |
 | `mergeSimilarity` | 0.85 | How alike, as a cosine, two persons' centroids must be to be one person (R10). Measured on the AMI meetings EN2004a and EN2005a, four people each, whose people stay apart from 0.8 up, and two merge at 0.75; and on three real Windows calls, where it leaves one remote person 93 % of a 2 h 53 min call's sound instead of 60 %. |
+
+On the Mac, `shared/config/transcription-mac.json` sets the single-turn threshold to 1.25% of speech, with a minimum of 3 s and a maximum of 5 s. With 360 s of speech a voice qualifies with one turn of at least 4.5 s or with 12 s of speech across its turns. The Mac uses 0.78 for `mergeSimilarity`. A print made with a different pipeline fingerprint is never compared with a current print.
 
 The diarizer's own settings are in [Speech to text](speech.md); when a call is diarized is [Recording and transcription](recording.md) R33.
 

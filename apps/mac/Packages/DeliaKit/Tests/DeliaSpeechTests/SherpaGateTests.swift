@@ -137,7 +137,7 @@ func gateMeetings(mode: String?, dir: String?, partSamples: Int) throws -> [(wav
 }
 
 /// `shared/config/transcription-mac.json`.
-private func transcriptionConfig() throws -> [String: Any] {
+func transcriptionConfig() throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json"))) as? [String: Any])
 }
 
@@ -148,10 +148,12 @@ enum GateConfigError: Error { case invalid }
 /// positive whole number an `Int` holds (4.0 is 4); never a boolean, a string or a fraction, which the decoder refuses.
 struct DiarizerGates: Decodable, Equatable {
     let twoVoicesCorrect, meetingCorrect, crossPartsCorrect: Double, meetingPeople: Int
+    let minSoloSeconds, fullSoloSeconds, maxFalseShare: Double
     static func read(_ json: Data) throws -> DiarizerGates {
         struct File: Decodable { let diarizerGates: DiarizerGates }
         let g = try JSONDecoder().decode(File.self, from: json).diarizerGates
-        guard [g.twoVoicesCorrect, g.meetingCorrect, g.crossPartsCorrect].allSatisfy({ (0...1).contains($0) }), g.meetingPeople > 0 else {
+        guard [g.twoVoicesCorrect, g.meetingCorrect, g.crossPartsCorrect, g.maxFalseShare].allSatisfy({ (0...1).contains($0) }),
+              g.meetingPeople > 0, g.minSoloSeconds > 0, g.fullSoloSeconds >= g.minSoloSeconds else {
             throw GateConfigError.invalid
         }
         return g
@@ -165,13 +167,15 @@ private func gates() throws -> DiarizerGates {
 // test_malformed_diarizer_gates_are_refused, the same cases): shares in 0...1, the people a positive whole number
 @Test func theDiarizerGatesMustBeSharesAndAWholePositivePeopleCount() throws {
     func read(_ raw: [String: String] = [:]) throws -> DiarizerGates {
-        let gates = ["twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85"].merging(raw) { $1 }
+        let gates = ["twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85",
+                     "minSoloSeconds": "1.5", "fullSoloSeconds": "12", "maxFalseShare": "0.2"].merging(raw) { $1 }
         return try DiarizerGates.read(Data(("{\"diarizerGates\": {" + gates.map { "\"\($0)\": \($1)" }.joined(separator: ", ") + "}}").utf8))
     }
     #expect(try gates() == read(), "the shared configuration holds these gates")
     let edges = try read(["meetingPeople": "4.0", "twoVoicesCorrect": "0", "crossPartsCorrect": "1"])
     #expect(edges.meetingPeople == 4 && edges.twoVoicesCorrect == 0 && edges.crossPartsCorrect == 1)
-    let malformed = [("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", "\"0.9\""),
+    let malformed = [("minSoloSeconds", "0"), ("fullSoloSeconds", "1"), ("maxFalseShare", "1.01"),
+                     ("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", "\"0.9\""),
                      ("meetingCorrect", "1e999"), ("crossPartsCorrect", "null"), ("meetingPeople", "4.5"), ("meetingPeople", "0"),
                      ("meetingPeople", "-4"), ("meetingPeople", "true"), ("meetingPeople", "\"4\""), ("meetingPeople", "9223372036854775808")]
     for (key, value) in malformed { #expect(throws: (any Error).self, "\(key): \(value)") { try read([key: value]) } }
@@ -179,13 +183,8 @@ private func gates() throws -> DiarizerGates {
 
 /// The configured engine, its `diarization` object changed by `changes`.
 private func gateEngine(_ changes: [String: Any] = [:]) throws -> SherpaDiarizationEngine {
-    let config = try transcriptionConfig()
-    let values = try #require(config["diarization"] as? [String: Any]).merging(changes) { $1 }
-    let parameters = try JSONDecoder().decode(DiarizationParameters.self, from: JSONSerialization.data(withJSONObject: values))
     let dir = try #require(environment["DELIA_MODELS_DIR"], "DELIA_MODELS_DIR names the models folder")
-    return SherpaDiarizationEngine(
-        modelsDir: URL(filePath: dir, directoryHint: .isDirectory), manifest: try modelManifest(), set: try #require(config["diarizerSet"] as? String),
-        parameters: parameters, threads: try #require(config["threads"] as? Int), clusterDistance: try #require(config["clusterDistance"] as? Double))
+    return try configuredSherpaEngine(URL(filePath: dir, directoryHint: .isDirectory), changes: changes)
 }
 
 private func diarized(_ engine: SherpaDiarizationEngine, _ audio: [Float]) async throws -> [VoiceTurn] {
@@ -194,63 +193,190 @@ private func diarized(_ engine: SherpaDiarizationEngine, _ audio: [Float]) async
 
 /// How `turns` name the people of `truth` on the 10 ms grid: every point k × 10 ms with `start <= t < end`.
 struct GateScore: Encodable {
+    struct Coverage: Codable {
+        let singleSeconds: Double, detectedSeconds: Double, rightSeconds: Double
+
+        /// The score is on a 10 ms grid. Compare counts so 1.20 s out of 1.50 s passes at exactly 80%.
+        func passes(_ gate: DiarizerGates) -> Bool {
+            if singleSeconds < gate.minSoloSeconds { return true }
+            let single = (singleSeconds * 100).rounded()
+            let detected = (detectedSeconds * 100).rounded(), right = (rightSeconds * 100).rounded()
+            return right > 0 && detected / single >= gate.meetingCorrect
+                && (singleSeconds < gate.fullSoloSeconds || right / single >= gate.meetingCorrect)
+        }
+    }
     var people = 0, persons = 0, mixed = 0
     /// Seconds where exactly one person speaks, and of them on the right person under the best one-to-one mapping.
     var singleSeconds = 0.0, rightSeconds = 0.0, correct = 0.0
+    var speakerCoverage: [Coverage] = []
     /// Speech with no turn; a turn with no speech.
     var missedSeconds = 0.0, falseSeconds = 0.0
     /// Overlapped speech, the part of it where two turns or more are found, and two turns or more over no overlap.
     var overlapSeconds = 0.0, overlapFoundSeconds = 0.0, falseOverlapSeconds = 0.0
+
+    /// Crediting the assigned voice during detected overlap cannot excuse leaving every label on.
+    func hasExpectedCount(name: String, gate: DiarizerGates) -> Bool {
+        if name == "two-voices" { return people == 2 && persons == 2 }
+        return people >= gate.meetingPeople && (people...people + 1).contains(persons)
+    }
+
+    func withinFalseSpeechLimits(_ gate: DiarizerGates) -> Bool {
+        let single = (100 * singleSeconds).rounded()
+        let worst = (100 * max(falseOverlapSeconds, falseSeconds)).rounded()
+        return single > 0 && worst / single <= gate.maxFalseShare
+    }
 }
 
-private func score(_ truth: [Truth], _ turns: [VoiceTurn]) -> GateScore {
+private func score(_ truth: [Truth], _ turns: [VoiceTurn], gate: DiarizerGates) -> GateScore {
     let people = Set(truth.map(\.speaker)).sorted(), persons = Set(turns.map(\.speaker)).sorted()
     func grid(_ t: Double) -> Int { Int((t * 100 - 1e-9).rounded(.up)) }
     let end = max(grid(truth.map(\.end).max() ?? 0), grid(turns.map(\.end).max() ?? 0))
     var now = [Set<Int>](repeating: [], count: end), found = now
-    for t in truth { for k in max(0, grid(t.start))..<max(0, grid(t.end)) { now[k].insert(people.firstIndex(of: t.speaker)!) } }
-    for t in turns { for k in max(0, grid(t.start))..<max(0, grid(t.end)) { found[k].insert(persons.firstIndex(of: t.speaker)!) } }
+    for t in truth {
+        let speaker = people.firstIndex(of: t.speaker)!
+        for k in max(0, grid(t.start))..<max(0, grid(t.end)) { now[k].insert(speaker) }
+    }
+    for t in turns {
+        let speaker = persons.firstIndex(of: t.speaker)!
+        for k in max(0, grid(t.start))..<max(0, grid(t.end)) { found[k].insert(speaker) }
+    }
     var both = [[Int]](repeating: [Int](repeating: 0, count: persons.count), count: people.count)
     var s = GateScore(people: people.count, persons: persons.count)
-    var single = 0, missed = 0, falseSpeech = 0, overlap = 0, overlapFound = 0, falseOverlap = 0
+    var alone = [Int](repeating: 0, count: people.count), detected = alone
+    var missed = 0, falseSpeech = 0, overlap = 0, overlapFound = 0, falseOverlap = 0
     for k in 0..<end {
-        if now[k].count == 1 { single += 1; for p in found[k] { both[now[k].first!][p] += 1 } }
+        if now[k].count == 1, let i = now[k].first {
+            alone[i] += 1
+            if !found[k].isEmpty { detected[i] += 1 }
+            for p in found[k] { both[i][p] += 1 }
+        }
         if !now[k].isEmpty && found[k].isEmpty { missed += 1 }
         if now[k].isEmpty && !found[k].isEmpty { falseSpeech += 1 }
         if now[k].count > 1 { overlap += 1; if found[k].count > 1 { overlapFound += 1 } } else if found[k].count > 1 { falseOverlap += 1 }
     }
     // Best one-to-one mapping: persons in turn, each to an unused person of the truth or to none.
-    var best: [Int: Int] = [0: 0]
+    // At equal totals keep as many qualifying voices as possible. Reference names can only break a
+    // remaining tie between assignments with the same verdict.
+    func coverage(_ i: Int, right: Int) -> GateScore.Coverage {
+        .init(singleSeconds: Double(alone[i]) / 100, detectedSeconds: Double(detected[i]) / 100,
+              rightSeconds: Double(right) / 100)
+    }
+    struct Match: Comparable {
+        var right: Int, passing: Int, bySpeaker: [Int]
+        static func < (lhs: Match, rhs: Match) -> Bool {
+            if lhs.right != rhs.right { return lhs.right < rhs.right }
+            if lhs.passing != rhs.passing { return lhs.passing < rhs.passing }
+            return lhs.bySpeaker.lexicographicallyPrecedes(rhs.bySpeaker)
+        }
+    }
+    let empty = Match(right: 0, passing: 0, bySpeaker: [Int](repeating: 0, count: people.count))
+    var best = [0: empty]
     for p in persons.indices {
         var next = best
-        for (mask, value) in best { for i in people.indices where mask & 1 << i == 0 { next[mask | 1 << i] = max(next[mask | 1 << i] ?? 0, value + both[i][p]) } }
+        for (mask, value) in best {
+            for i in people.indices where mask & 1 << i == 0 && both[i][p] > 0 {
+                var candidate = value
+                candidate.right += both[i][p]
+                candidate.bySpeaker[i] = both[i][p]
+                let row = coverage(i, right: both[i][p])
+                if row.singleSeconds >= gate.minSoloSeconds && row.passes(gate) { candidate.passing += 1 }
+                let used = mask | 1 << i
+                next[used] = max(next[used] ?? empty, candidate)
+            }
+        }
         best = next
     }
     s.mixed = persons.indices.filter { p in
         let total = people.indices.reduce(0) { $0 + both[$1][p] }
         return total > 100 && people.indices.filter { 5 * both[$0][p] >= total }.count > 1
     }.count
-    s.singleSeconds = Double(single) / 100; s.rightSeconds = Double(best.values.max() ?? 0) / 100
-    s.correct = single == 0 ? 0 : Double(best.values.max() ?? 0) / Double(single)
+    let single = alone.reduce(0, +), match = best.values.max() ?? empty
+    s.singleSeconds = Double(single) / 100; s.rightSeconds = Double(match.right) / 100
+    s.correct = single == 0 ? 0 : Double(match.right) / Double(single)
+    s.speakerCoverage = people.indices.sorted { alone[$0] < alone[$1] }.map { i in
+        coverage(i, right: match.bySpeaker[i])
+    }
     s.missedSeconds = Double(missed) / 100; s.falseSeconds = Double(falseSpeech) / 100
     s.overlapSeconds = Double(overlap) / 100; s.overlapFoundSeconds = Double(overlapFound) / 100; s.falseOverlapSeconds = Double(falseOverlap) / 100
     return s
 }
 
+// spec: recording R33
+@Test func speakersAreCheckedIndividuallyOnTheSameGridAsTheEvidenceTool() throws {
+    let url = checkout.appending(path: "shared/fixtures/mac-speakers/coverage.json")
+    let json = try Data(contentsOf: url)
+    struct Verdict: Decodable { let passes: Bool }
+    let rows = try JSONDecoder().decode([GateScore.Coverage].self, from: json)
+    let expected = try JSONDecoder().decode([Verdict].self, from: json)
+    let gate = try gates()
+    #expect(!rows.isEmpty)
+    #expect(rows.map { $0.passes(gate) } == expected.map(\.passes))
+}
+
+/// High overall attribution and the right count can hide a completely missed speaker when a louder one is split.
+/// The probe reports speech found under any label separately from correct one-to-one attribution.
+// spec: recording R33
+@Test func theMeetingProbeReportsEachSpeakersSoloTimeEvenWhenAQuietVoiceIsLost() throws {
+    let truth = [Truth(speaker: "A", startMs: 0, endMs: 10000), Truth(speaker: "B", startMs: 10000, endMs: 10100)]
+    let turns = [VoiceTurn(speaker: "X", start: 0, end: 10), VoiceTurn(speaker: "Y", start: 0, end: 0.2)]
+    let s = score(truth, turns, gate: try gates())
+    #expect(s.correct > 0.99 && s.people == s.persons)
+    let report = try #require(try encoded(s) as? [String: Any])
+    let coverage = try #require(report["speakerCoverage"] as? [[String: Double]])
+    #expect(coverage == [
+        ["singleSeconds": 0.1, "detectedSeconds": 0, "rightSeconds": 0],
+        ["singleSeconds": 10, "detectedSeconds": 10, "rightSeconds": 10],
+    ])
+}
+
 // The scorer the gates rest on, on a hand-counted case: always runs.
 // spec: recording R33
-@Test func theGateScoreCountsTheTenMillisecondGrid() {
+@Test func theGateScoreCountsTheTenMillisecondGrid() throws {
     let truth = [Truth(speaker: "A", startMs: 0, endMs: 1000), Truth(speaker: "B", startMs: 1000, endMs: 2000),
                  Truth(speaker: "A", startMs: 1500, endMs: 2000), Truth(speaker: "A", startMs: 3000, endMs: 3200)]
     let turns = [VoiceTurn(speaker: "X", start: 0, end: 1.2), VoiceTurn(speaker: "Y", start: 1, end: 2), VoiceTurn(speaker: "X", start: 2.5, end: 3)]
-    let s = score(truth, turns)
+    let s = score(truth, turns, gate: try gates())
     #expect(s.people == 2 && s.persons == 2 && s.mixed == 0)
     let counted: [Double] = [s.singleSeconds, s.rightSeconds, s.missedSeconds, s.falseSeconds, s.overlapSeconds, s.overlapFoundSeconds, s.falseOverlapSeconds]
     #expect(counted == [1.7, 1.5, 0.2, 0.5, 0.5, 0, 0.2])
     #expect(abs(s.correct - 150.0 / 170) < 1e-12)
     // One person over both people: one is right, and the person is mixed.
-    let one = score(truth, [VoiceTurn(speaker: "X", start: 0, end: 3.2)])
+    let one = score(truth, [VoiceTurn(speaker: "X", start: 0, end: 3.2)], gate: try gates())
     #expect(one.persons == 1 && one.mixed == 1 && one.rightSeconds == 1.2 && one.missedSeconds == 0)
+    #expect(one.speakerCoverage.map(\.detectedSeconds) == [0.5, 1.2])
+    #expect(one.speakerCoverage.map(\.rightSeconds) == [0, 1.2])
+    let tie = score(Array(truth.prefix(2)), [VoiceTurn(speaker: "X", start: 0, end: 2)], gate: try gates())
+    #expect(tie.speakerCoverage.map(\.rightSeconds) == [1, 0])
+}
+
+// spec: recording R33. Two voices reported everywhere would get every single-speaker frame right.
+@Test func spuriousSpeechAndFalseOverlapAreLimitedEvenWithPerfectAttribution() throws {
+    let gate = try gates()
+    let truth = [Truth(speaker: "A", startMs: 0, endMs: 11000), Truth(speaker: "B", startMs: 10000, endMs: 21000)]
+    let x = VoiceTurn(speaker: "X", start: 0, end: 21), y = VoiceTurn(speaker: "Y", start: 0, end: 21)
+    let all = score(truth, [x, y], gate: gate)
+    #expect(all.correct == 1 && all.falseOverlapSeconds == 20 && !all.withinFalseSpeechLimits(gate))
+    var edge = score(truth, [VoiceTurn(speaker: "X", start: 0, end: 15), VoiceTurn(speaker: "Y", start: 10, end: 25)], gate: gate)
+    #expect(edge.falseOverlapSeconds == 4 && edge.falseSeconds == 4 && edge.withinFalseSpeechLimits(gate))
+    edge.falseOverlapSeconds = 4.01
+    #expect(!edge.withinFalseSpeechLimits(gate))
+    edge.falseOverlapSeconds = 0
+    edge.falseSeconds = 4.01
+    #expect(!edge.withinFalseSpeechLimits(gate))
+}
+
+// spec: recording R33. A tied total cannot pass for one spelling of the reference names and fail for another.
+@Test func anEqualScorePrefersTheAssignmentThatKeepsTheQuieterSpeaker() throws {
+    let gate = try gates()
+    for a in ["A", "Z"] {
+        let truth = [Truth(speaker: a, startMs: 0, endMs: 10000), Truth(speaker: "B", startMs: 10000, endMs: 15000),
+                     Truth(speaker: "M", startMs: 15000, endMs: 115000)]
+        let turns = [VoiceTurn(speaker: "X", start: 0, end: 15), VoiceTurn(speaker: "Y", start: 5, end: 10),
+                     VoiceTurn(speaker: "Z", start: 15, end: 115)]
+        let s = score(truth, turns, gate: gate)
+        #expect(s.rightSeconds == 110)
+        #expect(s.speakerCoverage.allSatisfy { $0.passes(gate) })
+    }
 }
 
 /// How the joined persons of the composite stand for its readers: each person stands for the reader it overlaps most;
@@ -267,15 +393,48 @@ func linkVerdict(_ turns: [VoiceTurn], spans: [(speaker: String, start: Double, 
         spans.filter { $0.speaker == reader }.reduce(0) { $0 + max(0, min(t.end, $1.end) - max(t.start, $1.start)) }
     }
     var v = LinkVerdict()
-    for person in Set(turns.map(\.speaker)) {
-        let mine = turns.filter { $0.speaker == person }
-        v.majority[person] = ["6930", "1320", "ru"].max { a, b in mine.reduce(0) { $0 + overlap($1, a) } < mine.reduce(0) { $0 + overlap($1, b) } }
-    }
     v.english = spans.filter { $0.speaker != "ru" }.reduce(0) { $0 + $1.end - $1.start }
-    v.right = turns.filter { v.majority[$0.speaker] != "ru" }.reduce(0) { $0 + overlap($1, v.majority[$1.speaker]!) }
-    v.russian = turns.filter { v.majority[$0.speaker] != "ru" }.reduce(0) { $0 + overlap($1, "ru") }
+    for (person, mine) in Dictionary(grouping: turns, by: \.speaker).sorted(by: { $0.key < $1.key }) {
+        // A label reused across overlapping turns covers their union, including in the majority vote.
+        var spansForPerson: [VoiceTurn] = []
+        for turn in mine.sorted(by: { $0.start < $1.start }) {
+            if let i = spansForPerson.indices.last, spansForPerson[i].end >= turn.start {
+                spansForPerson[i].end = max(spansForPerson[i].end, turn.end)
+            } else { spansForPerson.append(turn) }
+        }
+        let coverage = ["6930", "1320", "ru"].map { reader in
+            (reader, spansForPerson.reduce(0) { $0 + overlap($1, reader) })
+        }
+        guard let (reader, seconds) = coverage.max(by: { $0.1 < $1.1 }) else { continue }
+        v.majority[person] = reader
+        if reader != "ru" {
+            v.right += seconds
+            v.russian += spansForPerson.reduce(0) { $0 + overlap($1, "ru") }
+        }
+    }
     v.readers = ["6930", "1320"].map { r in v.majority.values.filter { $0 == r }.count }
     return v
+}
+
+// spec: recording R33 voice-prints R2. A broken reference cannot qualify the two-voice check.
+@Test func theGateScoreRequiresExactlyTwoReferenceReaders() throws {
+    let gate = try gates()
+    for count in 1...3 {
+        var s = GateScore()
+        s.people = count; s.persons = count
+        #expect(s.hasExpectedCount(name: "two-voices", gate: gate) == (count == 2))
+    }
+}
+
+// spec: voice-prints R2 R6. Joining labels can leave two overlapping turns for the same person.
+@Test func theGateScoreCountsOverlappingTurnsOfOneReaderOnce() throws {
+    let spans = [(speaker: "6930", start: 0.0, end: 10.0), ("1320", 10, 20), ("ru", 20, 30)]
+    let turns = [VoiceTurn(speaker: "R", start: 1, end: 6), VoiceTurn(speaker: "S", start: 10, end: 20),
+                 VoiceTurn(speaker: "R", start: 0, end: 5)]
+    let verdict = linkVerdict(turns, spans: spans)
+    #expect(verdict.right == 16 && verdict.english == 20)
+    let required = try gates().crossPartsCorrect
+    #expect(!verdict.passes(required))
 }
 
 // spec: voice-prints R6
@@ -305,6 +464,41 @@ private func encoded(_ score: GateScore) throws -> Any {
     try JSONSerialization.jsonObject(with: JSONEncoder().encode(score))
 }
 
+private func gateRecordings() throws -> [(wav: URL, truth: URL)] {
+    let partSeconds = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["partSeconds"] as? Double)
+    let mode = environment["DELIA_GATE_MODE"]
+    let meetings = try gateMeetings(mode: mode, dir: environment["DELIA_REAL_CALLS_DIR"], partSamples: samples(partSeconds))
+    if meetings.isEmpty { print("The held-out and boundary meetings are skipped: DELIA_GATE_MODE is not set; only the fixtures run.") }
+    return ["two-voices", "ami-es2004a"].map { (wav: speech.appending(path: $0 + ".wav"), truth: speech.appending(path: $0 + ".json")) } + meetings
+}
+
+private func checkScore(_ s: GateScore, name: String, gate: DiarizerGates) {
+    #expect(s.withinFalseSpeechLimits(gate), "\(name): \(s.falseSeconds) s false speech, \(s.falseOverlapSeconds) s false overlap")
+    for person in s.speakerCoverage {
+        print(String(format: "%@ solo %.2f s, detected %.2f s, right %.2f s", name,
+                     person.singleSeconds, person.detectedSeconds, person.rightSeconds))
+        #expect(person.passes(gate), "\(name): \(person)")
+    }
+    #expect(s.hasExpectedCount(name: name, gate: gate), "\(name): \(s.persons) persons for \(s.people) people")
+    #expect(s.correct >= (name == "two-voices" ? gate.twoVoicesCorrect : gate.meetingCorrect), "\(name): \(s.correct) right")
+}
+
+private func linkRecording() throws -> ([Float], [(speaker: String, start: Double, end: Double)]) {
+    let two = try truth(speech.appending(path: "two-voices.json"))
+    var audio: [Float] = [], spans: [(speaker: String, start: Double, end: Double)] = []
+    for piece in ["two-voices", "fleurs-ru", "librispeech-6930-75918", "two-voices"] {
+        let start = seconds(audio.count)
+        audio += try readWav(speech.appending(path: piece + ".wav"))
+        switch piece {
+        case "two-voices": spans += two.map { ($0.speaker, start + $0.start, start + $0.end) }
+        case "fleurs-ru": spans.append(("ru", start, seconds(audio.count)))
+        default: spans.append(("6930", start, seconds(audio.count)))
+        }
+        audio += [Float](repeating: 0, count: sampleRate)
+    }
+    return (audio, spans)
+}
+
 @Suite(.serialized, .enabled(if: environment["DELIA_HW_TESTS"] == "1", "loads the sherpa diarizer and diarizes the gate recordings; DELIA_HW_TESTS=1"))
 struct SherpaGateTests {
     /// Two voices: exactly two persons and `twoVoicesCorrect` right. A meeting of at least `meetingPeople` people, the
@@ -313,29 +507,22 @@ struct SherpaGateTests {
     /// diarizes it (merged); the gates hold for the merged.
     // spec: recording R33 voice-prints R2 R6
     @Test func sherpaDiarizerKeepsThePeopleOfMeetingsApart() async throws {
-        let partSeconds = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["partSeconds"] as? Double)
-        let gate = try gates()
-        let mode = environment["DELIA_GATE_MODE"]
-        let meetings = try gateMeetings(mode: mode, dir: environment["DELIA_REAL_CALLS_DIR"], partSamples: samples(partSeconds))
-        if meetings.isEmpty { print("The held-out and boundary meetings are skipped: DELIA_GATE_MODE is not set; only the fixtures run.") }
-        let recordings = ["two-voices", "ami-es2004a"].map { (wav: speech.appending(path: $0 + ".wav"), truth: speech.appending(path: $0 + ".json")) } + meetings
-        let merged = try gateEngine(), raw = try gateEngine(["fragmentLongestSeconds": 0])
+        let mode = environment["DELIA_GATE_MODE"], gate = try gates()
+        let recordings = try gateRecordings()
+        let merged = try gateEngine(), raw = try gateEngine(["fragmentLongestSeconds": 0, "fragmentLongestShare": 0])
         try await merged.prepare()
         var results: [String: Any] = [:]
         for (wav, json) in recordings {
             let name = wav.deletingPathExtension().lastPathComponent, audio = try readWav(wav), reference = try truth(json)
             var stages: [String: Any] = [:]
             for (stage, engine) in [("raw", raw), ("merged", merged)] {
-                let turns = try await diarized(engine, audio), s = score(reference, turns)
+                let turns = try await diarized(engine, audio), s = score(reference, turns, gate: gate)
                 print(String(format: "%@ %@: %d persons for %d people, %.3f %% of %.2f s right, %d mixed, missed %.2f s, false %.2f s, overlap %.2f of %.2f s, false overlap %.2f s, %d turns, %d prints",
                     name, stage, s.persons, s.people, s.correct * 100, s.singleSeconds, s.mixed, s.missedSeconds, s.falseSeconds, s.overlapFoundSeconds, s.overlapSeconds,
                     s.falseOverlapSeconds, turns.count, turns.filter { $0.print != nil }.count))
                 stages[stage] = ["score": try encoded(s), "turns": rows(turns)]
                 if stage == "merged" {
-                    let people = name == "two-voices" ? s.people...s.people : s.people...s.people + 1
-                    #expect(people.contains(s.persons), "\(name): \(s.persons) persons for \(s.people) people")
-                    if name != "two-voices" { #expect(s.people >= gate.meetingPeople, "\(name): \(s.people) people") }
-                    #expect(s.correct >= (name == "two-voices" ? gate.twoVoicesCorrect : gate.meetingCorrect), "\(name): \(s.correct) right")
+                    checkScore(s, name: name, gate: gate)
                 }
             }
             results[name] = ["seconds": seconds(audio.count), "stages": stages]
@@ -350,18 +537,7 @@ struct SherpaGateTests {
     /// the right person, and no English person holds any of the Russian speech (`linkVerdict`).
     // spec: voice-prints R6 recording R33
     @Test func sherpaDiarizerJoinsTheSameVoiceAcrossParts() async throws {
-        let two = try truth(speech.appending(path: "two-voices.json"))
-        var audio: [Float] = [], spans: [(speaker: String, start: Double, end: Double)] = []
-        for piece in ["two-voices", "fleurs-ru", "librispeech-6930-75918", "two-voices"] {
-            let start = seconds(audio.count)
-            audio += try readWav(speech.appending(path: piece + ".wav"))
-            switch piece {
-            case "two-voices": spans += two.map { ($0.speaker, start + $0.start, start + $0.end) }
-            case "fleurs-ru": spans.append(("ru", start, seconds(audio.count)))
-            default: spans.append(("6930", start, seconds(audio.count)))
-            }
-            audio += [Float](repeating: 0, count: sampleRate)
-        }
+        let (audio, spans) = try linkRecording()
         let configured = try #require((try transcriptionConfig()["diarization"] as? [String: Any])?["linkSimilarity"] as? Double)
         let correct = try gates().crossPartsCorrect
         var results: [String: Any] = [:]

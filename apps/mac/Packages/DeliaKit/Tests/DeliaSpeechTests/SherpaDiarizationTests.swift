@@ -11,23 +11,61 @@ private let diarizerSet = "diarizer-pyannote3-campplus"
 
 /// The `diarization` object of `shared/config/transcription-mac.json`, with `changes` applied.
 private func diarizationParameters(_ changes: [String: Any] = [:]) throws -> DiarizationParameters {
-    let config = try JSONSerialization.jsonObject(with: Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json"))) as? [String: Any]
-    let values = try #require(config?["diarization"] as? [String: Any]).merging(changes) { $1 }
+    let config = try transcriptionConfig()
+    let values = try #require(config["diarization"] as? [String: Any]).merging(changes) { $1 }
     return try JSONDecoder().decode(DiarizationParameters.self, from: JSONSerialization.data(withJSONObject: values))
 }
 
-private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
-    SherpaDiarizationEngine(modelsDir: dir, manifest: try modelManifest(), set: diarizerSet, parameters: try diarizationParameters(), threads: 4, clusterDistance: 0.9)
+/// The adapter, smoke test and meeting gates must use the same settings as a recording.
+func configuredSherpaEngine(_ dir: URL, changes: [String: Any] = [:]) throws -> SherpaDiarizationEngine {
+    let settings = try transcriptionConfig()
+    return SherpaDiarizationEngine(
+        modelsDir: dir, manifest: try modelManifest(), set: try #require(settings["diarizerSet"] as? String),
+        parameters: try diarizationParameters(changes), threads: try #require(settings["threads"] as? Int),
+        clusterDistance: try #require(settings["clusterDistance"] as? Double))
+}
+
+// spec: recording R33, voice-prints R2
+@Test func theTestDiarizerUsesTheShippedClusteringAndFragmentSettings() throws {
+    let json = try Data(contentsOf: checkout.appending(path: "shared/config/transcription-mac.json"))
+    let config = try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+    let adapter = try configuredSherpaEngine(checkout)
+    #expect(adapter.set == config["diarizerSet"] as? String)
+    #expect(adapter.threads == config["threads"] as? Int)
+    #expect(adapter.clusterDistance == config["clusterDistance"] as? Double)
+    let parameters = try #require(config["diarization"] as? [String: Any])
+    let p = adapter.parameters
+    #expect(p.fragmentLongestSeconds == parameters["fragmentLongestSeconds"] as? Double)
+    #expect(p.fragmentLongestShare == parameters["fragmentLongestShare"] as? Double)
+    #expect(p.fragmentLongestLimitSeconds == parameters["fragmentLongestLimitSeconds"] as? Double)
+    #expect(p.segmentationStepRatio == parameters["segmentationStepRatio"] as? Double)
+    #expect(p.mergeSimilarity == parameters["mergeSimilarity"] as? Double)
+}
+
+/// A short-turn participant still contributes substantially even if a much longer presentation dominates the part.
+// spec: recording R33, voice-prints R2
+@Test func aRegularParticipantKeepsTheirVoiceEvenWhenAllTheirTurnsAreBrief() throws {
+    let settings = try diarizationParameters()
+    for duration in [2.0, 5.0] {
+        var turns: [VoiceTurn] = []
+        for i in 1...30 {
+            let end = Double(i * 60)
+            turns.append(VoiceTurn(speaker: "A", start: end - 60, end: end - duration))
+            turns.append(VoiceTurn(speaker: "B", start: end - duration, end: end))
+        }
+        let assigned = mergingFragments(turns, parameters: settings.fragments(in: turns))
+        #expect(assigned.filter { $0.speaker == "B" }.count == 30)
+    }
 }
 
 // spec: recording R33
 @Test func aMissingDiarizerIsUnavailable() async throws {
     let tmp = try tempDir("sherpa-missing")
     defer { try? FileManager.default.removeItem(at: tmp) }
-    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) { try await engine(tmp).prepare() }
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) { try await configuredSherpaEngine(tmp).prepare() }
     let speech = [Float](repeating: 0.1, count: samples(3))
     await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) {
-        _ = try await engine(tmp).diarize(total: speech.count, read: { Array(speech[$0..<$0 + $1]) }, progress: { _, _ in })
+        _ = try await configuredSherpaEngine(tmp).diarize(total: speech.count, read: { Array(speech[$0..<$0 + $1]) }, progress: { _, _ in })
     }
 }
 
@@ -38,7 +76,7 @@ private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
     defer { try? FileManager.default.removeItem(at: tmp) }
     try writeSet(diarizerSet, in: tmp, manifest: try modelManifest())
     #expect(try setDir(tmp, set: diarizerSet, manifest: modelManifest()).lastPathComponent == diarizerSet, "sizes alone pass")
-    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) { try await engine(tmp).prepare() }
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet)) { try await configuredSherpaEngine(tmp).prepare() }
 }
 
 /// An absent or invalid installation is `unavailable`: no folder, a missing file, a folder where a file belongs, a
@@ -57,20 +95,20 @@ private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
     let unreadable = SpeechError.loadFailed("model-unreadable")
     // A file the user cannot read: the first one checked, since the written bytes are not the manifest's.
     #expect(chmod(segmentation.path(percentEncoded: false), 0o000) == 0)
-    await #expect(throws: unreadable) { try await engine(tmp).prepare() }
+    await #expect(throws: unreadable) { try await configuredSherpaEngine(tmp).prepare() }
     #expect(chmod(segmentation.path(percentEncoded: false), 0o644) == 0)
     // A set folder that cannot be searched.
     #expect(chmod(set.path(percentEncoded: false), 0o000) == 0)
-    await #expect(throws: unreadable) { try await engine(tmp).prepare() }
+    await #expect(throws: unreadable) { try await configuredSherpaEngine(tmp).prepare() }
     #expect(chmod(set.path(percentEncoded: false), 0o755) == 0)
     // Invalid installations.
     try FileManager.default.removeItem(at: embedding)
-    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a missing file") { try await engine(tmp).prepare() }
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a missing file") { try await configuredSherpaEngine(tmp).prepare() }
     try FileManager.default.createDirectory(at: embedding, withIntermediateDirectories: false)
-    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a folder for a file") { try await engine(tmp).prepare() }
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "a folder for a file") { try await configuredSherpaEngine(tmp).prepare() }
     try FileManager.default.removeItem(at: embedding)
     try Data([1, 2, 3]).write(to: embedding)
-    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "another size") { try await engine(tmp).prepare() }
+    await #expect(throws: ModelAvailabilityError.unavailable(diarizerSet), "another size") { try await configuredSherpaEngine(tmp).prepare() }
 }
 
 // spec: recording R33
@@ -79,7 +117,7 @@ private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let silence = [Float](repeating: 0, count: samples(5))
     let reached = Reached()
-    let turns = try await engine(tmp).diarize(total: silence.count, read: { Array(silence[$0..<$0 + $1]) }, progress: { done, total in await reached.set(done, total) })
+    let turns = try await configuredSherpaEngine(tmp).diarize(total: silence.count, read: { Array(silence[$0..<$0 + $1]) }, progress: { done, total in await reached.set(done, total) })
     #expect(turns.isEmpty)
     #expect(await reached.value == (silence.count, silence.count))
 }
@@ -87,6 +125,53 @@ private func engine(_ dir: URL) throws -> SherpaDiarizationEngine {
 private actor Reached {
     var value: (Int, Int) = (0, 0)
     func set(_ done: Int, _ total: Int) { value = (done, total) }
+}
+
+/// The length of a pause must not change a voice's status. Count each speaker in an overlap, keep the lower and
+/// upper bounds inclusive, and let the raw gate see every voice before the fragment pass.
+// spec: recording R33, voice-prints R2
+@Test func theFragmentThresholdUsesOnlySpeechInTheCurrentPart() async throws {
+    func labels(_ first: Double, _ second: Double, raw: Bool = false) async throws -> [String] {
+        let p = try diarizationParameters([
+            "fragmentLongestSeconds": raw ? 0 : 3, "fragmentLongestShare": raw ? 0.0 : 0.2,
+            "fragmentLongestLimitSeconds": 6, "fragmentTotalSeconds": 20,
+        ])
+        let turns = try await diarizeParts(total: samples(40), read: { _, count in [Float](repeating: 0.1, count: count) },
+            parameters: p, progress: { _, _ in }) { _ in
+                [VoiceTurn(speaker: "A", start: 0, end: first), VoiceTurn(speaker: "B", start: 0, end: second)]
+            }
+        return turns.map(\.speaker)
+    }
+    #expect(try await labels(6, 2) == ["0:A", "0:A"])
+    #expect(try await labels(6, 3) == ["0:A", "0:B"])
+    #expect(try await labels(14, 3) == ["0:A", "0:A"])
+    #expect(try await labels(30, 6) == ["0:A", "0:B"])
+    #expect(try await labels(30, 1, raw: true) == ["0:A", "0:B"])
+}
+
+/// A native inference can finish after the user cancels. Never publish that part or return it as a success.
+// spec: recording R12 R33
+@Test func cancellingDuringTheLastPartStopsBeforePublishingItsProgress() async throws {
+    let p = try diarizationParameters(), reached = Reached()
+    let result = await Task {
+        try await diarizeParts(total: samples(4), read: { _, count in [Float](repeating: 0.1, count: count) },
+            parameters: p, progress: { done, total in await reached.set(done, total) }) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return [VoiceTurn(speaker: "A", start: 0, end: 3)]
+            }
+    }.result
+    #expect(throws: CancellationError.self) { try result.get() }
+    #expect(await reached.value == (0, 0))
+}
+
+// spec: recording R12 R33
+@Test func cancellationFromTheLastProgressCallbackStopsBeforeLinkingPeople() async throws {
+    let p = try diarizationParameters()
+    let result = await Task {
+        try await diarizeParts(total: samples(4), read: { _, count in [Float](repeating: 0, count: count) },
+            parameters: p, progress: { _, _ in withUnsafeCurrentTask { $0?.cancel() } }) { _ in [] }
+    }.result
+    #expect(throws: CancellationError.self) { try result.get() }
 }
 
 /// Overlapping turns of each part keep their times, moved onto the recording; parts too short or silent are never

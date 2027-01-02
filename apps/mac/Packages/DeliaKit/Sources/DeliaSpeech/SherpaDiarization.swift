@@ -1,4 +1,4 @@
-// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.1's
+// The Mac diarizer (docs/specs/recording.md R33, docs/specs/voice-prints.md R1, R2, R6): sherpa-onnx 2.0.4's
 // pyannote segmentation 3.0 and CAM++ embedding, the Windows diarizer's two files, on the CPU through the C API.
 import Foundation
 import CryptoKit
@@ -16,6 +16,7 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
                 try "cpu".withCString {cpu in
                     var c=SherpaOnnxOfflineSpeakerDiarizationConfig()
                     c.segmentation.pyannote.model=seg;c.segmentation.num_threads=Int32(threads);c.segmentation.provider=cpu
+                    c.segmentation.pyannote.window_shift_ratio=Float(parameters.segmentationStepRatio)
                     c.embedding.model=emb;c.embedding.num_threads=Int32(threads);c.embedding.provider=cpu
                     c.clustering.num_clusters = -1;c.clustering.threshold=Float(clusterDistance)
                     c.min_duration_on=0;c.min_duration_off=0
@@ -35,16 +36,21 @@ public struct SherpaDiarizationEngine:DiarizationEngine {
     /// One part's turns, each with the CAM++ print of its `printSpan` when the model has enough audio for one. The part
     /// creates and releases its own native handles.
     @concurrent private func part(_ audio:[Float]) async throws->[VoiceTurn] {
+        try Task.checkCancellation()
         var turns:[VoiceTurn]=[]
         try handles {d,e in
+            try Task.checkCancellation()
             let result=audio.withUnsafeBufferPointer{SherpaOnnxOfflineSpeakerDiarizationProcess(d,$0.baseAddress,Int32($0.count))}
             guard let result else{throw SpeechError.loadFailed("diarize-failed")}
             defer{SherpaOnnxOfflineSpeakerDiarizationDestroyResult(result)}
+            // Native inference is synchronous. A cancelled run must skip the separate per-turn print pass.
+            try Task.checkCancellation()
             let count=Int(SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result))
             guard count>=0 else{throw SpeechError.loadFailed("diarize-failed")};if count==0{return}
             guard let segments=SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result) else{throw SpeechError.loadFailed("diarize-failed")}
             defer{SherpaOnnxOfflineSpeakerDiarizationDestroySegment(segments)}
             for i in 0..<count {
+                try Task.checkCancellation()
                 let segment=segments[i]
                 guard var turn=try segmentTurn(speaker:segment.speaker,start:segment.start,end:segment.end,partSeconds:seconds(audio.count)) else{continue}
                 if let span=printSpan(turn,minimum:parameters.minPrintSeconds,maximum:parameters.printMaxSeconds) {
@@ -112,18 +118,24 @@ func segmentTurn(speaker:Int32,start:Float,end:Float,partSeconds:Double) throws-
 /// a part's error fails the whole run.
 func diarizeParts(total:Int,read:@Sendable(Int,Int)throws->[Float],parameters p:DiarizationParameters,
     progress:@Sendable(Int,Int)async->Void,part:([Float])async throws->[VoiceTurn]) async throws->[VoiceTurn] {
+    try Task.checkCancellation()
     let plan=ChunkPlan(maxSamples:samples(p.partSeconds),quietWindow:samples(p.quietWindowSeconds),search:samples(p.cutSearchSeconds))
-    let chunks=try planChunks(total:total,plan:plan,read:read)
+    let chunks=try planChunks(total:total,plan:plan) { offset,count in
+        try Task.checkCancellation()
+        return try read(offset,count)
+    }
     var parts:[[VoiceTurn]]=[]
     for chunk in chunks {
         try Task.checkCancellation()
         if !chunk.silent,seconds(chunk.count)>=p.minSeconds {
             let audio=try read(chunk.offset,chunk.count);guard audio.count==chunk.count else{throw SpeechError.loadFailed("audio-unreadable")}
             var turns=try await part(audio)
+            try Task.checkCancellation()
             for i in turns.indices{turns[i].start+=seconds(chunk.offset);turns[i].end+=seconds(chunk.offset)}
-            parts.append(mergingFragments(turns,parameters:.init(longest:p.fragmentLongestSeconds,total:p.fragmentTotalSeconds,share:p.fragmentShare)))
+            parts.append(mergingFragments(turns,parameters:p.fragments(in:turns)))
         }
         await progress(chunk.offset+chunk.count,total)
+        try Task.checkCancellation()
     }
     return mergingAlike(linkingParts(parts,similarity:p.linkSimilarity),similarity:p.mergeSimilarity)
 }

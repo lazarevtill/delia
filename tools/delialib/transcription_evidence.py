@@ -99,11 +99,14 @@ def limits(config=CONFIG):
         # checks the same way: each share a number in 0...1, the people a positive whole number an Int holds, 4.0 read as
         # 4 as Swift's JSONDecoder reads it; never a boolean, a string or a fraction.
         g = t["diarizerGates"]
+        minimum = number(g["minSoloSeconds"])
+        require(minimum > 0, "config")
         people = g["meetingPeople"]
         people = int(people) if type(people) is float and people.is_integer() else people
         return dict(
             variant=t["variant"], diarizerSet=t["diarizerSet"], diarizerAccepted=t["diarizerAccepted"], printFingerprint=t["fingerprint"],
             sherpaVersion=s["version"], partSeconds=t["diarization"]["partSeconds"], linkSimilarity=t["diarization"]["linkSimilarity"],
+            minSoloSeconds=minimum, fullSoloSeconds=number(g["fullSoloSeconds"], minimum), maxFalseShare=number(g["maxFalseShare"], 0, 1),
             liveLatency=t["live"]["maximumLatencySeconds"], keepSeconds=t["live"]["keepSeconds"], scaleSeconds=t["measurement"]["scaleSeconds"],
             recordSeconds=b["recordSeconds"], hiddenSeconds=b["hiddenSeconds"], catchUpTrials=2 * len(b["catchUpPositions"]),
             stopLimitMs=b["stopLimitMs"], quietSeconds=b["quietSeconds"], quietWakeups=b["quietMaximumWakeups"],
@@ -115,14 +118,42 @@ def limits(config=CONFIG):
         raise EvidenceError("config") from e
 
 
+def _ticks(value):
+    seconds = number(value, 0, (2**53 - 1) / 100)
+    count = round(seconds * 100)
+    require(count / 100 == seconds, "speaker-grid")
+    return count
+
+
+def _speaker_ticks(row, limits):
+    """The Swift gate uses 10 ms ticks. Keep the exact boundaries when testing a share."""
+    fields = ("singleSeconds", "detectedSeconds", "rightSeconds")
+    obj(row, fields)
+    single, detected, right = (_ticks(row[field]) for field in fields)
+    require(right <= detected <= single, "speaker-coverage")
+    if single / 100 >= limits["minSoloSeconds"]:
+        require(right > 0 and detected / single >= limits["meetingCorrect"], "speaker-coverage")
+        if single / 100 >= limits["fullSoloSeconds"]:
+            require(right / single >= limits["meetingCorrect"], "speaker-coverage")
+    return single, right
+
+
 def _diarized(kind, m, l, waive):
     extra = ["recordSeconds", "partSeconds"] if kind == "real-boundary" else []
-    obj(m, ["people", "persons", "correct", "rawPersons", "rawCorrect", "mixed", "overlapSeconds", "overlapFoundSeconds"] + extra)
+    obj(m, ["people", "persons", "correct", "rawPersons", "rawCorrect", "mixed", "overlapSeconds", "overlapFoundSeconds",
+            "speakerCoverage", "falseSeconds", "falseOverlapSeconds"] + extra)
     for k in ("people", "persons", "rawPersons", "mixed"):
         integer(m[k])
     for k in ("correct", "rawCorrect"):
         number(m[k], 0, 1)
     number(m["overlapFoundSeconds"], 0, number(m["overlapSeconds"]))
+    rows = m["speakerCoverage"]
+    require(type(rows) is list and len(rows) == m["people"], "speaker-coverage")
+    scores = [_speaker_ticks(row, l) for row in rows]
+    single = sum(duration for duration, _ in scores)
+    require(single > 0 and sum(correct for _, correct in scores) / single == m["correct"], "speaker-coverage")
+    worst = max(_ticks(m["falseSeconds"]), _ticks(m["falseOverlapSeconds"]))
+    require(worst / single <= l["maxFalseShare"], "false-speech")
     if kind == "two-voices":
         require(m["people"] == 2 and m["persons"] == 2, "speaker-count")
         number(m["correct"], l["twoVoicesCorrect"], 1)
@@ -313,7 +344,7 @@ def assess(root, index, l):
     require(not PRIVATE.search(json.dumps(index)), "private-text")
     obj(index, ["schema", "implementationSHA", "codeFingerprint", "configFingerprint", "modelFingerprint", "decision", "eligibility",
                 "hardware", "measurements"], ["equivalentSHAs", "limitations"])
-    require(index["schema"] == 2 and type(index["schema"]) is int, "schema-version")
+    require(index["schema"] == 3 and type(index["schema"]) is int, "schema-version")
     require(type(index["implementationSHA"]) is str and re.fullmatch("[0-9a-f]{40}", index["implementationSHA"]), "sha")
     for k in ("codeFingerprint", "configFingerprint", "modelFingerprint"):
         digest(index[k])

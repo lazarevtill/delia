@@ -430,6 +430,10 @@ private func compose(settings:Data,speech:Data,manifest:Data) throws->RunParamet
     let cases:[(Data,Data,Data)]=[
         (try edited(settings){nested(&$0,"live"){$0["pauseSeconds"]=0}},speech,manifest),
         (try edited(settings){nested(&$0,"diarization"){$0["fragmentShare"]=2}},speech,manifest),
+        (try edited(settings){nested(&$0,"diarization"){$0["fragmentLongestShare"]=(-0.01)}},speech,manifest),
+        (try edited(settings){nested(&$0,"diarization"){$0["fragmentLongestShare"]=1.01}},speech,manifest),
+        (try edited(settings){nested(&$0,"diarization"){$0["fragmentLongestLimitSeconds"]=1}},speech,manifest),
+        (try edited(settings){nested(&$0,"diarization"){$0["fragmentTotalSeconds"]=1}},speech,manifest),
         (try edited(settings){$0["threads"]=0},speech,manifest),
         (try edited(settings){$0["variant"]="v3"},speech,manifest),
         (try edited(settings){$0["diarizerSet"]="absent"},speech,manifest),

@@ -1,5 +1,5 @@
 // The rejected FluidAudio diarizer's diagnostic adapter (docs/platforms/mac.md, The rejected FluidAudio diarizer): its
-// own target, which only the hardware tests link, so the app never compiles FluidAudio's diarizer.
+// own target, which only the speech tests link. The app never uses this offline adapter.
 import Foundation
 import CoreML
 import FluidAudio
@@ -84,7 +84,7 @@ func loadOfflineModels(_ root: URL, predict:(MLModel,MLFeatureProvider) throws->
             }
             turn.start+=seconds(chunk.offset);turn.end+=seconds(chunk.offset);turns.append(turn)
         }
-        parts.append(mergingFragments(turns,parameters:.init(longest:p.fragmentLongestSeconds,total:p.fragmentTotalSeconds,share:p.fragmentShare)))
+        parts.append(mergingFragments(turns,parameters:p.fragments(in:turns)))
         await progress(chunk.offset+chunk.count,total)
     }
     return mergingAlike(linkingParts(parts,similarity:p.linkSimilarity),similarity:p.mergeSimilarity)

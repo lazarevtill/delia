@@ -22,8 +22,11 @@ FP = "a" * 64
 def passing_metrics(kind, limits):
     """Each workload's metrics exactly at its gate: the scores the evidence must still accept."""
     l = limits
+    def coverage(people, correct):
+        return [dict(singleSeconds=100, detectedSeconds=100, rightSeconds=100 * correct) for _ in range(people)]
+
     meeting = dict(people=l["meetingPeople"], persons=l["meetingPeople"] + 1, correct=l["meetingCorrect"], rawPersons=7, rawCorrect=0.8, mixed=1,
-                   overlapSeconds=2, overlapFoundSeconds=2)
+                   overlapSeconds=2, overlapFoundSeconds=2, falseSeconds=0, falseOverlapSeconds=0, speakerCoverage=coverage(l["meetingPeople"], l["meetingCorrect"]))
     live = dict(recordSeconds=47, droppedSamples=0, unrecoveredBlankSamples=0, sources=[
         dict(source=s, referenceWords=126, matched=120, p95WithOmissions=l["liveLatency"], maximumSeconds=7) for s in ("microphone", "system")])
     ready = dict(recordSeconds=l["recordSeconds"], sources=2, admissionToReadySeconds=1200, ready=True, audioKept=True, people=9,
@@ -32,7 +35,7 @@ def passing_metrics(kind, limits):
     run = dict(power="battery", recordSeconds=l["recordSeconds"], sampleSeconds=90, baselineSeconds=60, terminalSample=True, processSamples=90,
                exitCode=0, cpuJ=100, gpuJ=50, aneJ=50, baselineCpuJ=10, baselineGpuJ=1, baselineAneJ=0)
     return {
-        "two-voices": dict(meeting, people=2, persons=2, correct=l["twoVoicesCorrect"]),
+        "two-voices": dict(meeting, people=2, persons=2, correct=l["twoVoicesCorrect"], speakerCoverage=coverage(2, l["twoVoicesCorrect"])),
         "ami": meeting,
         "held-out": meeting,
         "real-boundary": dict(meeting, recordSeconds=l["partSeconds"] + 0.01, partSeconds=l["partSeconds"]),
@@ -75,7 +78,7 @@ class TranscriptionEvidence(unittest.TestCase):
         metrics["russian-energy"] = metrics["capture-energy"] = metrics["english-energy"]
         self.assertEqual(set(metrics), evidence.KINDS)
         self.index = dict(
-            schema=2, implementationSHA=SHA, codeFingerprint=FP, configFingerprint=FP, modelFingerprint=FP,
+            schema=3, implementationSHA=SHA, codeFingerprint=FP, configFingerprint=FP, modelFingerprint=FP,
             decision=dict(variant="ultra", russian="parakeet", diarizerSet="diarizer-pyannote3-campplus",
                           diarizerVersion=self.limits["sherpaVersion"], diarizerAccepted=True, printFingerprint=self.limits["printFingerprint"]),
             eligibility=dict(checked="2026-11-08", artifacts=[dict(name="sherpa-onnx 2.0.0", published="2026-10-23", stable=True),
@@ -224,9 +227,50 @@ class TranscriptionEvidence(unittest.TestCase):
         bad["eligibility"]["artifacts"] = []
         self.rejects(bad, "no-models")
 
+    # spec: recording R33. A correct person count can still conceal a split voice and a missing one.
+    def test_aggregate_speaker_scores_are_insufficient(self):
+        bad = self.mutated("held-out", people=4, persons=4, correct=0.98)
+        scores = self.at(bad, "held-out")["metrics"].pop("speakerCoverage")
+        self.rejects(bad, "schema")
+        self.rejects(self.mutated("held-out", speakerCoverage=scores[:-1]), "speaker-coverage")
+        self.rejects(self.mutated("held-out", correct=0.99), "speaker-coverage")
+        for key, value in (("detectedSeconds", 100.01), ("rightSeconds", 100.01), ("singleSeconds", False),
+                           ("singleSeconds", 100.001), ("singleSeconds", -1)):
+            rows = [dict(scores[0], **{key: value})] + scores[1:]
+            self.rejects(self.mutated("held-out", speakerCoverage=rows))
+        rows = [dict(singleSeconds=2, detectedSeconds=0, rightSeconds=0)]
+        rows += [dict(singleSeconds=100, detectedSeconds=100, rightSeconds=100) for _ in range(3)]
+        self.rejects(self.mutated("held-out", persons=4, correct=300 / 302, speakerCoverage=rows), "speaker-coverage")
+
+    # spec: recording R33
+    def test_the_swift_and_python_gates_use_the_same_solo_speech_limits(self):
+        cases = evidence.read(evidence.CONFIG.parent / "fixtures/mac-speakers/coverage.json")
+        self.assertTrue(cases)
+        for case in cases:
+            passes = case.pop("passes")
+            if passes:
+                evidence._speaker_ticks(case, self.limits)
+            else:
+                with self.assertRaises(EvidenceError, msg=case):
+                    evidence._speaker_ticks(case, self.limits)
+
+    # spec: recording R33. Correct attribution can look perfect if every label covers the whole meeting.
+    def test_spurious_overlap_and_speech_have_their_own_budget(self):
+        for key in ("falseSeconds", "falseOverlapSeconds"):
+            m = dict(passing_metrics("", self.limits)["ami"], persons=4, correct=1, falseSeconds=0, falseOverlapSeconds=0,
+                     speakerCoverage=[dict(singleSeconds=100, detectedSeconds=100, rightSeconds=100) for _ in range(4)])
+            evidence.metrics("ami", dict(m, **{key: 80}), self.limits, lambda _: False)
+            self.rejects(self.mutated("ami", **dict(m, **{key: 80.01})), "false-speech")
+            self.rejects(self.mutated("ami", **dict(m, **{key: 400})), "false-speech")
+            self.rejects(self.mutated("ami", **dict(m, **{key: 0.001})), "speaker-grid")
+
+    def test_two_voices_correct_gate_cannot_be_bypassed_by_matching_coverage(self):
+        scores = [dict(singleSeconds=100, detectedSeconds=100, rightSeconds=89.99) for _ in range(2)]
+        self.rejects(self.mutated("two-voices", correct=8999 / 10000, speakerCoverage=scores), "number")
+
     def test_diarizer_gates_hold_their_limits(self):
         l = self.limits
-        for kind, change in (("two-voices", {"persons": 3}), ("two-voices", {"correct": l["twoVoicesCorrect"] - 1e-6}), ("ami", {"persons": 6}),
+        for kind, change in (("two-voices", {"persons": 3}), ("ami", {"persons": 6}),
                              ("ami", {"persons": 3}), ("ami", {"correct": l["meetingCorrect"] - 1e-6}),
                              ("held-out", {"people": l["meetingPeople"] - 1, "persons": l["meetingPeople"] - 1}),
                              ("ami", {"overlapFoundSeconds": 2.01}), ("real-boundary", {"recordSeconds": l["partSeconds"]}),
@@ -246,11 +290,22 @@ class TranscriptionEvidence(unittest.TestCase):
         for kind, key in (("two-voices", "correct"), ("ami", "correct"), ("held-out", "people"), ("cross-parts", "englishCorrect")):
             evidence.metrics(kind, at[kind], tight, lambda _: False)
             below = dict(at[kind], **{key: at[kind][key] - (1 if key == "people" else 0.01)})
-            with self.assertRaises(EvidenceError, msg=kind):
+            if key == "correct":
+                # Short speakers pass individually. Only the independently tightened aggregate gate should fail.
+                ticks = round(1000 * below[key])
+                below["speakerCoverage"] = [dict(singleSeconds=10, detectedSeconds=10, rightSeconds=ticks / 100)
+                                            for _ in range(below["people"])]
+                below[key] = ticks / 1000
+            elif key == "people":
+                below["persons"] = below["people"]
+                below["speakerCoverage"] = below["speakerCoverage"][:below["people"]]
+            with self.assertRaises(EvidenceError, msg=kind) as caught:
                 evidence.metrics(kind, below, tight, lambda _: False)
+            self.assertEqual(str(caught.exception), "speaker-count" if key == "people" else "number")
 
     # The same cases as SherpaGateTests.swift's theDiarizerGatesMustBeSharesAndAWholePositivePeopleCount, as JSON text.
-    MALFORMED_GATES = [("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", '"0.9"'),
+    MALFORMED_GATES = [("minSoloSeconds", "0"), ("fullSoloSeconds", "1"), ("maxFalseShare", "1.01"),
+                       ("twoVoicesCorrect", "-1"), ("meetingCorrect", "1.01"), ("crossPartsCorrect", "true"), ("twoVoicesCorrect", '"0.9"'),
                        ("meetingCorrect", "1e999"), ("crossPartsCorrect", "null"), ("meetingPeople", "4.5"), ("meetingPeople", "0"),
                        ("meetingPeople", "-4"), ("meetingPeople", "true"), ("meetingPeople", '"4"'), ("meetingPeople", "9223372036854775808")]
 
@@ -263,7 +318,8 @@ class TranscriptionEvidence(unittest.TestCase):
             rest = {k: v for k, v in evidence.read(evidence.CONFIG / "transcription-mac.json").items() if k != "diarizerGates"}
 
             def limits(**raw):
-                gates = {"twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85", **raw}
+                gates = {"twoVoicesCorrect": "0.9", "meetingCorrect": "0.8", "meetingPeople": "4", "crossPartsCorrect": "0.85",
+                         "minSoloSeconds": "1.5", "fullSoloSeconds": "12", "maxFalseShare": "0.2", **raw}
                 text = json.dumps(rest)[:-1] + ', "diarizerGates": {' + ", ".join(f'"{k}": {v}' for k, v in gates.items()) + "}}"
                 (config / "transcription-mac.json").write_text(text)
                 return evidence.limits(config)

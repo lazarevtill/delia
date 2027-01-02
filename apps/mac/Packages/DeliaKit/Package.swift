@@ -21,20 +21,19 @@ let package = Package(
         .package(path: "../DeliaCore"),
         // Pinned exactly (docs/architecture/dependencies.md). Only the Diarizer trait, for the diagnostic diarizer
         // adapter: no TTS and no text normalization.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.2", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer"]),
     ],
     targets: [
         .target(name: "DeliaStore", dependencies: ["DeliaCore"]),
         .target(name: "DeliaAudioRT", linkerSettings: [.linkedFramework("CoreAudio")]),
         .target(name: "DeliaAudioControl", dependencies: ["DeliaAudioRT"]),
         .target(name: "DeliaAudio", dependencies: ["DeliaCore", "DeliaAudioRT", "DeliaAudioControl"]),
-        // The diarizer's sherpa-onnx 2.0.1 static libraries, built by apps/mac/scripts/build-sherpa-diarizer.py.
+        // The diarizer's sherpa-onnx 2.0.4 static libraries, built by apps/mac/scripts/build-sherpa-diarizer.py.
         .binaryTarget(name: "SherpaDiarizationC", path: "Frameworks/SherpaDiarizationC.xcframework"),
         .target(
             name: "DeliaSpeech", dependencies: ["DeliaCore", .product(name: "FluidAudio", package: "FluidAudio"), "SherpaDiarizationC"],
             linkerSettings: [.linkedLibrary("c++"), .linkedFramework("Accelerate"), .linkedFramework("Foundation")]),
-        // The rejected FluidAudio diarizer's diagnostic adapter, linked only by the speech tests: the app's Xcode build,
-        // which enables no trait of a remote package, never compiles FluidAudio's diarizer.
+        // Only the speech tests link this diagnostic adapter for the offline WeSpeaker pipeline.
         .target(name: "DeliaFluidDiarizer", dependencies: ["DeliaSpeech", "DeliaCore", .product(name: "FluidAudio", package: "FluidAudio")]),
         // Model downloads use only system frameworks; no other Delia module is needed.
         .target(name: "DeliaNet"),

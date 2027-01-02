@@ -1,5 +1,5 @@
 // Parakeet TDT 0.6B v3 through FluidAudio's Core ML model (Mac design 4): one transcribe call per chunk of at most
-// `maxChunkSeconds`, avoiding FluidAudio's chunker and seam repair. FluidAudio 0.18.2 can retry a qualifying blank
+// `maxChunkSeconds`, avoiding FluidAudio's chunker and seam repair. FluidAudio 0.18.7 can retry a qualifying blank
 // decode five times: encoderFull, preprocessorFull, trimmedTail, trimmedTail+encoderFull, trimmedTail+preprocessorFull.
 // The last three silence the tail (0.2 s, rounded down to an encoder-frame boundary with a 2 s floor), never the
 // head. R5 uses the returned attempt's token start times at the unchanged chunk origin, never `buildWordTimings`.
@@ -12,7 +12,7 @@ import os
 private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "speech")
 
 public actor ParakeetEngine: SpeechEngine {
-    /// The Core ML components and the vocabulary FluidAudio 0.18.2 loads for v3 with the `int8` encoder; each
+    /// The Core ML components and the vocabulary FluidAudio 0.18.7 loads for v3 with the `int8` encoder; each
     /// `.mlmodelc` is a folder whose files are rows of the manifest.
     public static let files = [
         "Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc", "JointDecisionv3.mlmodelc", "parakeet_vocab.json",

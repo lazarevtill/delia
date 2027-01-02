@@ -28,6 +28,8 @@ public struct TranscriptionSettings:Decodable,Sendable {
         try live.validate()
         let d=diarization
         guard (1...Int(Int32.max)).contains(threads),clusterDistance.isFinite,clusterDistance>0,
+            d.fragmentLongestLimitSeconds.isFinite,d.fragmentLongestLimitSeconds>=d.fragmentLongestSeconds,
+            (0...1).contains(d.fragmentLongestShare),d.fragmentTotalSeconds>=d.minPrintSeconds,
             [d.partSeconds,d.minSeconds,d.minPrintSeconds,d.printMaxSeconds,d.fragmentLongestSeconds,d.fragmentTotalSeconds,d.quietWindowSeconds,d.cutSearchSeconds].allSatisfy({$0.isFinite && $0>0}),
             d.partSeconds<=1800,d.quietWindowSeconds<=d.partSeconds,d.cutSearchSeconds<=d.partSeconds,d.printMaxSeconds>=d.minPrintSeconds,(0...1).contains(d.fragmentShare),(-1...1).contains(d.linkSimilarity),(-1...1).contains(d.mergeSimilarity),
             d.segmentationBatch>0,d.embeddingBatch>0,d.segmentationStepRatio>0,d.segmentationStepRatio<=1,

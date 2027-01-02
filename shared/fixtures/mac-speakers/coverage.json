@@ -1,0 +1,15 @@
+[
+  {"singleSeconds":0,"detectedSeconds":0,"rightSeconds":0,"passes":true},
+  {"singleSeconds":0.84,"detectedSeconds":0,"rightSeconds":0,"passes":true},
+  {"singleSeconds":1.49,"detectedSeconds":0,"rightSeconds":0,"passes":true},
+  {"singleSeconds":1.5,"detectedSeconds":0,"rightSeconds":0,"passes":false},
+  {"singleSeconds":1.5,"detectedSeconds":1.2,"rightSeconds":0.7,"passes":true},
+  {"singleSeconds":5,"detectedSeconds":3.99,"rightSeconds":3,"passes":false},
+  {"singleSeconds":5,"detectedSeconds":5,"rightSeconds":0,"passes":false},
+  {"singleSeconds":11.99,"detectedSeconds":11.99,"rightSeconds":0.01,"passes":true},
+  {"singleSeconds":12,"detectedSeconds":12,"rightSeconds":9.59,"passes":false},
+  {"singleSeconds":12,"detectedSeconds":12,"rightSeconds":9.6,"passes":true},
+  {"singleSeconds":20,"detectedSeconds":20,"rightSeconds":15.99,"passes":false},
+  {"singleSeconds":20,"detectedSeconds":20,"rightSeconds":16,"passes":true},
+  {"singleSeconds":80,"detectedSeconds":74,"rightSeconds":64,"passes":true}
+]

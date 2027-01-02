@@ -1,10 +1,10 @@
 {
   "variant": "ultra",
   "diarizerSet": "diarizer-pyannote3-campplus",
-  "fingerprint": "cfd73b0e1e4109ddf1c1a10431fb9c2d234ac8caa1e6c2c0b60b2cde376ef82c",
+  "fingerprint": "0a25e23ff0c5784f8951260e8f25f5ce088a7e81baf49ffc837c87a38d05edfd",
   "activityReason": "Transcribing a recording",
-  "threads": 4,
-  "clusterDistance": 0.9,
+  "threads": 2,
+  "clusterDistance": 0.55,
   "live": {
     "intervalMs": 250,
     "pauseSeconds": 0.4,
@@ -20,22 +20,24 @@
     "minimumWindowSeconds": 4
   },
   "diarization": {
-    "partSeconds": 1800,
+    "partSeconds": 480,
     "minSeconds": 2,
     "minPrintSeconds": 1.5,
     "printMaxSeconds": 10,
     "fragmentLongestSeconds": 3,
-    "fragmentTotalSeconds": 20,
-    "fragmentShare": 0.1,
+    "fragmentLongestShare": 0.0125,
+    "fragmentLongestLimitSeconds": 5,
+    "fragmentTotalSeconds": 12,
+    "fragmentShare": 0,
     "linkSimilarity": 0.5,
-    "mergeSimilarity": 0.85,
+    "mergeSimilarity": 0.78,
     "segmentationBatch": 8,
     "embeddingBatch": 8,
     "clusteringThreshold": 0.15,
     "warmStartFa": 0.12,
     "warmStartFb": 0.3,
     "embeddingMinimum": 0.4,
-    "segmentationStepRatio": 0.1,
+    "segmentationStepRatio": 0.4,
     "reembedZeroVotes": false,
     "quietWindowSeconds": 0.1,
     "cutSearchSeconds": 8
@@ -45,7 +47,10 @@
     "twoVoicesCorrect": 0.9,
     "meetingCorrect": 0.8,
     "meetingPeople": 4,
-    "crossPartsCorrect": 0.85
+    "crossPartsCorrect": 0.85,
+    "minSoloSeconds": 1.5,
+    "fullSoloSeconds": 12,
+    "maxFalseShare": 0.2
   },
   "measurement": {
     "captureSeconds": 3600,

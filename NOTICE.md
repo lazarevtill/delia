@@ -34,7 +34,7 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 
 ## Libraries
 
-### sherpa-onnx 2.0.4 (Windows and Linux), 2.0.1 (Mac)
+### sherpa-onnx 2.0.4
 
 - URL: https://github.com/k2-fsa/sherpa-onnx
 - License: Apache-2.0
@@ -46,7 +46,7 @@ Delia's code is released under the MIT License (see `LICENSE`): Copyright (c) 20
 - License: MIT
 - Linked statically into Delia's binaries
 
-### FluidAudio 0.18.2
+### FluidAudio 0.18.7
 
 - URL: https://github.com/FluidInference/FluidAudio
 - License: Apache-2.0
