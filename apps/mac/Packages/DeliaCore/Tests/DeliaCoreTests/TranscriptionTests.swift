@@ -258,6 +258,20 @@ private func replayMacTranscript(_ folder: URL) throws {
     #expect(echo("left right"))
     #expect(!echo("long short"))
 }
+/// Prints tie by label. Equal time distances keep the first solid turn in the original input.
+// spec: voice-prints R2 R3
+@Test func fragmentsUseOriginalSolidTurnsAndDeterministicTies() {
+    let turns = [
+        VoiceTurn(speaker: "z", start: 0, end: 4, print: [1, 0]),
+        VoiceTurn(speaker: "brief", start: 5, end: 6),
+        VoiceTurn(speaker: "a", start: 7, end: 11, print: [0, 1]),
+        VoiceTurn(speaker: "brief", start: 12, end: 13, print: [1, 1])
+    ]
+    let result = mergingFragments(turns, parameters: .init(longest: 3, total: 20, share: 0.1))
+    #expect(result.map(\.speaker) == ["z", "z", "a", "a"])
+    #expect(result.map(\.print) == turns.map(\.print))
+}
+
 // spec: voice-prints R3 R5 R6
 @Test func printsOfDifferentSizesAreNeverCompared() {
     #expect(voiceCosine([1,0],[1,0,0])==nil)

@@ -57,21 +57,28 @@ public func mergingFragments(_ turns: [VoiceTurn], parameters p: FragmentParamet
         return (durations.max() ?? 0) >= p.longest || durations.reduce(0,+) >= max(p.total,p.share*speech)
     }
     guard !solid.isEmpty, solid.count < names.count else { return turns }
+    let solidNames = Set(solid)
+    let solidTurns = turns.filter { solidNames.contains($0.speaker) }
     let centers = Dictionary(uniqueKeysWithValues: solid.compactMap { name in voiceCentroid(turns,speaker:name).map { (name,$0) } })
     return turns.map { turn in
-        guard !solid.contains(turn.speaker) else { return turn }
+        guard !solidNames.contains(turn.speaker) else { return turn }
         var moved = turn
         if let print = turn.print, centers.count == solid.count {
-            var ranked: [(String,Double)] = []
-            for name in solid { if let score = voiceCosine(print,centers[name]!) { ranked.append((name,score)) } }
-            ranked.sort { a,b in a.1 == b.1 ? a.0 < b.0 : a.1 > b.1 }
-            if let first = ranked.first { moved.speaker = first.0; return moved }
+            // Names are already sorted. The first maximum wins ties.
+            var best = -Double.infinity
+            for name in solid {
+                if let score = voiceCosine(print,centers[name]!), score > best {
+                    best = score
+                    moved.speaker = name
+                }
+            }
+            if best.isFinite { return moved }
         }
         let midpoint = (turn.start+turn.end)/2
-        if let near = turns.enumerated().filter({solid.contains($0.element.speaker)}).min(by: {
-            let a = turnDistance(midpoint,$0.element), b = turnDistance(midpoint,$1.element)
-            return a == b ? $0.offset < $1.offset : a < b
-        }) { moved.speaker = near.element.speaker }
+        // The first minimum retains the input order for equally near turns.
+        if let near = solidTurns.min(by: { turnDistance(midpoint,$0) < turnDistance(midpoint,$1) }) {
+            moved.speaker = near.speaker
+        }
         return moved
     }
 }
@@ -80,12 +87,16 @@ public func mergingFragments(_ turns: [VoiceTurn], parameters p: FragmentParamet
 public func linkingParts(_ parts: [[VoiceTurn]], similarity: Double) -> [VoiceTurn] {
     var all: [VoiceTurn] = []
     for (index,part) in parts.enumerated() {
-        let names = Set(part.map(\.speaker)).sorted(), earlier = Set(all.map(\.speaker)).sorted()
+        let names = Set(part.map(\.speaker)).sorted()
+        // Prior centroids change only between parts. Every voice in this part compares to the same set.
+        let earlier = Set(all.map(\.speaker)).compactMap { prior in
+            voiceCentroid(all,speaker:prior).map { (prior,$0) }
+        }
         var pairs: [(score: Double,voice: String,prior: String)] = []
-        for name in names {
+        for name in names where !earlier.isEmpty {
             guard let c = voiceCentroid(part,speaker:name) else { continue }
-            for prior in earlier {
-                if let p = voiceCentroid(all,speaker:prior), let score = voiceCosine(c,p), score >= similarity { pairs.append((score,name,prior)) }
+            for (prior,p) in earlier {
+                if let score = voiceCosine(c,p), score >= similarity { pairs.append((score,name,prior)) }
             }
         }
         pairs.sort { a,b in a.score == b.score ? (a.voice,a.prior) < (b.voice,b.prior) : a.score > b.score }
