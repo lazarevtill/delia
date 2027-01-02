@@ -800,7 +800,7 @@
         <label for="note-progress">{bar.text}</label>
         <progress
           id="note-progress"
-          class:still={bar.still}
+          class={{ still: bar.still }}
           value={bar.value}
           max={bar.max}
           aria-hidden={bar.still ? "true" : undefined}

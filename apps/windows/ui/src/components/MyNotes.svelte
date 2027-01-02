@@ -48,7 +48,7 @@
 </script>
 
 <label class="my-notes">
-  <span class="label" class:unseen={!named}>{S.notesMyNotes()}</span>
+  <span class={["label", { unseen: !named }]}>{S.notesMyNotes()}</span>
   <textarea
     bind:this={editor}
     value={initial}

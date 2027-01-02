@@ -73,7 +73,7 @@
           <p class="facts">
             {S.insightsTalk(clock(row.talkMs))} · {S.insightsMonologue(clock(row.longestMs))}
             {#if row.wpm !== null}
-              · <span class:fast={row.fast}>
+              · <span class={{ fast: row.fast }}>
                 {row.fast ? S.insightsPaceFast(String(row.wpm)) : S.insightsPace(String(row.wpm))}
               </span>
             {/if}

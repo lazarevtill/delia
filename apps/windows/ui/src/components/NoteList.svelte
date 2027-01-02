@@ -323,8 +323,7 @@
         {@const isChosen = pickedIds.has(note.id)}
         <button
           type="button"
-          class="note"
-          class:chosen={isChosen}
+          class={["note", { chosen: isChosen }]}
           data-note-id={note.id}
           tabindex={note.id === tabStop ? 0 : -1}
           onfocus={() => (focusedRow = note.id)}
@@ -341,7 +340,7 @@
           <!-- Note R24: the stage is in the line above, as a button's content is not read as parts; the bar only shows it. -->
           {#if running !== null}
             {@const bar = transcribeBar(running)}
-            <progress class:still={bar.still} value={bar.value} max={bar.max} aria-hidden="true"></progress>
+            <progress class={{ still: bar.still }} value={bar.value} max={bar.max} aria-hidden="true"></progress>
           {/if}
           {#if names !== "" || collection !== null}
             <span class="tags">

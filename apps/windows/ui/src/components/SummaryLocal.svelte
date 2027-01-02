@@ -61,7 +61,7 @@
   <h3>{S.summaryLocalTitle()}</h3>
 {/if}
 {#if view !== null}
-  <div class:setting={!compact}>
+  <div class={{ setting: !compact }}>
     <p class="detail" role="status">{view.sentence}</p>
     {#if view.download || view.anyway !== null || (!compact && (view.remove || view.offer !== null))}
       <div class="controls">

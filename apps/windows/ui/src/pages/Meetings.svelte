@@ -459,7 +459,7 @@
   </ul>
 {/snippet}
 
-<div class="meetings" class:calendar>
+<div class={["meetings", { calendar }]}>
   <div class="heading">
     <h1>{S.pageMeetings()}</h1>
     <div class="selector" role="group" aria-label={S.pageMeetings()}>
@@ -532,8 +532,7 @@
           {@const preview = held.length > lines ? held.slice(0, lines - 1) : held}
           <button
             type="button"
-            class="cell"
-            class:today={day === today}
+            class={["cell", { today: day === today }]}
             style:grid-column-start={i === 0 ? weeks.lead + 1 : null}
             aria-pressed={day === picked}
             aria-current={day === today ? "date" : undefined}
@@ -550,8 +549,7 @@
               {@const start = time.format(meeting.startMs)}
               {@const recorded = !!meeting.call || recordings(meeting).length > 0}
               <span
-                class="entry"
-                class:recorded
+                class={["entry", { recorded }]}
                 title={`${start} ${meeting.title}` + (recorded ? "\n" + S.meetingsRecorded() : "")}
                 ><span class="unseen">{start} {recorded ? S.meetingsRecorded() : ""}</span><span class="at" aria-hidden="true">{start}</span> {meeting.title}</span
               >

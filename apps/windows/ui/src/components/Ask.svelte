@@ -346,7 +346,7 @@
     <!-- R3: once there is a question, as only then a click sends; with no call to ask about, at once. -->
     {#if plan !== null && (plan.taken === 0 || !blank)}
       <!-- The calls of the question before, muted until those of this one are found. -->
-      <div class="plan" class:stale={planning} aria-busy={planning}>
+      <div class={["plan", { stale: planning }]} aria-busy={planning}>
         {#if plan.taken === 0}
           <!-- `left` counts a call that does not fit; with none left out, there is nothing to ask about. -->
           <p class="detail">

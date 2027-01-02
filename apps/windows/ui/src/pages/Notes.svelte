@@ -363,11 +363,11 @@
 
 <svelte:window onkeydown={onKey} />
 
-<h1 class:unseen={noteOnly}>{S.pageNotes()}</h1>
+<h1 class={{ unseen: noteOnly }}>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
      a narrow window. A narrow window's note has All notes there instead of what is for the list. -->
-<div class="toolbar" class:note={noteOnly} bind:this={toolbar}>
+<div class={["toolbar", { note: noteOnly }]} bind:this={toolbar}>
   {#if noteOnly}
     <button type="button" class="back subtle" onclick={allNotes}>
       <span class="icon" aria-hidden="true">{"\uE72B"}</span>{S.notesAll()}
@@ -408,7 +408,7 @@
   </section>
 {:else}
   <div class="columns">
-    <div class="pane" class:gone={narrow.current && pane === "note"}>
+    <div class={["pane", { gone: narrow.current && pane === "note" }]}>
       <NoteList
         {list}
         {listed}
@@ -424,7 +424,7 @@
       />
     </div>
 
-    <section class="detail" class:gone={narrow.current && pane === "list"} bind:this={detailSection}>
+    <section class={["detail", { gone: narrow.current && pane === "list" }]} bind:this={detailSection}>
       <NoteDetail
         bind:this={noteDetail}
         {detail}

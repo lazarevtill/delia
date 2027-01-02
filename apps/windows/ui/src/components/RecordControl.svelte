@@ -112,7 +112,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="control" class:compact class:bare>
+<div class={["control", { compact, bare }]}>
   {#if micCard}
     <div class="mic-card" role="status">
       <p>{S.permissionsMicDenied()}</p>

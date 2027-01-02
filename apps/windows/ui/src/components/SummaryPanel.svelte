@@ -355,8 +355,7 @@
             <!-- Write is the panel's one accent; once a summary is there, Rewrite is as quiet as the follow-ups. -->
             <button
               type="button"
-              class="write"
-              class:primary={!view.summary}
+              class={["write", { primary: !view.summary }]}
               onclick={() => {
                 if (!missing) {
                   void start("notes_summarize", { template, language: language || null });

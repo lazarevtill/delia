@@ -123,7 +123,7 @@
 
 <button
   type="button"
-  class:split
+  class={{ split }}
   bind:this={button}
   aria-label={label}
   {title}

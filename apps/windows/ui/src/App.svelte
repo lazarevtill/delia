@@ -397,7 +397,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <nav
   aria-label={S.navLabel()}
-  class:open={paneOpen}
+  class={{ open: paneOpen }}
   bind:this={pane}
   onfocusin={(event) => {
     if (event.target instanceof HTMLInputElement) {
@@ -520,8 +520,7 @@
     {@const { id, text } = recordingFoot}
     <button
       type="button"
-      class="recording"
-      class:paused={status.paused}
+      class={["recording", { paused: status.paused }]}
       title={recordingTitle ? text + "\n" + recordingTitle : text}
       aria-describedby={recordingTitle ? "recording-note-title" : undefined}
       onclick={() => openNote(id)}

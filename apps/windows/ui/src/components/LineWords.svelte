@@ -118,7 +118,7 @@
       >{/if}</span
   ><span class="words"
     >{#each pieces(shown, found) as piece}{#if piece.mark === null}{piece.text}{:else}<mark
-          class:current={piece.mark === "current"}>{piece.text}</mark
+          class={{ current: piece.mark === "current" }}>{piece.text}</mark
         >{/if}{/each}</span
   >
 {:else}

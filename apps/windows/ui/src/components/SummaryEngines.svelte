@@ -341,7 +341,7 @@
           aria-describedby="summary-key-status"
         />
         <div class="detail key-status">
-          <span id="summary-key-status" role="status" class:error={keyStatus === "unavailable" && retrying !== engine}>
+          <span id="summary-key-status" role="status" class={{ error: keyStatus === "unavailable" && retrying !== engine }}>
             {#if keyStatus === "reading" || retrying === engine}
               {S.summaryKeyReading()}
             {:else}

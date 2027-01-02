@@ -187,7 +187,7 @@
             role="option"
             aria-selected={index === current}
             tabindex="-1"
-            class:active={index === current}
+            class={{ active: index === current }}
             onclick={() => choose(option)}
           >
             {#if option.kind === "ask"}

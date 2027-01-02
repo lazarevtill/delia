@@ -19,10 +19,10 @@
     {#if step.id === "ai-assistants" && step.state === "waitingForUser"}
       <li class="optional"><AssistantsInvitation /></li>
     {:else}
-      <li class:failed={step.state === "failed"}>
+      <li class={{ failed: step.state === "failed" }}>
         <div class="row">
           <span class="name">{stepName(step.id)}</span>
-          <span class="state" class:done={shownState(step) === "done"}>{stateLabel(shownState(step))}</span>
+          <span class={["state", { done: shownState(step) === "done" }]}>{stateLabel(shownState(step))}</span>
           {#if shownState(step) === "running" && step.progress !== null}
             {@const percent = Math.round(step.progress * 100)}
             {@const text = S.unitPercent(String(percent))}

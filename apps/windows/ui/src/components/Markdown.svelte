@@ -82,7 +82,7 @@
   {:else if block.kind === "paragraph"}
     <p>{@render line(block.runs)}</p>
   {:else}
-    <svelte:element this={block.ordered ? "ol" : "ul"} class:tasks={block.items.some((item) => item.task !== null)}>
+    <svelte:element this={block.ordered ? "ol" : "ul"} class={{ tasks: block.items.some((item) => item.task !== null) }}>
       {#each block.items as item, j (j)}
         {@const index = (item as Numbered).index}
         <li>

@@ -402,11 +402,12 @@
                 {@render time(line)}
               {/if}
               <span
-                class="line"
+                class={["line", {
+                  heard: playable && heardIn(heard, detail.id) === line.id,
+                  marked: heardIn(marked, detail.id) === line.id,
+                  highlighted: starred,
+                }]}
                 data-line-id={line.id}
-                class:heard={playable && heardIn(heard, detail.id) === line.id}
-                class:marked={heardIn(marked, detail.id) === line.id}
-                class:highlighted={starred}
                 ><LineWords note={detail.id} line={line.saved} shown={line.text} {editable} found={byLine.get(line.id)}>
                   {#snippet tools()}
                     {#if detail.status === "ready" && marks.note === detail.id && !marks.view.newer}
