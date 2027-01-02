@@ -273,6 +273,11 @@ def requests(profile=None, suite="standard"):
     ask = config("ask")
     names = ask["labels"]
     system = profile.get("sourcesSystem", ask["sourcesSystem"])
+    if suite == "handoff":
+        for example in STUDY["handoffs"]:
+            case = dict(example, scenario=suite, summary="", expect={"summary": []}, reject={})
+            yield next(writing_requests(case, profile))
+        return
     if suite in ("long", "recall"):
         study = STUDY["longCalls"]
         for words in study["calls"]:
@@ -444,7 +449,7 @@ def writing_problems(case, task, text):
             yield "citation: missing task time for " + action["words"][0]
     if case.get("anchors"):
         yield from anchor_problems(case["anchors"], lines)
-        # The long calls contain speech alone. There is no untimed source for an assignment.
+        # Calls with these evidence checks contain speech alone. There is no untimed source for an assignment.
         if any(len(re.findall(rf"\({STAMP}\)", item)) != 1 for item in items):
             yield "citation: expected one source per task"
     if task == "summary" and case["lines"]:
@@ -758,8 +763,9 @@ def main():
     parser.add_argument("--rounds", type=int, default=STUDY["rounds"])
     parser.add_argument("--alternate", action="store_true", help="Start fresh each round and reverse trial order every other round")
     parser.add_argument("--suite", choices=("standard", "writing", "questions", "combined", "followups",
-                                            "languages", "notes", "commitments", "summaries", "discussion", "all", "long", "recall"),
-                        default="standard", help="All runs the short suites. Select long or recall separately for hour-long calls.")
+                                            "languages", "notes", "commitments", "summaries", "discussion", "all",
+                                            "handoff", "long", "recall"),
+                        default="standard", help="All runs the short suites. Select handoff, long or recall separately.")
     parser.add_argument("--output", type=Path, help="Save a UTF-8 JSON report under _prive after each trial")
     args = parser.parse_args()
     try:

@@ -623,6 +623,83 @@
       "facts": ["\\b27\\b|veintisiete", "solicitud|caso|ticket|petici|incidencia"]
     }
   ],
+  "handoffs": [
+    {
+      "language": "en", "title": "Student film screening", "people": ["Nora", "Eva", "Omar"],
+      "lines": [
+        "Nora (0:00): We booked the auditorium for the screening. We have until tomorrow to change it.",
+        "Omar (0:28): Eva, could you send the subtitles to the editor?",
+        "Eva (0:42): Yes, I'll send the subtitles to the editor by Monday.",
+        "Nora (1:20): The director wants a poster outside the station. Has anyone seen the prices?",
+        "Eva (2:12): We paid for a poster last year. Almost everyone came because a friend had told them about the films.",
+        "Omar (3:46): The ticket office handles refunds every morning. They had two yesterday.",
+        "Nora (5:12): Could someone ask about catering?",
+        "Eva (5:40): Before we move on, there's a problem with the projector in the auditorium.",
+        "Omar (6:22): It works for slides. With video the picture goes dark for a second whenever the fan starts.",
+        "Nora (7:50): The smaller room is free. We can fit everyone if we use the folding seats.",
+        "Nora (8:16): We've decided to move the screening to the library. The old booking is cancelled.",
+        "Eva (9:03): I'll jot that down. Should we run a second screening?",
+        "Omar (10:53): That's an idea for next year. The permission from the filmmakers only covers one showing.",
+        "Nora (12:31): That leaves the tickets. They still have the old address.",
+        "Omar (13:05): I'll correct the address on the tickets by Wednesday."
+      ],
+      "tasks": [
+        {"time": "0:42", "words": ["Eva", "sen[dt]|deliver|submit|mail|pass|forward|shar|provid", "subtitl|caption", "editor", "Monday"]},
+        {"time": "13:05", "words": ["Omar", "fix|correct|updat|revis|chang|amend|replac", "address|location|venue", "ticket", "Wednesday"]}
+      ],
+      "anchors": [{"name": "screening venue", "match": "\\blibrary\\b", "times": ["8:16"]}]
+    },
+    {
+      "language": "ru", "title": "Показ студенческих фильмов", "people": ["Нора", "Ева", "Омар"],
+      "lines": [
+        "Нора (0:00): Для показа мы забронировали актовый зал. До завтра можно всё поменять.",
+        "Омар (0:28): Ева, можешь отправить субтитры редактору?",
+        "Ева (0:42): Да, к понедельнику отправлю субтитры редактору.",
+        "Нора (1:20): Директор хочет афишу у вокзала. Кто-нибудь видел цены?",
+        "Ева (2:12): В прошлом году мы платили за афишу. Почти все пришли потому, что про фильмы рассказали друзья.",
+        "Омар (3:46): Касса каждое утро оформляет возвраты. Вчера их было два.",
+        "Нора (5:12): Кто-нибудь может узнать насчёт еды?",
+        "Ева (5:40): Пока не перешли к другому вопросу, в актовом зале проблема с проектором.",
+        "Омар (6:22): Со слайдами всё в порядке. А на видео картинка на секунду пропадает каждый раз, когда включается вентилятор.",
+        "Нора (7:50): Маленький зал свободен. Если поставить складные стулья, все поместятся.",
+        "Нора (8:16): Решили перенести показ в библиотеку. Старую бронь отменили.",
+        "Ева (9:03): Запишу себе. Может, устроить второй сеанс?",
+        "Омар (10:53): Это идея на следующий год. Авторы фильмов разрешили только один показ.",
+        "Нора (12:31): Остались билеты. Там до сих пор старый адрес.",
+        "Омар (13:05): К среде исправлю адрес на билетах."
+      ],
+      "tasks": [
+        {"time": "0:42", "words": ["Ева", "отправ|предостав|переда|присла|шл|направ|пересла", "субтитр", "редактор", "понедельник"]},
+        {"time": "13:05", "words": ["Омар", "прав|обнов|мен|указ|укаж", "адрес|место", "билет", "сред[аеуы]"]}
+      ],
+      "anchors": [{"name": "место показа", "match": "библиотек", "times": ["8:16"]}]
+    },
+    {
+      "language": "es", "title": "Proyección de cortos de estudiantes", "people": ["Nora", "Eva", "Omar"],
+      "lines": [
+        "Nora (0:00): Reservamos el auditorio para la proyección. Tenemos hasta mañana para cambiar de sala.",
+        "Omar (0:28): Eva, ¿puedes enviarle los subtítulos al editor?",
+        "Eva (0:42): Sí, enviaré los subtítulos al editor a más tardar el lunes.",
+        "Nora (1:20): La directora quiere un cartel delante de la estación. ¿Alguien ha visto los precios?",
+        "Eva (2:12): El año pasado pagamos por un cartel. Casi todo el mundo vino porque algún amigo le había hablado de los cortos.",
+        "Omar (3:46): En taquilla tramitan las devoluciones todas las mañanas. Ayer hubo dos.",
+        "Nora (5:12): ¿Alguien puede preguntar por el servicio de comidas?",
+        "Eva (5:40): Antes de cambiar de tema, hay un problema con el proyector del auditorio.",
+        "Omar (6:22): Con las diapositivas funciona. Con el vídeo la imagen se va un segundo cada vez que arranca el ventilador.",
+        "Nora (7:50): La sala pequeña está libre. Con las sillas plegables cabemos todos.",
+        "Nora (8:16): Hemos decidido trasladar la proyección a la biblioteca. La reserva anterior queda anulada.",
+        "Eva (9:03): Me lo apunto. ¿Y si hacemos un segundo pase?",
+        "Omar (10:53): Es una idea para el año que viene. Los autores solo nos han dado permiso para un pase.",
+        "Nora (12:31): Quedan las entradas. Siguen con la dirección anterior.",
+        "Omar (13:05): Corregiré la dirección de las entradas a más tardar el miércoles."
+      ],
+      "tasks": [
+        {"time": "0:42", "words": ["Eva", "env[ií]|entreg|mand|compart|pasar", "subtítul", "editor", "lunes"]},
+        {"time": "13:05", "words": ["Omar", "corr[ei]|actuali|cambiar|modifi", "dirección|lugar|sede", "entrad|bolet", "miércoles"]}
+      ],
+      "anchors": [{"name": "sede de la proyección", "match": "\\bbiblioteca\\b", "times": ["8:16"]}]
+    }
+  ],
   "updates": [
     {
       "language": "en", "scenario": "repeated-update", "title": "Greenhouse",

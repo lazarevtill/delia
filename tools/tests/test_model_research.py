@@ -21,6 +21,38 @@ def measured(passed, total, start=1):
 
 
 class ModelResearch(unittest.TestCase):
+    # spec: summary R1 R2 R22. The meeting changes venue and only two requests are accepted.
+    def test_handoff_checks_early_and_late_tasks_around_a_change_of_plan(self):
+        rows = list(bench.requests({}, "handoff"))
+        self.assertEqual([c["language"] for c, *_ in rows], ["en", "ru", "es"])
+        self.assertFalse(any(c.get("scenario") == "handoff" for c, *_ in bench.requests({}, "all")))
+        for case, task, _, user in rows:
+            self.assertEqual((case["scenario"], task), ("handoff", "summary"))
+            self.assertTrue(user.endswith("\n".join(case["lines"])))
+            self.assertLess(len(user), bench.LOCAL["maxRequestChars"])
+            evidence = {line.split(" (")[1].split(")")[0]: line for line in case["lines"]}
+            self.assertEqual(len(evidence), len(case["lines"]))
+            first, last = case["tasks"]
+            self.assertEqual([first["time"], last["time"]], ["0:42", "13:05"])
+            items = []
+            for check in (first, last):
+                line = evidence[check["time"]]
+                owner, *words = check["words"]
+                self.assertTrue(line.startswith(owner + " ("))
+                for word in words:
+                    self.assertRegex(line, "(?i)" + word)
+                items.append("- [ ] " + owner + " " + line.split("): ")[1] + " (" + check["time"] + ")")
+            point, = case["anchors"]
+            self.assertEqual(point["times"], ["8:16"])
+            decision = evidence["8:16"].split("): ")[1] + " (8:16)"
+            def errors(*lines):
+                return bench.misses(case, task, "\n".join(lines), "stop")
+            self.assertFalse(errors(decision, *items))
+            self.assertTrue(errors(decision, items[0]))
+            self.assertTrue(errors(decision, items[0].replace("(0:42)", "(0:28)"), items[1]))
+            self.assertTrue(errors(decision, *items, "- [ ] Ask about catering (5:12)"))
+            self.assertTrue(errors(decision.replace("(8:16)", "(0:00)"), *items))
+
     # spec: summary R2 R15 R22. Only the last line commits anyone to future work.
     def test_discussion_and_routine_duties_do_not_assign_work(self):
         checks = list(bench.requests({}, "discussion"))

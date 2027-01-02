@@ -135,6 +135,11 @@ general summary and action list instructions. Scoring rejects unsupported transc
   12 requests. A routine duty, a suggestion and taking notes should create no action items. Only the
   second version ends in an explicit promise. Check the owner, task, deadline and supporting line.
 - `all` runs the union of the short suites, 132 requests per round.
+- `handoff` adds a separate test of three summaries, one per language. In excerpts from a film screening
+  meeting, an editor needs subtitles, the venue changes and the tickets still need fixing. Check that the
+  first task cites the acceptance of the request, and that the last speaker gets the second task. Neither
+  routine work nor the unanswered request about food should become an assignment. Check the final venue
+  against the decision and read the summary for any confusion about the earlier booking.
 - `long` runs separately. Each round asks for three summaries, with one request per call.
   Four speakers cover six topics in order over about an hour in English, Russian or Spanish. Each update has a
   distinct wording. The English and Russian calls are the same ones the Mac's `anHourLongCallOnThisMacsProgram`
