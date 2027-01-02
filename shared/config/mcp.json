@@ -75,7 +75,7 @@
         "id": "codex",
         "kind": "command",
         "program": "codex",
-        "before": ["mcp", "remove", "delia"],
+        "lookup": ["mcp", "get", "delia"],
         "arguments": ["mcp", "add", "delia", "--", "{0}"],
         "copy": "codex mcp add delia -- \"{0}\""
       },

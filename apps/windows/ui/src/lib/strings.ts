@@ -1532,6 +1532,18 @@ export const S = {
     const es = "Texto de configuración de «{0}»";
     return fill(pick(en, ru, es), [a0]);
   },
+  mcpCodexHint(): string {
+    const en = "Running the copied command can overwrite the “delia” entry and its settings in Codex.";
+    const ru = "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex.";
+    const es = "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex.";
+    return pick(en, ru, es);
+  },
+  mcpCodexExisting(): string {
+    const en = "Codex already has a “delia” entry, and replacing it will reset its settings.";
+    const ru = "В Codex уже есть запись «delia», и при замене её настройки сбросятся.";
+    const es = "Codex ya tiene una entrada «delia» y al reemplazarla se restablecerán sus ajustes.";
+    return pick(en, ru, es);
+  },
   mcpReplace(): string {
     const en = "Replace entry";
     const ru = "Заменить запись";

@@ -17,7 +17,7 @@
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1). Opening the page only reads the saved setting and installed apps.
   import { onMount, tick } from "svelte";
-  import { appName, manualSetup, setupHint, setupMessage } from "../lib/ai-apps.ts";
+  import { appName, canReplace, manualSetup, setupHint, setupMessage } from "../lib/ai-apps.ts";
   import { S } from "../lib/strings.ts";
 
   onMount(() => { void actions.refresh(); });
@@ -115,7 +115,7 @@
       {@const other = row.id === "other-mcp"}
       {@const plugin = row.id === "chatgpt-desktop"}
       {@const hint = setupHint(row)}
-      {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : "mcp-draft"}
+      {@const hintId = plugin ? "mcp-plugin" : other ? "mcp-other" : row.id === "codex" ? "mcp-codex" : "mcp-draft"}
       {@const description = hint ? (detail ? detail + " " + hintId : hintId) : detail}
       {@const copyLabel = plugin ? S.mcpCopyRequestLabel(name) : other ? S.mcpCopyEntryLabel(name) : S.mcpCopyLabel(name)}
       <li>
@@ -143,7 +143,7 @@
           </div>
         </div>
         {#if hint}<p class="line" id={hintId}>{hint}</p>{/if}
-        <div role="status" aria-atomic="true">
+        <div id={"status-" + row.id} role="status" aria-atomic="true">
           {#if message}<p class="line">{message}</p>{/if}
           {#if removed && (outcome !== "removed" || action)}
             <p class="line">{S.mcpRemoved(name)}</p>
@@ -160,17 +160,17 @@
           ></textarea>
           <p class="line">{fallback.hint}</p>
         {/if}
-        {#if outcome === "failed" && !removed && row.kind === "command"}
-          <p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>
+        {#if canReplace(row, outcome) && !removed}
+          {#if outcome === "failed"}<p id={"replace-" + row.id}>{S.mcpReplaceWarning()}</p>{/if}
           <button
             type="button"
             aria-label={S.mcpReplaceLabel(name)}
-            aria-describedby={"replace-" + row.id}
+            aria-describedby={(outcome === "existing" ? "status-" : "replace-") + row.id}
             aria-disabled={!!action}
             onclick={(event) => showResult(event, actions.connect(row, false, true))}>{S.mcpReplace()}</button
           >
         {/if}
-        {#if row.kind === "command" && (outcome === "notFound" || outcome === "failed" || outcome === "slow" || removed)}
+        {#if row.kind === "command" && (outcome === "notFound" || outcome === "existing" || outcome === "failed" || outcome === "slow" || removed)}
           <button
             type="button"
             aria-label={S.mcpChooseLabel(name)}

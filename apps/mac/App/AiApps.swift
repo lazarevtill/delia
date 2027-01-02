@@ -33,6 +33,8 @@ struct AiClient: Decodable, Sendable {
     /// A private plugin request to paste into Plugin Creator. Delia never writes the manifest.
     var pluginManifest: String?
     var program: String?
+    /// Check whether add would overwrite an existing entry. Discard the program's output.
+    var lookup: [String]?
     var before: [String]?
     var arguments: [String]?
     var bundleIds: [String]?
@@ -41,6 +43,9 @@ struct AiClient: Decodable, Sendable {
     var encoding: Encoding?
     /// Its Copy gives an entry for the app's own settings, not a line for Terminal.
     var copiesAnEntry: Bool { copy.hasPrefix("{") }
+    func canReplace(_ outcome: AiAppOutcome?) -> Bool {
+        kind == .command && (lookup != nil ? outcome == .existing : before != nil && outcome == .failed)
+    }
     /// /mcp lists servers in a new Claude Code or Codex chat. Keep the hint out of the copied command.
     @MainActor func withConnectionCheck(_ text: String) -> String {
         guard kind == .command, id == "claude-code" || id == "codex" else { return text }
@@ -112,12 +117,12 @@ enum RunEnd: Equatable, Sendable { case ended(Int32), timedOut }
 
 /// The one line, or the one card, under an app's row after a click.
 enum AiAppOutcome: Equatable, Sendable {
-    case added, finishIn, failed, removed, slow, notFound, copied, copiedEntry
+    case added, finishIn, existing, failed, removed, slow, notFound, copied, copiedEntry
     case copyFailed(text: String, entry: Bool)
 
     var offersRecovery: Bool {
         switch self {
-        case .notFound, .failed, .slow, .removed: true
+        case .notFound, .existing, .failed, .slow, .removed: true
         default: false
         }
     }
@@ -205,9 +210,9 @@ func aiAppName(_ id: String) -> String {
     /// Keep the failure at the control that needed the switch saved, even at the end of Settings.
     enum SaveFailure: Equatable { case toggle, setup(String) }
     private(set) var saveFailure: SaveFailure?
-    /// Reuse a successful choice. A failed add's program belongs only to an explicit Replace.
+    /// Reuse a successful choice. Replace uses the exact program that found the entry or refused to add it.
     @ObservationIgnored private var chosen: [String: URL] = [:]
-    @ObservationIgnored private var failedProgram: [String: URL] = [:]
+    @ObservationIgnored private var replacementProgram: [String: URL] = [:]
     @ObservationIgnored private var shellPath: String?
 
     /// `launch` is the launch's arguments: a check launch holds every outside step, also those `outside` sets first, as a
@@ -267,17 +272,17 @@ func aiAppName(_ id: String) -> String {
             saveFailure = nil
             if !on {
                 outcomes = Dictionary(uniqueKeysWithValues: removedEntries.map { ($0, .removed) })
-                chosen.removeAll(); failedProgram.removeAll()
+                chosen.removeAll(); replacementProgram.removeAll()
             }
         } catch { saveFailed(.toggle) }
     }
 
     // Take Quit's wait at the click. Release it when the switch is saved or needs no save, before a client command.
-    // An ordinary Connect never removes a working entry. Only an explicit Replace after an add failed may do that.
+    // Only an explicit Replace can ask Claude to remove an entry or update a known Codex entry.
     @discardableResult func connect(_ id: String, replace: Bool = false) -> Task<Void, Never> {
         guard !mustMove, !switchingOff, !running.contains(id), let client = config.clients.first(where: { $0.id == id }), client.kind != .copy,
-              !replace || (client.kind == .command && client.before != nil && !removedEntries.contains(id)
-                           && outcomes[id] == .failed && failedProgram[id] != nil) else { return Task {} }
+              !replace || (client.canReplace(outcomes[id]) && !removedEntries.contains(id) && replacementProgram[id] != nil)
+        else { return Task {} }
         running.insert(id)
         let saving = quitWaits(), token = revocation
         return Task {
@@ -288,13 +293,13 @@ func aiAppName(_ id: String) -> String {
                 outcomes[id] = installLink(client, helper: helper.path).map { open($0) } == true ? .finishIn : .notFound
                 return
             }
-            let previous = replace ? failedProgram[id] : chosen[id]
+            let previous = replace ? replacementProgram[id] : chosen[id]
             if previous == nil {
                 shellPath = await loginPath()
                 guard token == revocation else { return }
             }
             guard let program = previous ?? find(client.program), isProgram(program) else {
-                chosen[id] = nil; failedProgram[id] = nil; outcomes[id] = .notFound; return
+                chosen[id] = nil; replacementProgram[id] = nil; outcomes[id] = .notFound; return
             }
             await install(client, program, token: token, replace: replace)
         }
@@ -314,7 +319,7 @@ func aiAppName(_ id: String) -> String {
             choosing -= 1
             guard let program = picked, token == revocation else { saving.finish(); return }
             guard await turnOn(saving, token, for: id) else { return }
-            chosen[id] = nil; failedProgram[id] = nil
+            chosen[id] = nil; replacementProgram[id] = nil
             guard isProgram(program) else { outcomes[id] = .notFound; return }
             chosen[id] = program
             await install(client, program, token: token, replace: false)
@@ -390,6 +395,23 @@ func aiAppName(_ id: String) -> String {
         let path = ([program.deletingLastPathComponent().path] + folders.map(\.path) + [shellPath, ProcessInfo.processInfo.environment["PATH"]].compactMap { $0 })
             .joined(separator: ":")
         func filled(_ words: [String]) -> [String] { words.map { $0.replacingOccurrences(of: "{0}", with: helper) } }
+        if !replace, let lookup = client.lookup {
+            // Codex updates a duplicate on add. Its get exits 0 for an existing entry and 1 for no match.
+            let status = await run(program, lookup, path, home, config.commandSeconds, limit)
+            guard token == revocation else { return }
+            guard status == .ended(1) else {
+                if status == .ended(0) {
+                    replacementProgram[client.id] = program
+                    outcomes[client.id] = .existing
+                } else {
+                    chosen[client.id] = nil; replacementProgram[client.id] = nil
+                    outcomes[client.id] = status == .timedOut ? .slow : .failed
+                }
+                return
+            }
+            guard checkHelper() else { return }
+        }
+        let removing = replace && client.before != nil
         if replace, let before = client.before {
             let removal = await run(program, filled(before), path, home, config.commandSeconds, limit)
             if removal == .ended(0) { removedEntries.insert(client.id) }
@@ -409,15 +431,15 @@ func aiAppName(_ id: String) -> String {
             if outcomes[client.id] == .removed { outcomes[client.id] = nil }
         }
         guard token == revocation else {
-            if replace && result != .ended(0) { outcomes[client.id] = .removed }
+            if removing && result != .ended(0) { outcomes[client.id] = .removed }
             return
         }
-        failedProgram[client.id] = result == .ended(0) ? nil : program
+        replacementProgram[client.id] = result == .ended(0) ? nil : program
         if result != .ended(0) { chosen[client.id] = nil }
         outcomes[client.id] = switch result {
         case .ended(0): .added
-        case .timedOut: replace ? .removed : .slow
-        case .ended: replace ? .removed : .failed
+        case .timedOut: removing ? .removed : .slow
+        case .ended: removing ? .removed : .failed
         }
     }
 }

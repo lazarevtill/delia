@@ -36,9 +36,9 @@
         "--",
         "C:\\Users\\Ana Ruiz\\AppData\\Local\\Delia\\delia-mcp.exe"
       ],
-      "before": [
+      "lookup": [
         "mcp",
-        "remove",
+        "get",
         "delia"
       ]
     },

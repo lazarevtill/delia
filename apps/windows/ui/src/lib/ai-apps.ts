@@ -24,7 +24,7 @@ export interface McpView {
 }
 
 /** The answer of `mcp_connect`. */
-export type Connected = "added" | "failed" | "removed" | "slow" | "opened" | "notFound" | "cancelled";
+export type Connected = "added" | "existing" | "failed" | "removed" | "slow" | "opened" | "notFound" | "cancelled";
 
 /** An app's name; an id the window does not know is shown as it is. */
 export function appName(id: string): string {
@@ -55,6 +55,8 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
   switch (connected) {
     case "added":
       return { text: withConnectionCheck(row, S.mcpAdded(name)), choose: false };
+    case "existing":
+      return { text: S.mcpCodexExisting(), choose: false };
     case "failed":
       return { text: S.mcpFailed(name), choose: false };
     case "removed":
@@ -72,6 +74,7 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
 
 /** Shown before the user gives an app the setup text. */
 export function setupHint(row: AppRow): string | undefined {
+  if (row.id === "codex") return S.mcpCodexHint();
   if (row.kind === "prompt") return S.mcpDraftHint();
   if (row.id === "chatgpt-desktop") return S.mcpPluginHint();
   if (row.id === "other-mcp") return S.mcpOtherHint();
@@ -91,6 +94,11 @@ export function pasteLine(row: AppRow): string {
 }
 
 type Outcome = Connected | "copied" | "copiedEntry" | "copyFailed" | "entryFailed";
+
+/** Codex can update an entry in place. Only Claude Code needs a removal after an unsuccessful add. */
+export function canReplace(row: AppRow, outcome?: Outcome): boolean {
+  return row.kind === "command" && (row.id === "codex" ? outcome === "existing" : outcome === "failed");
+}
 
 /** A refused clipboard write leaves only what that button would have copied. */
 export function manualSetup(row: AppRow, outcome?: Outcome) {
@@ -182,11 +190,11 @@ export function assistantSetup(state: SetupState, io: SetupIO) {
   async function connect(row: AppRow, choose = false, replace = false) {
     const id = row.id;
     if (state.running[id] || !state.helperReady || row.kind === "terminal" || row.kind === "copy") return;
-    if (replace && (row.kind !== "command" || state.removed[id] || state.outcomes[id] !== "failed")) return;
+    if (replace && (state.removed[id] || !canReplace(row, state.outcomes[id]))) return;
     const token = revocation;
-    const pick = choose || (replace && chosen.has(id));
     const previous = state.outcomes[id];
-    const keep = previous === "notFound" || previous === "failed" || previous === "removed" || previous === "slow";
+    const pick = choose || (replace && previous !== "existing" && chosen.has(id));
+    const keep = previous === "notFound" || previous === "existing" || previous === "failed" || previous === "removed" || previous === "slow";
     if (!keep) delete state.outcomes[id];
     state.running[id] = replace ? "replace" : choose ? "choose" : "connect";
     try {

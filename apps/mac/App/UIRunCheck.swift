@@ -690,7 +690,7 @@ struct UICheckConfig: Decodable {
         func shows(_ texts: [String]) -> Bool { let nodes = all(); return texts.allSatisfy { UIRunCheckRules.shows(nodes, $0) } }
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
-        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
+        try await until("ai-apps") { shows([S.mcpHeading(), S.mcpReadOnlyScope(), S.mcpProvider(), S.mcpCodexHint(), S.mcpDraftHint(), S.mcpPluginHint(), S.mcpOtherHint()] + names) && apps.rows.count == names.count }
         try require(!apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0"), "ai-apps-initial-off")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-enable")
         try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }

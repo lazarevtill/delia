@@ -389,16 +389,16 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func codexGetsTheConfigsExactArguments() async throws {
     let bench = try Bench(); defer { bench.remove() }
-    try bench.program(bench.lib, "codex", bench.records("codex.log"))
+    try bench.program(bench.lib, "codex", bench.records("codex.log") + "\n[ \"$2\" != get ]")
     await bench.apps.connect("codex").value
     let runs = bench.runs("codex.log")
-    #expect(runs.map(\.arguments) == [try bench.words("codex", false)])
-    #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 1)
+    #expect(runs.map(\.arguments) == [["mcp", "get", "delia"], try bench.words("codex", false)])
+    #expect(runs.allSatisfy { $0.folder == bench.home && $0.home == bench.root.path } && runs.count == 2)
     #expect(bench.apps.outcomes["codex"] == .added)
 }
 
-// A fake that keeps one entry, refuses to add it again while it exists, as `claude mcp add` does, and fails to remove
-// one that is not there. After a move the previous path survives a second Connect until the user selects Replace.
+// Claude refuses to add a duplicate. Codex overwrites an existing entry on add, and can update without a removal.
+// After a move the previous path must survive a second Connect until the user selects Replace.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func replaceUpdatesAnExistingEntryOnlyAfterTheUserAsks() async throws {
     for (id, program) in [("claude-code", "claude"), ("codex", "codex")] {
@@ -407,8 +407,9 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         try bench.program(bench.bin, program, """
             for a in "$@"; do last="$a"; done
             case "$2" in
-            remove) [ -f '\(entry)' ] || exit 1; rm '\(entry)';;
-            add) [ -f '\(entry)' ] && { echo "MCP server delia already exists" >&2; exit 1; }; printf '%s\\n' "$last" > '\(entry)';;
+            get) [ '\(program)' = codex ] && [ -f '\(entry)' ] || exit 1;;
+            remove) [ '\(program)' = claude ] && [ -f '\(entry)' ] || exit 1; rm '\(entry)';;
+            add) [ '\(program)' = claude ] && [ -f '\(entry)' ] && exit 1; printf '%s\\n' "$last" > '\(entry)';;
             *) exit 2;;
             esac
             """)
@@ -418,11 +419,50 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         bench.apps.helper = URL(filePath: "/Applications/Delia.app/Contents/MacOS/delia-mcp")
         await bench.apps.connect(id, replace: true).value // no failed add yet
         await bench.apps.connect(id).value
-        #expect(bench.apps.outcomes[id] == .failed)
+        #expect(bench.apps.outcomes[id] == (program == "codex" ? .existing : .failed))
         #expect(try String(contentsOfFile: entry, encoding: .utf8) == previous + "\n")
         await bench.apps.connect(id, replace: true).value
         #expect(bench.apps.outcomes[id] == .added && (try? String(contentsOfFile: entry, encoding: .utf8)) == bench.helper + "\n", "\(id)")
     }
+}
+
+// spec: mcp R1. An update attempt cannot lose a Codex entry to a removal. A timeout cannot authorize a retry.
+@MainActor @Test func codexNeverDeletesAnEntryAfterFindingIt() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, calls = Shared<[String]>([])
+    apps.isProgram = { _ in true }
+    apps.run = { _, words, _, _, _, _ in
+        calls.value.append(words[1])
+        return words[1] == "get" ? .ended(0) : .ended(1)
+    }
+    await apps.connect("codex").value
+    #expect(apps.outcomes["codex"] == .existing && calls.value == ["get"])
+    await apps.connect("codex", replace: true).value
+    #expect(apps.outcomes["codex"] == .failed && apps.removedEntries.isEmpty)
+    await apps.connect("codex", replace: true).value
+    #expect(calls.value == ["get", "add"])
+    apps.run = { _, words, _, _, _, _ in calls.value.append(words[1]); return .timedOut }
+    await apps.connect("codex").value
+    await apps.connect("codex", replace: true).value
+    #expect(apps.outcomes["codex"] == .slow && calls.value == ["get", "add", "get"])
+}
+
+// spec: mcp R1. Turning access off while Codex is checking for an entry cancels the add.
+@MainActor @Test(.timeLimit(.minutes(1))) func revokingDuringCodexLookupStopsTheAdd() async throws {
+    let bench = try Bench(); defer { bench.remove() }
+    let apps = bench.apps, calls = Shared<[String]>([]), finish = Shared(false)
+    apps.isProgram = { _ in true }
+    apps.run = { _, words, _, _, _, _ in
+        calls.value.append(words[1])
+        while !finish.value { await Task.yield() }
+        return .ended(1)
+    }
+    let task = apps.connect("codex")
+    try await waitUntil { !calls.value.isEmpty }
+    await apps.setSwitch(false)
+    finish.value = true
+    await task.value
+    #expect(calls.value == ["get"] && apps.outcomes.isEmpty && !apps.on)
 }
 
 // spec: mcp R1
@@ -477,7 +517,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         let pids = bench.root.appending(path: "pids").path
         try bench.program(bench.bin, program, "trap '' TERM\nsleep 60 &\necho $! >> '\(pids)'\nexit \(status)")
         await bench.apps.connect(id).value
-        #expect(bench.apps.outcomes[id] == outcome && bench.pids("pids").count == 1, "\(id)")
+        #expect(bench.apps.outcomes[id] == outcome && bench.pids("pids").count == (id == "codex" ? 2 : 1), "\(id)")
         #expect(try await ended(bench.pids("pids")), "\(id): the children have exited")
     }
 }
@@ -809,15 +849,15 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         adds.value += 1
         return .ended(1)
     }
-    await bench.apps.connect("codex").value
-    let task = bench.apps.connect("codex", replace: true)
+    await bench.apps.connect("claude-code").value
+    let task = bench.apps.connect("claude-code", replace: true)
     try await waitUntil { removing.value }
     await bench.apps.setSwitch(false)
     answer.value = true
     await task.value
-    #expect(!bench.apps.on && adds.value == 1 && bench.apps.outcomes["codex"] == .removed)
+    #expect(!bench.apps.on && adds.value == 1 && bench.apps.outcomes["claude-code"] == .removed)
     await bench.apps.setSwitch(false)
-    #expect(bench.apps.outcomes["codex"] == .removed)
+    #expect(bench.apps.outcomes["claude-code"] == .removed)
 }
 
 // spec: mcp R1. An older save coming back cannot let a new action past Off while its write is pending.
@@ -852,7 +892,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
         try writeAtomic(data, to: file)
     })
     defer { bench.remove() }
-    let apps = bench.apps, id = "codex"
+    let apps = bench.apps, id = "claude-code"
     apps.isProgram = { _ in true }
     apps.run = { _, words, _, _, _, _ in .ended(words.contains("remove") ? 0 : 1) }
     await apps.connect(id).value
@@ -886,7 +926,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
     bench.apps.choose = { _ in wrong }
     await bench.apps.chooseProgram("codex").value
     #expect(bench.apps.outcomes["codex"] == .failed)
-    let good = try bench.program(bench.bin, "codex", "exit 0")
+    let good = try bench.program(bench.bin, "codex", "[ \"$2\" != get ]")
     await bench.apps.connect("codex").value
     #expect(bench.apps.outcomes["codex"] == .added)
     let missing = bench.root.appending(path: "missing")
@@ -923,7 +963,7 @@ private func ended(_ pids: [pid_t]) async throws -> Bool {
 // spec: mcp R1. Only a confirmed add can retire the warning, even after another failure or a copy.
 @MainActor @Test(.timeLimit(.minutes(1))) func aCopyAfterAFailedRetryKeepsTheRemovalWarning() async throws {
     let bench = try Bench(); defer { bench.remove() }
-    let apps = bench.apps, id = "codex"
+    let apps = bench.apps, id = "claude-code"
     let removals = Shared(0)
     apps.isProgram = { _ in true }
     apps.run = { _, words, _, _, _, _ in

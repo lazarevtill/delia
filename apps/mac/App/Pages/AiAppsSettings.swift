@@ -63,6 +63,7 @@ private struct AiAppRow: View {
     private var running: Bool { apps.running.contains(client.id) }
     private var plugin: Bool { client.pluginManifest != nil }
     private var setupHint: String? {
+        if client.lookup != nil { return S.mcpCodexHint() }
         if client.kind == .prompt { return S.mcpDraftHint() }
         if client.kind == .copy { return plugin ? S.mcpPluginHint() : S.mcpOtherHint() }
         return nil
@@ -83,6 +84,7 @@ private struct AiAppRow: View {
     private var result: String? {
         switch outcome {
         case .added: return client.withConnectionCheck(S.mcpAdded(name))
+        case .existing: return S.mcpCodexExisting()
         case .finishIn: return client.kind == .prompt ? S.mcpSendIn(name) : S.mcpFinishIn(name)
         case .failed: return S.mcpFailed(name)
         case .removed: return S.mcpRemoved(name)
@@ -117,10 +119,11 @@ private struct AiAppRow: View {
                     Button(S.mcpChoose()) { apps.chooseProgram(client.id) }
                         .accessibilityLabel(S.mcpChooseLabel(name))
                 }
-                if outcome == .failed && !removed && client.before != nil {
-                    line(S.mcpReplaceWarning())
+                if client.canReplace(outcome) && !removed {
+                    if client.before != nil { line(S.mcpReplaceWarning()) }
                     Button(S.mcpReplace(), role: .destructive) { apps.connect(client.id, replace: true) }
                         .accessibilityLabel(S.mcpReplaceLabel(name))
+                        .accessibilityHint(client.lookup == nil ? S.mcpReplaceWarning() : S.mcpCodexExisting())
                 }
                 if client.kind == .prompt && outcome != nil {
                     Button(S.mcpCopyEntry()) { apps.copySetup(client.id, entry: true) }

@@ -1805,6 +1805,20 @@ pub mod s {
         fill(pick(en, ru, es), &[a0])
     }
 
+    pub fn mcp_codex_hint() -> String {
+        let en = "Running the copied command can overwrite the “delia” entry and its settings in Codex.";
+        let ru = "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex.";
+        let es = "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_codex_existing() -> String {
+        let en = "Codex already has a “delia” entry, and replacing it will reset its settings.";
+        let ru = "В Codex уже есть запись «delia», и при замене её настройки сбросятся.";
+        let es = "Codex ya tiene una entrada «delia» y al reemplazarla se restablecerán sus ajustes.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_replace() -> String {
         let en = "Replace entry";
         let ru = "Заменить запись";

@@ -8,6 +8,7 @@ use crate::notes::NotesState;
 use crate::strings::s;
 use delia_store::settings::{mcp_server_on, save_mcp_access, saved_mcp_access};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
 #[cfg(windows)]
@@ -75,6 +76,9 @@ struct Client {
     /// A command app's program, found by its name with one of `extensions`.
     #[serde(default)]
     program: Option<String>,
+    /// Check for an existing entry if the program can overwrite it on add.
+    #[serde(default)]
+    lookup: Vec<String>,
     /// Remove Delia's own entry, only at a separate Replace click.
     #[serde(default)]
     before: Vec<String>,
@@ -189,6 +193,8 @@ pub struct McpView {
 pub enum Connected {
     /// The app's command added Delia.
     Added,
+    /// The program found an entry that an ordinary add would replace.
+    Existing,
     /// The app's command ended with another status, or could not start.
     Failed,
     /// Replace removed the old entry but the app did not confirm the new one.
@@ -265,7 +271,14 @@ pub async fn mcp_connect(
             })
         }
         _ => {
-            let program = if choose {
+            let checked = !client.lookup.is_empty() && replace;
+            let program = if checked {
+                // Update only the installation whose entry the user has just been told about.
+                let Some(program) = running.take_checked().filter(|path| is_program(path)) else {
+                    return Ok(Connected::NotFound);
+                };
+                program
+            } else if choose {
                 let owner = crate::dialog_owner(&app);
                 let title = s::mcp_choose_label(&app_name(&client.id));
                 let types = [(s::mcp_choose_filter(), pattern(&SETUP.extensions))];
@@ -292,17 +305,24 @@ pub async fn mcp_connect(
                 filled(&client.arguments, &helper),
             );
             tauri::async_runtime::spawn_blocking(move || {
-                add_entry(&before, &arguments, replace, |words| {
+                if !checked {
+                    running.take_checked();
+                }
+                let result = add_entry(&client.lookup, &before, &arguments, replace, |words| {
                     if !running.active()
                         || !mcp_server_on(app.state::<NotesState>().data_dir.root())
                     {
-                        return Connected::Cancelled;
+                        return Err(Connected::Cancelled);
                     }
                     if !helper_ready(&helper) {
-                        return Connected::Failed;
+                        return Err(Connected::Failed);
                     }
                     run(&program, words)
-                })
+                });
+                if result == Connected::Existing {
+                    running.remember(&program);
+                }
+                result
             })
             .await
             .map_err(|e| e.to_string())
@@ -311,61 +331,87 @@ pub async fn mcp_connect(
 }
 
 fn add_entry(
+    lookup: &[String],
     before: &[String],
     arguments: &[String],
     replace: bool,
-    mut execute: impl FnMut(&[String]) -> Connected,
+    mut execute: impl FnMut(&[String]) -> Result<i32, Connected>,
 ) -> Connected {
-    if !replace || before.is_empty() {
-        return execute(arguments);
+    // Codex get returns 0 for an existing entry and 1 for no match. Keep the output private.
+    if !replace && !lookup.is_empty() {
+        match execute(lookup) {
+            Ok(0) => return Connected::Existing,
+            Ok(1) => {}
+            Ok(_) => return Connected::Failed,
+            Err(outcome) => return outcome,
+        }
     }
-    match execute(before) {
-        Connected::Added => match execute(arguments) {
-            Connected::Added => Connected::Added,
-            _ => Connected::Removed,
-        },
-        other => other,
+    let removing = replace && !before.is_empty();
+    if removing {
+        match execute(before) {
+            Ok(0) => {}
+            Ok(_) => return Connected::Failed,
+            Err(outcome) => return outcome,
+        }
+    }
+    match execute(arguments) {
+        Ok(0) => Connected::Added,
+        _ if removing => Connected::Removed,
+        Ok(_) => Connected::Failed,
+        Err(outcome) => outcome,
     }
 }
 
-/// The apps whose Connect runs now, kept by the shell, so neither a Settings page made again nor another window starts
-/// a second one beside it.
-static RUNNING: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+/// One command at a time per client across windows. Only an explicit Replace can reuse a checked path.
+struct Commands {
+    active: BTreeMap<String, bool>,
+    checked: BTreeMap<String, PathBuf>,
+}
+static COMMANDS: Mutex<Commands> = Mutex::new(Commands {
+    active: BTreeMap::new(),
+    checked: BTreeMap::new(),
+});
 
-/// An app's place in `RUNNING`, given back when its Connect ends, however it ends.
+/// An app's place in `active`, given back when its Connect ends, however it ends.
 struct Running(String);
 
 impl Running {
     fn start(id: &str) -> Option<Running> {
-        let mut running = RUNNING.lock().unwrap();
-        if running.iter().any(|(other, _)| other == id) {
+        let mut commands = COMMANDS.lock().unwrap();
+        if commands.active.contains_key(id) {
             return None;
         }
-        running.push((id.to_string(), true));
+        commands.active.insert(id.to_string(), true);
         Some(Running(id.to_string()))
     }
 
     fn cancel_pending() {
-        for (_, active) in RUNNING.lock().unwrap().iter_mut() {
+        let mut commands = COMMANDS.lock().unwrap();
+        commands.checked.clear();
+        for active in commands.active.values_mut() {
             *active = false;
         }
     }
 
     fn active(&self) -> bool {
-        RUNNING
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(id, active)| id == &self.0 && *active)
+        COMMANDS.lock().unwrap().active.get(&self.0) == Some(&true)
+    }
+
+    fn remember(&self, program: &Path) {
+        let mut commands = COMMANDS.lock().unwrap();
+        if commands.active.get(&self.0) == Some(&true) {
+            commands.checked.insert(self.0.clone(), program.to_owned());
+        }
+    }
+
+    fn take_checked(&self) -> Option<PathBuf> {
+        COMMANDS.lock().unwrap().checked.remove(&self.0)
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        RUNNING
-            .lock()
-            .unwrap()
-            .retain(|(other, _)| other != &self.0);
+        COMMANDS.lock().unwrap().active.remove(&self.0);
     }
 }
 
@@ -717,7 +763,7 @@ fn find_program(
 /// job, from before its first instruction, which ends it and everything it started once it ends, at `commandSeconds`,
 /// or when Delia ends.
 #[cfg(windows)]
-fn run(program: &Path, arguments: &[String]) -> Connected {
+fn run(program: &Path, arguments: &[String]) -> Result<i32, Connected> {
     let mut path: Vec<PathBuf> = program
         .parent()
         .map(Path::to_path_buf)
@@ -743,7 +789,7 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
         command.current_dir(home);
     }
     let Ok(mut child) = command.spawn() else {
-        return Connected::Failed;
+        return Err(Connected::Failed);
     };
     let job = match crate::local_engine::job(&child)
         .and_then(|job| crate::local_engine::resume(child.id()).map(|()| job))
@@ -752,7 +798,7 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
-            return Connected::Failed;
+            return Err(Connected::Failed);
         }
     };
     // SAFETY: the child's process handle is valid until `child` drops, after the wait.
@@ -763,12 +809,13 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
         )
     };
     let outcome = if waited == WAIT_OBJECT_0 {
-        match child.wait() {
-            Ok(status) if status.success() => Connected::Added,
-            _ => Connected::Failed,
-        }
+        child
+            .wait()
+            .ok()
+            .and_then(|status| status.code())
+            .ok_or(Connected::Failed)
     } else {
-        Connected::Slow
+        Err(Connected::Slow)
     };
     // Closing the job ends whatever the command left running.
     drop(job);
@@ -806,7 +853,7 @@ fn registered(scheme: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn run(program: &Path, arguments: &[String]) -> Connected {
+fn run(program: &Path, arguments: &[String]) -> Result<i32, Connected> {
     let mut command = Command::new(program);
     // A desktop launcher may not see the user's runtime manager. Let an env shebang find the
     // runtime beside the chosen program, without changing Delia's own search path.
@@ -825,21 +872,15 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
         command.current_dir(home);
     }
     let Ok((mut child, guard)) = crate::child::spawn(command) else {
-        return Connected::Failed;
+        return Err(Connected::Failed);
     };
     let until = std::time::Instant::now()
         + std::time::Duration::from_secs(u64::from(SETUP.command_seconds));
     let outcome = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                break if status.success() {
-                    Connected::Added
-                } else {
-                    Connected::Failed
-                };
-            }
-            Err(_) => break Connected::Failed,
-            Ok(None) if std::time::Instant::now() >= until => break Connected::Slow,
+            Ok(Some(status)) => break status.code().ok_or(Connected::Failed),
+            Err(_) => break Err(Connected::Failed),
+            Ok(None) if std::time::Instant::now() >= until => break Err(Connected::Slow),
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(
                 crate::local_engine::poll_ms(),
             )),
@@ -891,7 +932,7 @@ mod tests {
         }
         let outcome = super::run(&client, &["add".into()]);
         std::fs::remove_dir_all(folder).unwrap();
-        assert_eq!(outcome, super::Connected::Added);
+        assert_eq!(outcome, Ok(0));
     }
 
     // spec: mcp R1
@@ -972,6 +1013,8 @@ mod tests {
         text: Option<String>,
         #[serde(default)]
         arguments: Vec<String>,
+        #[serde(default)]
+        lookup: Vec<String>,
         #[serde(default)]
         before: Vec<String>,
         #[serde(default)]
@@ -1090,6 +1133,7 @@ mod tests {
                 "{}",
                 text.id
             );
+            assert_eq!(client.lookup, text.lookup, "{}", text.id);
             let links = s::each(|| link(client, &fixture.helper));
             assert_eq!(links[0], text.link, "{}", text.id);
             // Windows opens no link longer than INTERNET_MAX_URL_LENGTH, 2083; 120 of it for a longer user name.
@@ -1190,16 +1234,68 @@ mod tests {
         );
         assert!(Running::start("test-other").is_some(), "another app's");
         assert!(first.active());
+        let selected = PathBuf::from("selected program");
+        first.remember(&selected);
+        drop(first);
+        let first = Running::start("test-app").unwrap();
+        assert!(
+            Running::start("test-other")
+                .unwrap()
+                .take_checked()
+                .is_none()
+        );
+        assert_eq!(first.take_checked().as_ref(), Some(&selected));
+        assert!(
+            first.take_checked().is_none(),
+            "replacement is a single click"
+        );
+        first.remember(&selected);
         Running::cancel_pending();
         assert!(
             !first.active(),
             "turning access off cancels pending pickers"
         );
+        first.remember(&selected);
         drop(first);
+        let next = Running::start("test-app").unwrap();
+        assert!(next.active(), "a new click can start once it ended");
         assert!(
-            Running::start("test-app").unwrap().active(),
-            "a new click can start once it ended"
+            next.take_checked().is_none(),
+            "revocation clears even a late lookup"
         );
+    }
+
+    // spec: mcp R1. Codex overwrites duplicates. It must never get an add after finding an existing entry,
+    // a timeout, a failed launch or a cancellation. Its explicit update needs no removal.
+    #[test]
+    fn codex_adds_only_after_a_missing_entry_or_an_explicit_replace() {
+        use super::Connected::{Added, Cancelled, Existing, Failed, Slow};
+        let get = ["get".to_string()];
+        let add = ["add".to_string()];
+        for (replace, first, expected, calls) in [
+            (false, Ok(0), Existing, vec!["get"]),
+            (false, Ok(1), Added, vec!["get", "add"]),
+            (false, Ok(2), Failed, vec!["get"]),
+            (false, Err(Slow), Slow, vec!["get"]),
+            (false, Err(Cancelled), Cancelled, vec!["get"]),
+            (false, Err(Failed), Failed, vec!["get"]),
+            (true, Ok(0), Added, vec!["add"]),
+            (true, Ok(1), Failed, vec!["add"]),
+            (true, Err(Slow), Slow, vec!["add"]),
+        ] {
+            let mut seen = Vec::new();
+            let mut result = Some(first);
+            let answer = super::add_entry(&get, &[], &add, replace, |args| {
+                seen.push(args[0].clone());
+                result.take().unwrap_or(Ok(0))
+            });
+            assert_eq!(seen, calls);
+            assert_eq!(answer, expected);
+        }
+        let interrupted = super::add_entry(&get, &[], &add, false, |args| {
+            if args == get { Ok(1) } else { Err(Cancelled) }
+        });
+        assert_eq!(interrupted, Cancelled);
     }
 
     // spec: mcp R1
@@ -1209,18 +1305,18 @@ mod tests {
         let remove = ["remove".to_string()];
         let add = ["add".to_string()];
         for (replace, first, expected, calls) in [
-            (false, Failed, Failed, vec!["add"]),
-            (false, Slow, Slow, vec!["add"]),
-            (false, Added, Added, vec!["add"]),
-            (true, Failed, Failed, vec!["remove"]),
-            (true, Slow, Slow, vec!["remove"]),
-            (true, Added, Added, vec!["remove", "add"]),
+            (false, Ok(1), Failed, vec!["add"]),
+            (false, Err(Slow), Slow, vec!["add"]),
+            (false, Ok(0), Added, vec!["add"]),
+            (true, Ok(1), Failed, vec!["remove"]),
+            (true, Err(Slow), Slow, vec!["remove"]),
+            (true, Ok(0), Added, vec!["remove", "add"]),
         ] {
             let mut seen = Vec::new();
             let mut result = Some(first);
-            let answer = super::add_entry(&remove, &add, replace, |args| {
+            let answer = super::add_entry(&[], &remove, &add, replace, |args| {
                 seen.push(args[0].clone());
-                result.take().unwrap_or(Added)
+                result.take().unwrap_or(Ok(0))
             });
             assert_eq!(seen, calls);
             assert_eq!(answer, expected);
@@ -1230,9 +1326,9 @@ mod tests {
     // spec: mcp R1
     #[test]
     fn a_rejected_replacement_does_not_claim_the_old_entry_is_still_there() {
-        use super::Connected::{Added, Failed, Removed};
-        let outcome = super::add_entry(&["remove".into()], &["add".into()], true, |args| {
-            if args[0] == "remove" { Added } else { Failed }
+        use super::Connected::Removed;
+        let outcome = super::add_entry(&[], &["remove".into()], &["add".into()], true, |args| {
+            if args[0] == "remove" { Ok(0) } else { Ok(1) }
         });
         assert_eq!(outcome, Removed);
     }

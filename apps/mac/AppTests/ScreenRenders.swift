@@ -688,6 +688,10 @@ private func handle(_ source: CaptureSource) throws -> HALDevice {
     apps.run = { _, _, _, _, _, _ in .ended(1) }
     await apps.connect("claude-code").value
     try await shoot(aiApps(), "12l2-settings-ai-apps-replace", to: folder, settings: true)
+    apps.isProgram = { ["claude", "codex"].contains($0.lastPathComponent) }
+    apps.run = { _, _, _, _, _, _ in .ended(0) }
+    await apps.connect("codex").value
+    try await shoot(aiApps(), "12l2b-settings-ai-apps-existing", to: folder, settings: true)
     apps.helperAvailable = { _ in false }; apps.refresh()
     try await shoot(aiApps(), "12l3-settings-ai-apps-missing", to: folder, settings: true)
     apps.helperAvailable = { _ in true }; apps.onReadOnlyVolume = { _ in true }; apps.refresh()

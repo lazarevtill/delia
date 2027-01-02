@@ -2480,6 +2480,24 @@
         "mac"
       ]
     },
+    "mcp.codex-hint": {
+      "en": "Running the copied command can overwrite the “delia” entry and its settings in Codex.",
+      "ru": "Скопированная команда при запуске может заменить запись «delia» и её настройки в Codex.",
+      "es": "Al ejecutar el comando copiado, puedes sobrescribir la entrada «delia» y sus ajustes en Codex.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.codex-existing": {
+      "en": "Codex already has a “delia” entry, and replacing it will reset its settings.",
+      "ru": "В Codex уже есть запись «delia», и при замене её настройки сбросятся.",
+      "es": "Codex ya tiene una entrada «delia» y al reemplazarla se restablecerán sus ajustes.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "mcp.replace": {
       "en": "Replace entry",
       "ru": "Заменить запись",

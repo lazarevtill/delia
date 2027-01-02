@@ -169,17 +169,19 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
     }
 }
 
-// spec: mcp R1. A failed add near the lower edge must expose the warning and the separate recovery actions.
-@MainActor @Test(.timeLimit(.minutes(1))) func aFailedAddRevealsTheChoiceAndWarningTogether() async throws {
+// spec: mcp R1. A failed add or existing entry near the lower edge must expose the warning and the separate actions.
+@MainActor @Test(.timeLimit(.minutes(1)), arguments: ["claude-code", "codex"])
+func aFailedAddRevealsTheChoiceAndWarningTogether(_ id: String) async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let runtime = try AppRuntime(dir: dir, reconcileModels: false), apps = runtime.aiApps
     apps.hold()
-    apps.isProgram = { $0.lastPathComponent == "codex" }
-    apps.run = { _, _, _, _, _, _ in .ended(1) }
+    let codex = id == "codex"
+    apps.isProgram = { $0.lastPathComponent == (codex ? "codex" : "claude") }
+    apps.run = { _, _, _, _, _, _ in .ended(codex ? 0 : 1) }
     let window = show(SettingsPage(runtime: runtime), width: 480, height: 420)
     defer { window.close() }
     NSApp.finishLaunching(); askOwnAccessibility()
-    let name = S.mcpAppCodex(), connect = S.mcpConnectLabel(name)
+    let name = aiAppName(id), connect = S.mcpConnectLabel(name)
     func visible(_ text: String) -> Bool {
         accessibilityFrames(window) { $0.label == text || $0.value == text }.contains { !$0.isEmpty && window.frame.contains($0) }
     }
@@ -187,10 +189,16 @@ func otherAppsShowsWhereToPasteInAShortWindow(saveFails: Bool) async throws {
     try await until { scrollToAccessibilityElement(window, label: connect) }
     try await until { visible(connect) }
     #expect(pressAccessibilityElement(window, label: connect))
-    try await until { apps.outcomes["codex"] == .failed }
+    try await until { apps.outcomes[id] == (codex ? .existing : .failed) }
     try await settle()
-    for line in [S.mcpFailed(name), S.mcpChooseLabel(name), S.mcpReplaceWarning(), S.mcpReplaceLabel(name)] {
+    let warnings = codex ? [S.mcpCodexExisting(), S.mcpCodexHint()] : [S.mcpFailed(name), S.mcpReplaceWarning()]
+    for line in warnings + [S.mcpChooseLabel(name), S.mcpReplaceLabel(name)] {
         #expect(visible(line), "\(line)")
+    }
+    if codex {
+        #expect(!visible(S.mcpReplaceWarning()))
+        #expect(pressAccessibilityElement(window, label: S.mcpReplaceLabel(name)))
+        try await until { apps.outcomes[id] == .added }
     }
 }
 

@@ -104,8 +104,45 @@ test("an unsuccessful replacement explains that the previous entry was removed",
   assert.deepEqual(connectedLine(codex, "removed"), { text: S.mcpRemoved(S.mcpAppCodex()), choose: false });
 });
 
-function assistants() {
-  const row: AppRow = { id: "codex", kind: "command", found: false, copy: "setup" };
+// spec: mcp R1. Codex can replace a configured server just by adding it.
+test("Codex warns before a command is copied and requires a separate click to update a detected entry", async () => {
+  const { state, row, actions, calls, io } = assistants();
+  for (const kind of ["terminal", "command"] as const) {
+    for (const hint of each(() => setupHint({ ...row, kind }))) assert.match(hint!, /Codex.*delia|delia.*Codex/);
+  }
+  await actions.refresh();
+  io.connect = async (_name, _choose, replace) => {
+    calls.push(replace ? "replace" : "check");
+    return replace ? "added" : "existing";
+  };
+  await actions.connect(row, false, true);
+  await actions.connect(row);
+  assert.equal(state.outcomes[row.id], "existing");
+  assert.deepEqual(calls, ["check"]);
+  await actions.connect(row, false, true);
+  assert.equal(state.outcomes[row.id], "added");
+  assert.deepEqual(calls, ["check", "replace"]);
+});
+
+// spec: mcp R1. Replace targets the program that found the existing entry. A failure cannot offer a removal.
+test("a chosen Codex is updated without asking for another program or removing the entry", async () => {
+  const { state, row, actions, io } = assistants();
+  const steps: boolean[][] = [];
+  io.connect = async (_, choose, replace) => {
+    steps.push([choose, replace]);
+    return replace ? "failed" : "existing";
+  };
+  await actions.refresh();
+  await actions.connect(row, true);
+  assert.equal(setupMessage(row, undefined, state.outcomes[row.id]), S.mcpCodexExisting());
+  await actions.connect(row, false, true);
+  await actions.connect(row, false, true);
+  assert.equal(state.outcomes[row.id], "failed");
+  assert.deepEqual(steps, [[true, false], [false, true]]);
+});
+
+function assistants(id = "codex") {
+  const row: AppRow = { id, kind: "command", found: false, copy: "setup" };
   const state = setupState();
   let on = false;
   const saved: boolean[] = [];
@@ -265,7 +302,7 @@ test("revoking access while choosing suppresses stale success after another enab
 
 // spec: mcp R1
 test("replacement requires a failed command and reopens the picker for a chosen program", async () => {
-  const { row, calls, io, actions } = assistants();
+  const { row, calls, io, actions } = assistants("claude-code");
   await actions.refresh();
   await actions.connect(row, false, true);
   assert.equal(calls.length, 0);
@@ -389,7 +426,7 @@ test("a failed retry clears the previous success in that row", async () => {
 // spec: mcp R1
 test("turning access off never hides a removal the client already made", async () => {
   for (const afterOff of [false, true]) {
-    const { state, row, io, actions } = assistants();
+    const { state, row, io, actions } = assistants("claude-code");
     await actions.refresh();
     io.connect = async () => "failed";
     await actions.connect(row);
@@ -422,7 +459,7 @@ test("a repeat action leaves the confirmed access status in place", async () => 
 
 // spec: mcp R1. A failed retry and a copied command do not confirm a new entry.
 test("remember a removed entry until the client confirms a successful add", async () => {
-  const { row, actions, state, io, calls } = assistants();
+  const { row, actions, state, io, calls } = assistants("claude-code");
   let result: Connected = "failed";
   io.connect = async (_id, _pick, replace) => {
     calls.push(replace ? "replace" : "add");
