@@ -23,7 +23,9 @@ A separate `glib-regression` job on `ubuntu-24.04` installs the system GLib deve
 
 ### Linux
 
-The native x86_64/ARM64 jobs install desktop development libraries and the pinned Node/Rust toolchains, then run `apps/linux/scripts/check-all.sh` and the private synthetic audio check. No model weights or owner audio devices are used. The full check includes the embedded frontend build, workspace tests, Clippy and optimized GLib regression. Packaging and real desktop/device qualification remain separate local checks; a configured workflow is not evidence that a particular revision passed GitHub Actions. Each job has a 45-minute timeout.
+The native x86_64/ARM64 jobs install desktop development libraries and the pinned Node/Rust toolchains, then run `apps/linux/scripts/check-all.sh` and the private synthetic audio check. No model weights or owner audio devices are used. The full check includes the embedded frontend build, workspace tests, Clippy and optimized GLib regression. Each job has a 45-minute timeout.
+
+On manual Linux runs, select **Build and unpack all five package formats with the checked binaries** to run `apps/linux/scripts/check-packages.sh` after the UI check. Each architecture packages the debug binaries in DEB, Arch, RPM, AppImage and Flatpak form. The check extracts each package, verifies every staged file and checks that both entry points remain executable. It uses an isolated Flatpak installation and deletes the temporary files on exit. It uploads nothing. Release builds, installation tests and physical device checks remain separate.
 
 ### Windows
 

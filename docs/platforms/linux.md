@@ -41,6 +41,8 @@ The full check runs the repository and Python checks, frontend tests/type checki
 
 ## Make packages
 
+To check all five package formats on a native Ubuntu 24.04 runner, use the optional [Linux workflow check](../operations/ci.md#linux) or run `apps/linux/scripts/check-packages.sh` after `check-all.sh`. It uses the debug build, installs GNOME's runtime and SDK under a temporary directory and checks the extracted files against the original stage. It needs the tools below plus `rpm2cpio`, `cpio`, `flatpak`, `ostree`, `squashfs-tools` and the base and good GStreamer plug-ins.
+
 After a release build, stage a fresh directory, then package it. Paths below use the build script's defaults:
 
 ```sh

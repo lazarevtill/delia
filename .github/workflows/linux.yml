@@ -3,6 +3,11 @@ name: Linux
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      check_packages:
+        description: Build and unpack all five package formats with the checked binaries
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,3 +49,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y xvfb xauth python3-gi gir1.2-atspi-2.0 at-spi2-core
           # Keep the display alive between GTK clients and let D-Bus services inherit it.
           xvfb-run -a --server-args="-screen 0 1280x1024x24 -noreset" dbus-run-session -- /usr/bin/python3 tools/check-desktop-ui.py
+      - name: Verify package contents and the pinned Flatpak runtime
+        if: github.event_name == 'workflow_dispatch' && inputs.check_packages
+        run: |
+          sudo apt-get install --no-install-recommends -y rpm rpm2cpio cpio zstd flatpak ostree squashfs-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          apps/linux/scripts/check-packages.sh
