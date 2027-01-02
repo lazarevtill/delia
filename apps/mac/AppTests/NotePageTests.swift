@@ -289,7 +289,7 @@ import Testing
     #expect(v.frames.isEmpty && v.estimatedY("r6") == 200)
 }
 
-// spec: recording R34. A narrower column wraps earlier lines. An old row can cover the new top edge
+// spec: recording R34 note R26. A narrower column wraps earlier lines. An old row can cover the new top edge
 // even though the lazy stack no longer draws it.
 @MainActor @Test func resizingTheTranscriptLeavesOnlyTheNewColumnsRows() {
     let v = TranscriptViewport()
@@ -298,8 +298,12 @@ import Testing
     for i in 100..<160 { v.rowFrame(lines[i].id, CGRect(x: 0, y: i * 40, width: 400, height: 36)) }
     v.viewport(CGRect(x: 0, y: 6010, width: 400, height: 400), contentHeight: 8000)
     #expect(v.firstVisibleID == "r150")
+    let oldWords = CGRect(x: 12, y: 6008, width: 376, height: 22)
+    v.wordsFrame("r150", oldWords)
+    #expect(v.wordsFrames["r150"] == oldWords)
     let narrow = CGRect(x: 0, y: 6010, width: 200, height: 400)
     v.viewport(narrow, contentHeight: 12000)
+    #expect(v.wordsFrames["r150"] == nil && v.frames["r150"] == nil)
     v.rowFrame("r100", CGRect(x: 0, y: 5980, width: 200, height: 78))
     v.rowFrame("r101", CGRect(x: 0, y: 6060, width: 200, height: 78))
     #expect(v.firstVisibleID == "r100")

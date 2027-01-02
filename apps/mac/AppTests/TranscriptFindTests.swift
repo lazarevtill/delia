@@ -308,8 +308,8 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         #expect(findMatchShown(runtime), "the match where its words lay it out: \(findState(runtime))")
     }
 
-    // spec: note R26: a long line laid out with its match before the transcript narrowed, far off screen now, its words' frame
-    // kept from the wider layout: Previous places the match from its words as laid out at the new width
+    // spec: note R26. Resizing invalidates the old column, even for a match far off screen.
+    // Previous must measure the words at the new width before it finishes scrolling.
     @Test func aMatchInALineLaidOutAtAnotherWidthIsPlacedByItsWordsNow() async throws {
         let wrapped = String(repeating: "word ", count: 2000) + "needle"
         let (runtime, window, id, dir) = try await transcriptWindow([150: wrapped, 200: "needle far below"], width: 600)
@@ -323,7 +323,9 @@ private func line(_ id: String, _ startMs: Int64, _ text: String) -> NoteLine { 
         window.setContentSize(NSSize(width: 340, height: 600))
         try await until { viewport.visible.width < visible - 100 && viewport.pending == nil }
         try await turns(10)
-        #expect(viewport.wordsFrames["l150"]?.width == wide, "the line's words keep their wider frame while off screen")
+        if let frame = viewport.wordsFrames["l150"] {
+            #expect(frame.width < wide, "a new measurement must belong to the narrower column")
+        }
         find.go(-1)
         try await until({ find.current?.line == "l150" && viewport.wordsFrames["l150"].map { $0.width < wide } == true && findMatchShown(runtime) }, { findState(runtime) })
         try await turns(10)
